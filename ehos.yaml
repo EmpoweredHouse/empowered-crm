@@ -1,0 +1,27 @@
+# What this application needs from EHOS in order to run, and nothing about how EHOS provides
+# it. EHOS defines this format, https://github.com/empoweredhouse/eh-os/blob/main/docs/ehos-yaml.md
+# explains every field, and the schema below is EHOS's, as eh_os_contract_auth carries it: an
+# editor finds it once `mix deps.get` has run. The application's name is its contract domain's,
+# so it is not written here.
+# yaml-language-server: $schema=deps/eh_os_contract_auth/packages/eh_os_contract_auth/priv/schemas/ehos.yaml/v4.json
+schema: ehos.yaml/v4
+needs:
+  database:
+    engine: postgres
+    version: ">= 16"
+    migrate: [/app/bin/migrate]
+    # Run in an ephemeral environment only, never in production, after the migration and at
+    # every start, so it must be idempotent: priv/repo/seeds.exs, through Crm.Seed.
+    seed: [/app/bin/crm, eval, "Crm.Seed.run()"]
+serves:
+  - name: web
+    port: 4000
+    public: true
+# People sign in to the pages `web` serves through EHOS, which returns them there. `{}` asks for
+# this application's credential alone; `applications:` names the others the pages call as the
+# person, each of which agrees on its own side in EHOS first.
+sign_in: {}
+health:
+  port: 4001
+  ready: /health/ready
+  live: /health/live

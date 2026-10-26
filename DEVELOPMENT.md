@@ -1,0 +1,364 @@
+# Development
+
+How a change to Crm is made, checked, built and deployed.
+
+<!-- ehos_app:development -->
+`ehos_app`, the template the application was generated from, writes this section, and an upgrade
+of the template rewrites it. Write this application's own notes below it.
+
+## The cycle: contract first
+
+The contracts in `lib/crm/contracts/` are the agreement between the business and this
+application: what may be done, by whom, what is recorded, and what must always hold. Pages, APIs
+and jobs serve them. So a change starts in the contract, is checked there, and only then reaches
+the code that implements it.
+
+```text
+1 understand  →  2 change the contract  →  3 check it  →  4 implement  →  5 gate and PR  →  6 deploy
+```
+
+### 1. Find what the change does to the contract
+
+- Read [VISION.md](VISION.md), then the contract the change touches.
+  `mix eh_os_contract.view --details` prints the domain and every contract as a tree, and
+  `mix eh_os_contract.glossary` the words they use.
+- Decide whether the change belongs in a contract at all. A new business fact, rule, actor,
+  command, query, publication or promise does. Distil a process that is new from its workshop's
+  material first (`/eh-os-contract:contract-distillation`); for a new entity or action, decide
+  where it lives and as which declaration with `/eh-os-contract:module-boundary-check`. A page's
+  layout, a refactor that keeps every command's behaviour, or a performance fix does not: go to
+  step 4.
+- Name what changes: the commands and who may issue them, the events, the invariants, the read
+  models and queries, what other applications read, the promises and their deadlines.
+
+### 2. Change the contract
+
+- Edit the domain (`lib/crm/domain.ex`) and the contract, by the rules in
+  [lib/crm/contracts/AGENTS.md](lib/crm/contracts/AGENTS.md).
+- Give every new command a scenario that succeeds, and every new invariant a `rejected` scenario.
+  A new event: `/eh-os-contract:add-event`.
+- **A deployed contract has history.** Every stored event is read again with today's
+  declaration. Renaming or removing an event or a field, changing a type, a unit's identity or
+  the contract's `id:` breaks what is stored; adding an optional field does not. Decide this
+  before editing, with `/eh-os-contract:change-contract`, and say in the pull request what the
+  change does to stored events.
+- **Some changes are visible outside the application**, and the person who owns the process
+  agrees to them first: a command's name, fields or `by:` (it is a capability EHOS grants), a
+  publication (a new shape is a new version, never a change in place), a promise or a deadline.
+
+### 3. Check the contract before writing code
+
+```sh
+mix compile --warnings-as-errors   # the contract compiles, and the rules between modules hold
+mix eh_os_contract.check           # the whole-program rules, each finding named in rules.md
+mix eh_os_contract.schema --check  # every event still reads the rows eh_os_contract.lock records
+mix test                           # the scenarios run against the implementation
+```
+
+A test file with `use EhOsContract.ScenarioCase, contract: <Contract>` turns every scenario into a
+test. `mix eh_os_contract.check` names what the contract declares and nothing implements yet: that
+is the next step's list.
+
+### 4. Implement
+
+- A command is decided by a module that uses the contract (`use <Contract>, aggregate: <unit>`)
+  and answers with `emit/1` or `reject/1`; the engine refuses an event the command does not
+  declare (`/eh-os-contract:write-decider`; for a policy, an effect or a read model,
+  `/eh-os-contract:write-reaction`). `deps/eh_os_contract/packages/eh_os_contract/docs/getting-started.md` shows the whole
+  loop.
+- Test each command the way a caller reaches it, through `/api` with a credential
+  ([TESTING.md](TESTING.md)).
+- Then build what serves the contract: pages, LiveViews, jobs, read models.
+
+### 5. Gate and pull request
+
+```sh
+mix precommit     # compiles with warnings as errors, checks the contracts, formats, runs the tests
+ehosctl verify    # what CI runs; signed in to EHOS, it also has EHOS check ehos.yaml and the manifest
+```
+
+Review the change with `/ehos-app:pre-pr-review`, which records the reviewed commit
+(`MIX_ENV=dev mix ehos_app.review record`, since `ehos_app` is a dependency in `:dev`): the hook
+in `.claude/settings.json` refuses to open a pull request from any other. Open it with what the
+change does to the contract: commands, events, capabilities, publications, and stored events,
+and with what the review found under `## Review`. CI runs `ehosctl verify` on every pull
+request, and the `review` workflow checks that section.
+
+## Running it locally
+
+`mix setup` fetches the dependencies, creates and migrates the database `crm_dev`, and
+installs the asset tools; `mix phx.server` (or `iex -S mix phx.server`) serves the application on
+port 4000 and its health checks on 4001.
+
+- **The ports are the ones `ehos.yaml` declares**, which EHOS runs the application on. To run two
+  applications side by side, give the second other ports in `config/dev.exs` alone (`http:
+  [port: …]` on the endpoint, `port:` on `CrmWeb.Health`).
+- **Signing in needs EHOS.** Locally there is none, so `/auth/ehos/sign-in` answers 503 and pages
+  behind `:signed_in` cannot be reached. `/` is the application's home page, which the template
+  wrote in place of Phoenix's: its name and a link to `/access`, the page behind `:signed_in` that
+  shows a signed-in person who they are here and which of the application's capabilities their
+  roles grant. Both are the application's to change. A command needs a credential EHOS issued, which the tests
+  make with `EhOsContract.Auth.Testing`. To try the whole flow, deploy to a local EHOS: eh-os runs
+  one in k3d at `https://ehos.localhost`, and the steps are the same as below.
+- **Claude Code's plugins** come from ehos-tools and eh-os-contract. While those repositories are
+  private, Claude Code fetches them with your git credentials once the folder is trusted. Without a GitHub SSH
+  key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` and run `gh auth setup-git`.
+- **Assets** are Phoenix's: `assets/` holds the application's stylesheet and script, which
+  esbuild and Tailwind build from Mix. The design system comes from the `ehos_design` dependency,
+  and `assets/css/app.css` only imports it ([ARCHITECTURE.md](ARCHITECTURE.md)).
+
+## Building
+
+On every push to `main`, CI (`.github/workflows/ci.yml`) runs `ehosctl verify`, builds the release
+image for amd64 and arm64, pushes it to `ghcr.io` as one index named by its digest, and publishes
+the artifact `ehos-deployment`: `image`, the image's name with its digest,
+`ehos.manifest.json`, the manifest of the same commit, and, once the project has a contract,
+`ehos.graph/`, its graph documents: its domain's, which EHOS draws in the environment's landscape
+of applications, and each contract's and process module's, which the console shows inside the
+application. A pull request of this repository does the same, and gets a preview of its own
+(below); a fork's builds the image and publishes nothing.
+
+CI reads the private `eh_os_contract` and `ehos_design`, and installs `ehosctl` from ehos-tools,
+with tokens of the GitHub App *ehos-tools CI*, installed on eh-os-contract and ehos-tools: the
+repository needs the secrets `EHOS_CI_APP_ID` and `EHOS_CI_APP_PRIVATE_KEY`, and its first run says
+so when they are missing. To build the image yourself, give Docker a
+GitHub token as a build secret, which reaches no layer of the image:
+
+```sh
+docker build --secret id=github_token,env=GITHUB_TOKEN .
+```
+
+`GITHUB_TOKEN` is best a fine-grained token that reads eh-os-contract and ehos-tools alone, since
+every dependency's `mix.exs` runs where it is. Set it from where you keep it, a password manager's
+command line for one, rather than typing it, which leaves it in the shell's history.
+
+## Previews of pull requests
+
+A pull request of this repository is deployed, as a candidate, to an ephemeral environment of its
+own on EHOS: `crm-pr-<number>`, made on its first push and deployed again on each
+later one. A comment on the pull request links to it, and says what became of it once the pull
+request closes. A person closing a pull request without merging it removes its preview, when EHOS
+lets them; the comment says when it did not. A bot's close runs nothing, and leaves the comment as
+it was. CI removes no merged pull request's preview: EHOS gives the merge's closing run, on the base
+branch, no credential for it (eh-os#672). Such a preview, like any CI did not remove, expires by
+itself eight hours after the last push, or a person removes it sooner with `ehosctl env remove`.
+Nothing in the repository holds a key to EHOS: the `preview` job exchanges its own GitHub Actions
+token for a credential that reaches the application's ephemeral environments, and from EHOS 0.11.0
+only that pull request's, on behalf of whoever pushed (eh-os D-110, D-121). A fork's pull request
+and a bot's get no preview.
+
+Once per repository and installation, by someone who holds `ehos.application.register` on the
+whole platform, the administrator most often:
+
+```sh
+ehosctl login https://<installation>        # once per installation; opens the browser
+run=$(gh run list -w ci.yml -e push -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
+rm -rf _build/deploy
+gh run download "$run" -n ehos-deployment -D _build/deploy
+ehosctl apps register _build/deploy/ehos.manifest.json
+ehosctl trust add --app crm --repo <owner>/<repository> --ref 'refs/pull/*/merge'
+gh variable set EHOSCTL_URL --body https://<installation>
+gh variable set EHOSCTL_CA_PEM < <the installation's ca.crt>   # only if it has its own CA
+```
+
+A push to `main` publishes `ehos-deployment` whether or not an installation is named. Only CI's
+run of a push is read: a fork's pull request from a branch it calls `main` runs on `main` too.
+`apps register` keeps its manifest as the application's first version: until then EHOS knows no
+application of that name, `trust add` is refused, and a preview's credential cannot register it.
+Registering a new application needs the capability on the platform, since nothing can be bound on
+an application that does not exist yet. `trust add` needs `ehos.role_binding.manage` and
+`ehos.application.deploy` on the application. The variables come last: without them a pull request
+publishes nothing, and `preview` passes and says how to set them.
+
+Once per developer: they need `ehos.application.deploy` and `ehos.application.register` on the
+application, since each pull request's environment is new and its first deployment registers the
+application there. Without `deploy` the job's token is refused (`actor_not_permitted` in EHOS's
+record); without `register` the environment is made and the deployment refused. Their first preview
+is refused `actor_unknown`, since EHOS does not know their GitHub account yet. They claim it from
+that run with `ehosctl github claim`, and a people manager who is not them confirms it, in the
+console's **GitHub accounts** or with `ehosctl people github confirm`. The next push is previewed.
+A preview reaches production only by promotion, which the application's process owner approves.
+
+The environment is removed for whoever closes the pull request: when a bot closes it, or a person
+EHOS does not know, it is left to expire. Its name, `crm-pr-<number>`, is at most 54
+characters, and with a database counts towards the 51 EHOS allows an application's and an
+environment's names together in a schema's name, so a long application name leaves less room.
+
+### Data to try a preview on
+
+EHOS runs the seed `ehos.yaml` names in an ephemeral environment only, never in production: after
+the migration, at every start, as the schema's owner. Here it is `Crm.Seed.run/0`, which
+runs `priv/repo/seeds.exs` with the repo started, and nothing else of the application: so the
+script writes the rows the application owns, never the engine's tables, and seeds no business
+fact, which only a contract's command records. Whatever it adds it adds once, with an upsert or
+`on_conflict: :nothing`, and quickly, since it runs again on every start. It changes data, never
+the schema. It ships in every image, production's included, so it holds no real data, credentials
+or secrets. `EHOS_SEED_PROFILE` names the seed profile of the environment's template, when it names
+one, for the script to choose what to add by.
+
+## Deploying
+
+A deployment puts an image, by its digest, and its manifest in force in one environment of an
+installation of EHOS. EHOS creates the application's database schema and roles, runs the
+migrations, then starts the new release. The application's name in EHOS is its domain's `name:`,
+`crm` as the template wrote it.
+
+Production is reached only by **promotion** (eh-os D-105): a version is first deployed as a
+**candidate** to an ephemeral environment of the application, where it is tried, and then its
+promotion is approved by the application's process owner, who is not whoever deployed it or asked.
+A pull request's preview is such a candidate (above). By hand, from a run of CI on `main`:
+
+```sh
+ehosctl login https://<installation>        # once per installation; opens the browser
+rm -rf _build/deploy
+gh run download <run> -n ehos-deployment -D _build/deploy
+ehosctl apps register _build/deploy/ehos.manifest.json   # the first time
+ehosctl env create crm-try --app crm   # once, while it lives
+ehosctl deploy crm --env crm-try --manifest _build/deploy/ehos.manifest.json --preview
+ehosctl deploy crm --env crm-try \
+  --image "$(cat _build/deploy/image)" --manifest _build/deploy/ehos.manifest.json \
+  $(find _build/deploy/ehos.graph -name '*.json' -exec echo --graph {} \; 2> /dev/null)
+```
+
+The download goes under `_build/`, which git ignores, and `gh run download` refuses to write over
+an earlier one, hence the `rm`. Each `--graph` sends one graph document with the manifest, and
+`ehosctl` says how many it sends before it does. EHOS takes a domain's from 0.14.0 and a
+contract's or a process module's from 0.18.0, and an older one refuses the deployment: before
+0.18.0, `-name 'domain.*.json'` sends the domains' alone, and before 0.14.0, leave the line out.
+A project with no contract yet has no documents, and `find` gives none, in bash as in zsh.
+`apps register` keeps the manifest as the application's first version, which EHOS needs before it
+makes the application an environment. `env create` makes the environment from the installation's
+default template, once: a later version is deployed to the same one while it lives, and replaces
+the candidate there, withdrawing any promotion asked for it. It expires in a day unless
+`ehosctl env extend crm-try --app crm` gives it longer, and
+an application has three by default, its pull requests' previews among them. The first
+deployment in each new environment registers the application there, so it needs
+`ehos.application.register` besides `ehos.application.deploy`.
+
+Then, in EHOS's console, the application's **Candidates and promotions** lists the candidate:
+**Promote to production**. The process owner, someone the administrator bound
+`ehos.process_owner` on the application, finds it under **Promotions**, reviews what the approval
+binds to, and approves it. The application's first promotion, and any later one that changes its
+roles or capabilities, puts them in force in production, so its approver also holds
+`ehos.application.register` there ([eh-os D-119](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/adr/0119-approving-a-promotion-that-puts-another-authority-in-force-needs-the-right-to-register-it-and-it-waits-only-for-whoever-holds-both.md)).
+So before it, the administrator binds the process owner `ehos.registrar` in production too, a role
+EHOS has from 0.11.0 that holds that capability alone, as "Who deploys, and joining the team" says:
+`ehosctl role-bindings bind ehos.registrar --to <email> --app crm --env production --installation <installation>`.
+Without it **Promotions** does not list the promotion for them, though the application's own
+promotions page still shows it and its review says what is missing. Keep the environment alive
+until the promotion is approved: a candidate whose environment expires is no longer one, and its
+promotion is withdrawn.
+Production's deployment is decided from the same image and manifest, against production's own data
+and secrets. `ehosctl promote` and `approve` come with
+[EmpoweredHouse/ehos-tools#246](https://github.com/EmpoweredHouse/ehos-tools/issues/246);
+`ehosctl deploy --env production` is refused, `promotion_required`.
+
+- **`--preview`** deploys nothing, and takes the manifest alone: EHOS checks the image when it
+  is deployed. It shows what the deployment would change, the capabilities and roles it adds or
+  removes among them, and every reason EHOS would refuse it.
+- **`deploy`** waits until the deployment is active, or has failed, for up to ten minutes.
+  `ehosctl apps show crm` shows each environment's version and state afterwards.
+- **Nobody can use it until a role is bound to them**, the administrator included:
+  `ehosctl role-bindings bind crm.<actor> --to <email> --app crm --env production`.
+  A role is the domain's name and an actor of the domain.
+- **Try a command** as yourself: `ehosctl call crm crm.<command> field=value`.
+  `ehosctl credential crm` prints a credential for `curl`.
+- **Migrations run before the new release starts**, while the old one still serves. A column or a
+  table is dropped in two deploys: one that stops using it, then one that drops it.
+- **Read what it logs** with `ehosctl logs crm --env production`, or on the
+  application's page in the console; `--follow` prints new lines as they come, and `--grep`,
+  `--since` and `--deployment` narrow them. In production each line is a JSON object with its
+  level, `request_id`, `trace.id` and `correlation_id` as fields. EHOS keeps the lines, and
+  whoever may read the application's logs reads them: keep secrets and people's data out of what
+  the application logs. A crashed process's report shows only the shape of its state and last
+  message, and a stack frame's arity in place of its arguments, there and in the error a request
+  ends in (`LogRedaction`, started first in `start/2`). An exception's own message is kept, and
+  may quote a value: a `MatchError` quotes what did not match, a changeset included. The formatter
+  only replaces the value of a field named exactly `password`, `secret`, `token`, `authorization`
+  or `cookie` with `"[REDACTED]"`.
+
+`ehosctl help <command>` explains each command, and the
+[`ehosctl` README](https://github.com/EmpoweredHouse/ehos-tools/blob/main/packages/ehosctl/README.md)
+all of them, environments and people included.
+
+## Who deploys, and joining the team
+
+An installation of EHOS is one company's: its own server, console, people and record. Two kinds of
+people work on an application there, and they hold different things:
+
+| | The operator | A developer who deploys |
+| --- | --- | --- |
+| Does | makes, upgrades and removes the server and EHOS on it; invites people | changes the application, merges to `main`, deploys what CI built, lets people in to it |
+| Holds | the cloud account's key, the server's SSH key, the installation's state passphrase, the registry token, the kubeconfig | a GitHub account, an EHOS account with `ehos.application_administrator` for `crm`, and the installation's CA certificate |
+
+Deploying needs no cloud account, SSH key or Kubernetes: `ehosctl deploy` asks EHOS, which decides,
+records it, and deploys through its own operator. The operator's keys stay with the operator.
+
+**To let a developer in, the operator**, once `crm` has been promoted to
+`production`:
+
+1. gives them write access to this repository, and read access to the private repositories its
+   dependencies come from;
+2. invites them to the installation, `ehosctl server invite <email> --installation <installation>`,
+   which prints a one-time sign-in link, valid for 15 minutes: it is a password, sent to them
+   alone, in a direct message to an account the operator knows is theirs. If anyone else may have
+   seen it, the operator disables the person, enables them again and invites them anew;
+3. binds them what deploying this application takes, and a role of the application to use it:
+
+   ```sh
+   ehosctl role-bindings bind ehos.application_administrator --to <email> --app crm --installation <installation>
+   ehosctl role-bindings bind crm.<actor> --to <email> --app crm --env production --installation <installation>
+   ```
+
+   `ehos.application_administrator` for `crm` registers and deploys it, which makes
+   its database schema and runs its migrations, reads its record, and binds its roles to anyone
+   already invited, itself included, in any of its environments, and makes, extends and removes
+   its ephemeral environments. It acts on no other application, makes no production environment,
+   approves no promotion, binds no `ehos.process_owner`, and binds or classifies no data resource;
+   it does see the installation's environments and resources, read-only. The administrator binds
+   the application's process owner, who approves its promotions, `ehos.process_owner`, and
+   `ehos.registrar` as well in production, which its first promotion and any that changes its
+   roles or capabilities need. With `ehos.registrar` they may also activate in production, alone,
+   any version EHOS has recorded of `crm`, from any of its environments, which changes
+   what its roles may do there, as its administrator may; they register no new version and bind no
+   one:
+
+   ```sh
+   ehosctl role-bindings bind ehos.process_owner --to <email> --app crm --installation <installation>
+   ehosctl role-bindings bind ehos.registrar --to <email> --app crm --env production --installation <installation>
+   ```
+
+4. sends them the installation's CA certificate, `~/.ehos/<installation>/ca.crt` on the
+   operator's machine, and its fingerprint by another channel:
+   `openssl x509 -noout -fingerprint -sha256 -in ca.crt`.
+
+**The developer** then follows the
+[golden path](https://github.com/EmpoweredHouse/ehos-tools/blob/main/docs/golden-path.md) from
+installing `ehosctl`: lets git read the private dependencies (`gh auth setup-git`), runs
+`mix setup` and `mix precommit`, opens the link and sets a password, checks the CA's fingerprint,
+signs in with `EHOSCTL_CA_FILE=<ca.crt> ehosctl login https://<the console>`, and deploys as above.
+
+**When someone leaves**, the operator runs `ehosctl people disable <email> --installation
+<installation>`, which ends their sign-in on the installation, and removes their roles too, since
+they would hold again were the person enabled (`ehosctl role-bindings list`, then `unbind`); their
+GitHub access is removed there.
+
+## Keeping it current
+
+`ehosctl versions` shows, for `ehosctl`, EHOS, `ehos_app`, `eh_os_contract` and `ehos_design`, the
+version in use, the newest release, whether the installation accepts it, and the command that
+moves to it. `ehosctl changelog <component>` prints what changed since the version in use.
+
+A later `ehos_app` is taken by pointing its dependency in `mix.exs` at the release: its `ref:` at
+the commit the release's tag names, and its requirement at the version (`"== X.Y.Z"`), as
+`ehosctl versions` prints them; then `mix deps.get` and `mix ehos_app.install`. The installer rewrites the sections
+it owns, like this one, moves `eh_os_contract` and both plugins with it, and leaves
+everything else in the project as it is. `mix precommit` then shows what a newer engine asks of the
+contracts.
+<!-- /ehos_app:development -->
+
+## This application's notes
+
+<!-- What holds for this application beyond the cycle above: the installation it runs on and its
+addresses, its environments and who deploys there, data a deploy must take care of, steps a
+release needs beyond `ehosctl deploy`. -->
