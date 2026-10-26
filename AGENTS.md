@@ -144,6 +144,7 @@ This part of the file is the application's own. The installer wrote it once and 
 | How a request flows, supervision, configuration, the image, decisions | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Running and writing tests | [TESTING.md](TESTING.md) |
 | Writing a domain or a contract | [lib/crm/contracts/AGENTS.md](lib/crm/contracts/AGENTS.md) |
+| The data model, and how Twenty's became it | [docs/data-model.md](docs/data-model.md) |
 | The web layer | [lib/crm_web/AGENTS.md](lib/crm_web/AGENTS.md), and Phoenix's rules in [docs/phoenix.md](docs/phoenix.md) |
 
 A new topic doc goes in `docs/`, and gets a row here.
@@ -166,9 +167,11 @@ design change rather than an implementation detail. -->
 ## Key patterns
 
 - **A command** is declared in a contract, decided by its implementation, and dispatched by the
-  engine, which appends what was decided to the event log. The example is
-  `lib/crm/contracts/entries.ex`, implemented by `lib/crm/entries/entry.ex` and
-  served under `/api`.
+  engine, which appends what was decided to the event log. `lib/crm/contracts/companies.ex`,
+  implemented under `lib/crm/companies/` and served under `/api`, is the pattern every other
+  contract follows: an aggregate, its read model and the queries that read it.
+- **A read model** keeps its rows through `Crm.ReadModels`, and a value a decision must not take
+  from the caller comes from `Crm.Supplier`.
 - **Configuration** that differs between environments comes from the variables EHOS gives the
   application, read in `config/runtime.exs`, never from a value written into the code.
 

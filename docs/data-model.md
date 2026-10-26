@@ -1,0 +1,74 @@
+# The data model
+
+Crm's model is [Twenty](https://github.com/twentyhq/twenty)'s standard objects, as they stood in
+October 2026, written as an EHOS domain and contracts. This page says how Twenty's model was
+translated and why; the contracts in `lib/crm/contracts/` are the model itself, and
+`mix eh_os_contract.view --details` prints it.
+
+## How Twenty's model becomes contracts
+
+| Twenty | Here |
+| --- | --- |
+| An object whose records people decide about (Company, Person, Opportunity, Note, Task) | An aggregate, decided by its contract, and a read model that is its table |
+| `deletedAt`, the trash | A lifecycle, active ⇄ deleted: a deleted record is restored, and is not changed until it is |
+| `createdBy`, `updatedBy` | The actor of every event, which the engine keeps |
+| `TimelineActivity` | The read model `activities` of `crm.timeline`, written from every contract's events |
+| `WorkspaceMember` | EHOS's person, the entity `workspace_member`: the CRM points at it, never keeps it |
+| A composite field (FULL_NAME, EMAILS, PHONES, LINKS, ADDRESS, CURRENCY, RICH_TEXT) | A value of the domain (`lib/crm/domain.ex`) |
+| A SELECT field (stage, status, visibility…) | An enum value of the domain |
+| NoteTarget, TaskTarget, MessageThreadTarget, CalendarEventTarget | A link: the commands `link_*` and `unlink_*`, naming exactly one company, person or opportunity (`Crm.Links`) |
+| A unique index (company domain, person primary email, blocklist handle) | An invariant, decided on what the host supplies (`Crm.Supplier`) |
+| ConnectedAccount with its MessageChannel and CalendarChannel | The aggregate `connected_account`: who owns it, and its settings, never its tokens |
+| Message, MessageParticipant, CalendarEvent, CalendarEventParticipant | Facts the mail and calendar imports record (`recorded_by:`), as Twenty's sync does |
+
+## Rules worth knowing
+
+- **Uniqueness is decided, not indexed.** Two active companies never share a domain
+  (`https://www.Airbnb.com/x` and `airbnb.com` are one, `Crm.Companies.DomainName`), and two active
+  people never share a primary email, compared in lower case. The command's decision reads whether
+  the value is in use from the host, which reads the read model dispatch writes in the same
+  transaction. Two requests at the same moment can still both pass, which Twenty's unique indexes
+  would refuse; the tables keep plain indexes, so a rebuild never fails on history.
+- **Whose data is whose.** A person's details are sealed with the person's key (`subject_id`, the
+  person's own id, in every event of `crm.people`). The handles and names in imported emails and
+  meetings are their correspondent's, and what an email or a meeting says is its sender's or
+  organizer's. A connected account's handle is its member's. Erasing any of them
+  (`EhOsContract.erase/3`) leaves the log saying what happened and no longer about whom, and each
+  read model blanks what it kept.
+- **Only the owner changes an account**, and only the member who blocked a handle unblocks it
+  (`actor_is`). Who connects or blocks is the credential's subject, supplied by the host, never sent.
+- **Another member sees an email or a meeting as much as its account shares**: everything, the
+  subject alone, or who and when; its owner sees all of it. Twenty's defaults stand until the owner
+  changes them: everything shared, people created from sent mail, private meetings imported.
+- **An email or a meeting is a record's** when it names one of the record's people (the person, or
+  a company's people), or when a member linked its thread or it to the record by hand.
+
+## What is not here yet
+
+- **Destroying a record.** Twenty deletes a record from the trash for good; here a person's
+  destruction is their erasure, which no command asks for yet.
+- **The imports themselves.** `crm.messages` and `crm.calendar` declare what the mailbox and calendar
+  imports record; signing in to the providers, fetching, and matching handles to people, which
+  Twenty's sync and contact creation do, are still to be built.
+- **Creating people and companies from email** (Twenty's contact auto-creation), and the targets it
+  keeps in step with participants. Here a record's emails and meetings are found from their
+  participants when asked.
+- **Attachments, favorites, workflows, dashboards, email campaigns and call recordings**: Twenty's
+  other objects, each a change of its own.
+
+## Decisions
+
+- **One aggregate per Twenty object, with commands per business act, not one `update`.** Details
+  are replaced whole (`edit_*`); an owner, a stage, a status and a link are acts of their own,
+  because each is a fact a reader of the timeline asks about. Rejected: Twenty's generic partial
+  update, which would make every change one event saying nothing.
+- **A link is a command on the note, task, thread or meeting, not a unit of its own.** Twenty's
+  target rows exist to join tables; the rule that a record is linked once belongs to the thing
+  linked. Rejected: a target aggregate per link, which no rule needs.
+- **A read model keeps its row in the log's form, in `data`, with the columns its queries need
+  beside it** (`Crm.ReadModels`). A query answers exactly what the contract declares, and a table
+  changes only when a query does. Rejected: a column per field, which would duplicate every
+  value type in SQL.
+- **The timeline is one contract that consumes the others**, delivered after their commit.
+  Rejected: a timeline read model per contract, which could not show a note on the company it is
+  linked to.

@@ -1,0 +1,58 @@
+defmodule Crm.Companies.Company do
+  @moduledoc """
+  What a company decides: each command emits its one event, and a company is refused a domain
+  another company has, which the host supplies as `domain_in_use` (`Crm.Supplier`). The trash
+  is the lifecycle's, which dispatch holds before the decision.
+  """
+
+  use Crm.Contracts.Companies, aggregate: :company
+
+  @details [:name, :domain_name, :address, :linkedin_link, :annual_revenue]
+
+  @impl true
+  def add_company(%AddCompany{domain_in_use: true}, _state), do: reject(:one_company_per_domain)
+
+  def add_company(%AddCompany{} = command, _state) do
+    emit(%Added{
+      company_id: command.company_id,
+      name: command.name,
+      domain_name: command.domain_name,
+      address: command.address,
+      linkedin_link: command.linkedin_link,
+      annual_revenue: command.annual_revenue,
+      account_owner_id: command.account_owner_id
+    })
+  end
+
+  @impl true
+  def edit_company(%EditCompany{domain_in_use: true}, _state), do: reject(:one_company_per_domain)
+
+  def edit_company(%EditCompany{} = command, _state) do
+    emit(%DetailsChanged{
+      company_id: command.company_id,
+      name: command.name,
+      domain_name: command.domain_name,
+      address: command.address,
+      linkedin_link: command.linkedin_link,
+      annual_revenue: command.annual_revenue
+    })
+  end
+
+  @impl true
+  def assign_account_owner(%AssignAccountOwner{} = command, _state),
+    do:
+      emit(%AccountOwnerAssigned{
+        company_id: command.company_id,
+        account_owner_id: command.account_owner_id
+      })
+
+  @impl true
+  def delete_company(%DeleteCompany{company_id: id}, _state), do: emit(%Deleted{company_id: id})
+
+  @impl true
+  def restore_company(%RestoreCompany{company_id: id}, _state),
+    do: emit(%Restored{company_id: id})
+
+  @doc false
+  def details, do: @details
+end

@@ -3,15 +3,640 @@
 # version's fields change in place only where rows written with them still read with
 # today's declaration. Commit this file.
 %{
-  "crm.entries.flagged" => %{
+  "crm.accounts.calendar_settings_changed" => %{
     1 => [
-      entry_id: [type: :id]
+      connected_account_id: [type: :id],
+      contact_policy: [
+        type: {:enum, [:as_organizer, :as_participant, :as_participant_and_organizer, :none]}
+      ],
+      exclude_private_events: [type: :boolean],
+      visibility: [type: {:enum, [:metadata, :share_everything]}]
     ]
   },
-  "crm.entries.recorded" => %{
+  "crm.accounts.connected" => %{
     1 => [
-      amount: [type: :integer],
-      entry_id: [type: :id]
+      connected_account_id: [type: :id],
+      handle: [type: :string, personal: :owner_id],
+      owner_id: [type: :id, subject: :workspace_member],
+      provider: [type: {:enum, [:google, :imap_smtp_caldav, :microsoft]}]
+    ]
+  },
+  "crm.accounts.disconnected" => %{
+    1 => [
+      connected_account_id: [type: :id]
+    ]
+  },
+  "crm.accounts.handle_blocked" => %{
+    1 => [
+      blocklist_entry_id: [type: :id],
+      handle: [type: :string],
+      owner_id: [type: :id, subject: :workspace_member]
+    ]
+  },
+  "crm.accounts.handle_unblocked" => %{
+    1 => [
+      blocklist_entry_id: [type: :id]
+    ]
+  },
+  "crm.accounts.mail_settings_changed" => %{
+    1 => [
+      connected_account_id: [type: :id],
+      contact_policy: [type: {:enum, [:none, :sent, :sent_and_received]}],
+      exclude_group_emails: [type: :boolean],
+      exclude_non_professional_emails: [type: :boolean],
+      visibility: [type: {:enum, [:metadata, :share_everything, :subject]}]
+    ]
+  },
+  "crm.calendar.linked" => %{
+    1 => [
+      calendar_event_id: [type: :id],
+      company_id: [type: :id, optional: true],
+      opportunity_id: [type: :id, optional: true],
+      person_id: [type: :id, optional: true]
+    ]
+  },
+  "crm.calendar.meeting_canceled" => %{
+    1 => [
+      calendar_event_id: [type: :id]
+    ]
+  },
+  "crm.calendar.meeting_changed" => %{
+    1 => [
+      calendar_event_id: [type: :id],
+      conference_link: [
+        type:
+          {:fields,
+           [
+             primary_link_label: [type: :string, optional: true],
+             primary_link_url: [type: :string, optional: true],
+             secondary_links: [
+               type:
+                 {:list,
+                  {:fields, [label: [type: :string, optional: true], url: [type: :string]]}},
+               optional: true
+             ]
+           ]},
+        optional: true,
+        personal: :organizer_id
+      ],
+      conference_solution: [type: :string, optional: true],
+      description: [type: :string, optional: true, personal: :organizer_id],
+      ends_at: [type: :timestamp, optional: true],
+      full_day: [type: :boolean],
+      location: [type: :string, optional: true, personal: :organizer_id],
+      organizer_id: [type: :id, subject: :correspondent],
+      participants: [
+        type:
+          {:list,
+           {:fields,
+            [
+              correspondent_id: [type: :id, subject: :correspondent],
+              display_name: [type: :string, optional: true, personal: :correspondent_id],
+              handle: [type: :string, optional: true, personal: :correspondent_id],
+              organizer: [type: :boolean],
+              person_id: [type: :id, optional: true],
+              response_status: [type: {:enum, [:accepted, :declined, :needs_action, :tentative]}],
+              workspace_member_id: [type: :id, optional: true]
+            ]}}
+      ],
+      starts_at: [type: :timestamp, optional: true],
+      title: [type: :string, optional: true, personal: :organizer_id]
+    ]
+  },
+  "crm.calendar.meeting_imported" => %{
+    1 => [
+      calendar_event_id: [type: :id],
+      conference_link: [
+        type:
+          {:fields,
+           [
+             primary_link_label: [type: :string, optional: true],
+             primary_link_url: [type: :string, optional: true],
+             secondary_links: [
+               type:
+                 {:list,
+                  {:fields, [label: [type: :string, optional: true], url: [type: :string]]}},
+               optional: true
+             ]
+           ]},
+        optional: true,
+        personal: :organizer_id
+      ],
+      conference_solution: [type: :string, optional: true],
+      connected_account_id: [type: :id],
+      description: [type: :string, optional: true, personal: :organizer_id],
+      ends_at: [type: :timestamp, optional: true],
+      full_day: [type: :boolean],
+      ical_uid: [type: :string, optional: true],
+      location: [type: :string, optional: true, personal: :organizer_id],
+      organizer_id: [type: :id, subject: :correspondent],
+      participants: [
+        type:
+          {:list,
+           {:fields,
+            [
+              correspondent_id: [type: :id, subject: :correspondent],
+              display_name: [type: :string, optional: true, personal: :correspondent_id],
+              handle: [type: :string, optional: true, personal: :correspondent_id],
+              organizer: [type: :boolean],
+              person_id: [type: :id, optional: true],
+              response_status: [type: {:enum, [:accepted, :declined, :needs_action, :tentative]}],
+              workspace_member_id: [type: :id, optional: true]
+            ]}}
+      ],
+      starts_at: [type: :timestamp, optional: true],
+      title: [type: :string, optional: true, personal: :organizer_id]
+    ]
+  },
+  "crm.calendar.unlinked" => %{
+    1 => [
+      calendar_event_id: [type: :id],
+      company_id: [type: :id, optional: true],
+      opportunity_id: [type: :id, optional: true],
+      person_id: [type: :id, optional: true]
+    ]
+  },
+  "crm.companies.account_owner_assigned" => %{
+    1 => [
+      account_owner_id: [type: :id, optional: true],
+      company_id: [type: :id]
+    ]
+  },
+  "crm.companies.added" => %{
+    1 => [
+      account_owner_id: [type: :id, optional: true],
+      address: [
+        type:
+          {:fields,
+           [
+             city: [type: :string, optional: true],
+             country: [type: :string, optional: true],
+             latitude: [type: :decimal, optional: true],
+             longitude: [type: :decimal, optional: true],
+             postcode: [type: :string, optional: true],
+             state: [type: :string, optional: true],
+             street1: [type: :string, optional: true],
+             street2: [type: :string, optional: true]
+           ]},
+        optional: true
+      ],
+      annual_revenue: [
+        type: {:fields, [amount_micros: [type: :integer], currency_code: [type: :string]]},
+        optional: true
+      ],
+      company_id: [type: :id],
+      domain_name: [
+        type:
+          {:fields,
+           [
+             primary_link_label: [type: :string, optional: true],
+             primary_link_url: [type: :string, optional: true],
+             secondary_links: [
+               type:
+                 {:list,
+                  {:fields, [label: [type: :string, optional: true], url: [type: :string]]}},
+               optional: true
+             ]
+           ]},
+        optional: true
+      ],
+      linkedin_link: [
+        type:
+          {:fields,
+           [
+             primary_link_label: [type: :string, optional: true],
+             primary_link_url: [type: :string, optional: true],
+             secondary_links: [
+               type:
+                 {:list,
+                  {:fields, [label: [type: :string, optional: true], url: [type: :string]]}},
+               optional: true
+             ]
+           ]},
+        optional: true
+      ],
+      name: [type: :string, optional: true]
+    ]
+  },
+  "crm.companies.deleted" => %{
+    1 => [
+      company_id: [type: :id]
+    ]
+  },
+  "crm.companies.details_changed" => %{
+    1 => [
+      address: [
+        type:
+          {:fields,
+           [
+             city: [type: :string, optional: true],
+             country: [type: :string, optional: true],
+             latitude: [type: :decimal, optional: true],
+             longitude: [type: :decimal, optional: true],
+             postcode: [type: :string, optional: true],
+             state: [type: :string, optional: true],
+             street1: [type: :string, optional: true],
+             street2: [type: :string, optional: true]
+           ]},
+        optional: true
+      ],
+      annual_revenue: [
+        type: {:fields, [amount_micros: [type: :integer], currency_code: [type: :string]]},
+        optional: true
+      ],
+      company_id: [type: :id],
+      domain_name: [
+        type:
+          {:fields,
+           [
+             primary_link_label: [type: :string, optional: true],
+             primary_link_url: [type: :string, optional: true],
+             secondary_links: [
+               type:
+                 {:list,
+                  {:fields, [label: [type: :string, optional: true], url: [type: :string]]}},
+               optional: true
+             ]
+           ]},
+        optional: true
+      ],
+      linkedin_link: [
+        type:
+          {:fields,
+           [
+             primary_link_label: [type: :string, optional: true],
+             primary_link_url: [type: :string, optional: true],
+             secondary_links: [
+               type:
+                 {:list,
+                  {:fields, [label: [type: :string, optional: true], url: [type: :string]]}},
+               optional: true
+             ]
+           ]},
+        optional: true
+      ],
+      name: [type: :string, optional: true]
+    ]
+  },
+  "crm.companies.restored" => %{
+    1 => [
+      company_id: [type: :id]
+    ]
+  },
+  "crm.messages.email_imported" => %{
+    1 => [
+      connected_account_id: [type: :id],
+      direction: [type: {:enum, [:incoming, :outgoing]}],
+      header_message_id: [type: :string],
+      message_id: [type: :id],
+      message_thread_id: [type: :id],
+      participants: [
+        type:
+          {:list,
+           {:fields,
+            [
+              correspondent_id: [type: :id, subject: :correspondent],
+              display_name: [type: :string, optional: true, personal: :correspondent_id],
+              handle: [type: :string, optional: true, personal: :correspondent_id],
+              person_id: [type: :id, optional: true],
+              role: [type: {:enum, [:bcc, :cc, :from, :reply_to, :to]}],
+              workspace_member_id: [type: :id, optional: true]
+            ]}}
+      ],
+      received_at: [type: :timestamp],
+      sender_id: [type: :id, subject: :correspondent],
+      subject: [type: :string, optional: true, personal: :sender_id],
+      text: [type: :string, optional: true, personal: :sender_id]
+    ]
+  },
+  "crm.messages.linked" => %{
+    1 => [
+      company_id: [type: :id, optional: true],
+      message_thread_id: [type: :id],
+      opportunity_id: [type: :id, optional: true],
+      person_id: [type: :id, optional: true]
+    ]
+  },
+  "crm.messages.unlinked" => %{
+    1 => [
+      company_id: [type: :id, optional: true],
+      message_thread_id: [type: :id],
+      opportunity_id: [type: :id, optional: true],
+      person_id: [type: :id, optional: true]
+    ]
+  },
+  "crm.notes.created" => %{
+    1 => [
+      body: [
+        type:
+          {:fields,
+           [markdown: [type: :string, optional: true], tiptap: [type: :string, optional: true]]},
+        optional: true
+      ],
+      note_id: [type: :id],
+      title: [type: :string, optional: true]
+    ]
+  },
+  "crm.notes.deleted" => %{
+    1 => [
+      note_id: [type: :id]
+    ]
+  },
+  "crm.notes.edited" => %{
+    1 => [
+      body: [
+        type:
+          {:fields,
+           [markdown: [type: :string, optional: true], tiptap: [type: :string, optional: true]]},
+        optional: true
+      ],
+      note_id: [type: :id],
+      title: [type: :string, optional: true]
+    ]
+  },
+  "crm.notes.linked" => %{
+    1 => [
+      company_id: [type: :id, optional: true],
+      note_id: [type: :id],
+      opportunity_id: [type: :id, optional: true],
+      person_id: [type: :id, optional: true]
+    ]
+  },
+  "crm.notes.restored" => %{
+    1 => [
+      note_id: [type: :id]
+    ]
+  },
+  "crm.notes.unlinked" => %{
+    1 => [
+      company_id: [type: :id, optional: true],
+      note_id: [type: :id],
+      opportunity_id: [type: :id, optional: true],
+      person_id: [type: :id, optional: true]
+    ]
+  },
+  "crm.opportunities.created" => %{
+    1 => [
+      amount: [
+        type: {:fields, [amount_micros: [type: :integer], currency_code: [type: :string]]},
+        optional: true
+      ],
+      close_date: [type: :timestamp, optional: true],
+      company_id: [type: :id, optional: true],
+      name: [type: :string, optional: true],
+      opportunity_id: [type: :id],
+      owner_id: [type: :id, optional: true],
+      point_of_contact_id: [type: :id, optional: true],
+      stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}]
+    ]
+  },
+  "crm.opportunities.deleted" => %{
+    1 => [
+      opportunity_id: [type: :id]
+    ]
+  },
+  "crm.opportunities.details_changed" => %{
+    1 => [
+      amount: [
+        type: {:fields, [amount_micros: [type: :integer], currency_code: [type: :string]]},
+        optional: true
+      ],
+      close_date: [type: :timestamp, optional: true],
+      company_id: [type: :id, optional: true],
+      name: [type: :string, optional: true],
+      opportunity_id: [type: :id],
+      point_of_contact_id: [type: :id, optional: true]
+    ]
+  },
+  "crm.opportunities.owner_assigned" => %{
+    1 => [
+      opportunity_id: [type: :id],
+      owner_id: [type: :id, optional: true]
+    ]
+  },
+  "crm.opportunities.restored" => %{
+    1 => [
+      opportunity_id: [type: :id]
+    ]
+  },
+  "crm.opportunities.stage_changed" => %{
+    1 => [
+      opportunity_id: [type: :id],
+      previous_stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}],
+      stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}]
+    ]
+  },
+  "crm.people.added" => %{
+    1 => [
+      company_id: [type: :id, optional: true],
+      emails: [
+        type:
+          {:fields,
+           [
+             additional_emails: [type: {:list, :string}, optional: true],
+             primary_email: [type: :string, optional: true]
+           ]},
+        optional: true,
+        personal: :subject_id
+      ],
+      job_title: [type: :string, optional: true, personal: :subject_id],
+      linkedin_link: [
+        type:
+          {:fields,
+           [
+             primary_link_label: [type: :string, optional: true],
+             primary_link_url: [type: :string, optional: true],
+             secondary_links: [
+               type:
+                 {:list,
+                  {:fields, [label: [type: :string, optional: true], url: [type: :string]]}},
+               optional: true
+             ]
+           ]},
+        optional: true,
+        personal: :subject_id
+      ],
+      name: [
+        type:
+          {:fields,
+           [
+             first_name: [type: :string, optional: true],
+             last_name: [type: :string, optional: true]
+           ]},
+        optional: true,
+        personal: :subject_id
+      ],
+      person_id: [type: :id],
+      phones: [
+        type:
+          {:fields,
+           [
+             additional_phones: [
+               type:
+                 {:list,
+                  {:fields,
+                   [
+                     calling_code: [type: :string, optional: true],
+                     country_code: [type: :string, optional: true],
+                     number: [type: :string]
+                   ]}},
+               optional: true
+             ],
+             primary_phone_calling_code: [type: :string, optional: true],
+             primary_phone_country_code: [type: :string, optional: true],
+             primary_phone_number: [type: :string, optional: true]
+           ]},
+        optional: true,
+        personal: :subject_id
+      ],
+      subject_id: [type: :id, subject: :person]
+    ]
+  },
+  "crm.people.company_changed" => %{
+    1 => [
+      company_id: [type: :id, optional: true],
+      person_id: [type: :id]
+    ]
+  },
+  "crm.people.deleted" => %{
+    1 => [
+      person_id: [type: :id]
+    ]
+  },
+  "crm.people.details_changed" => %{
+    1 => [
+      emails: [
+        type:
+          {:fields,
+           [
+             additional_emails: [type: {:list, :string}, optional: true],
+             primary_email: [type: :string, optional: true]
+           ]},
+        optional: true,
+        personal: :subject_id
+      ],
+      job_title: [type: :string, optional: true, personal: :subject_id],
+      linkedin_link: [
+        type:
+          {:fields,
+           [
+             primary_link_label: [type: :string, optional: true],
+             primary_link_url: [type: :string, optional: true],
+             secondary_links: [
+               type:
+                 {:list,
+                  {:fields, [label: [type: :string, optional: true], url: [type: :string]]}},
+               optional: true
+             ]
+           ]},
+        optional: true,
+        personal: :subject_id
+      ],
+      name: [
+        type:
+          {:fields,
+           [
+             first_name: [type: :string, optional: true],
+             last_name: [type: :string, optional: true]
+           ]},
+        optional: true,
+        personal: :subject_id
+      ],
+      person_id: [type: :id],
+      phones: [
+        type:
+          {:fields,
+           [
+             additional_phones: [
+               type:
+                 {:list,
+                  {:fields,
+                   [
+                     calling_code: [type: :string, optional: true],
+                     country_code: [type: :string, optional: true],
+                     number: [type: :string]
+                   ]}},
+               optional: true
+             ],
+             primary_phone_calling_code: [type: :string, optional: true],
+             primary_phone_country_code: [type: :string, optional: true],
+             primary_phone_number: [type: :string, optional: true]
+           ]},
+        optional: true,
+        personal: :subject_id
+      ],
+      subject_id: [type: :id, subject: :person]
+    ]
+  },
+  "crm.people.restored" => %{
+    1 => [
+      person_id: [type: :id]
+    ]
+  },
+  "crm.tasks.assigned" => %{
+    1 => [
+      assignee_id: [type: :id, optional: true],
+      task_id: [type: :id]
+    ]
+  },
+  "crm.tasks.created" => %{
+    1 => [
+      assignee_id: [type: :id, optional: true],
+      body: [
+        type:
+          {:fields,
+           [markdown: [type: :string, optional: true], tiptap: [type: :string, optional: true]]},
+        optional: true
+      ],
+      due_at: [type: :timestamp, optional: true],
+      status: [type: {:enum, [:done, :in_progress, :todo]}],
+      task_id: [type: :id],
+      title: [type: :string, optional: true]
+    ]
+  },
+  "crm.tasks.deleted" => %{
+    1 => [
+      task_id: [type: :id]
+    ]
+  },
+  "crm.tasks.edited" => %{
+    1 => [
+      body: [
+        type:
+          {:fields,
+           [markdown: [type: :string, optional: true], tiptap: [type: :string, optional: true]]},
+        optional: true
+      ],
+      due_at: [type: :timestamp, optional: true],
+      task_id: [type: :id],
+      title: [type: :string, optional: true]
+    ]
+  },
+  "crm.tasks.linked" => %{
+    1 => [
+      company_id: [type: :id, optional: true],
+      opportunity_id: [type: :id, optional: true],
+      person_id: [type: :id, optional: true],
+      task_id: [type: :id]
+    ]
+  },
+  "crm.tasks.restored" => %{
+    1 => [
+      task_id: [type: :id]
+    ]
+  },
+  "crm.tasks.status_changed" => %{
+    1 => [
+      status: [type: {:enum, [:done, :in_progress, :todo]}],
+      task_id: [type: :id]
+    ]
+  },
+  "crm.tasks.unlinked" => %{
+    1 => [
+      company_id: [type: :id, optional: true],
+      opportunity_id: [type: :id, optional: true],
+      person_id: [type: :id, optional: true],
+      task_id: [type: :id]
     ]
   }
 }

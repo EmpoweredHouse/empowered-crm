@@ -1,0 +1,233 @@
+defmodule Crm.Contracts.Opportunities do
+  @moduledoc """
+  The deals the business may win: Twenty's Opportunity. A member creates one, changes its
+  details, moves it through the stages (new, screening, meeting, proposal, customer), gives it an
+  owner, and deletes it to the trash, from where it is restored. Twenty has no rule between
+  stages, and neither does this contract: an opportunity moves to any stage it is not in.
+  """
+
+  use EhOsContract.Contract, domain: Crm.Domain, context: :pipeline, id: "crm.opportunities"
+
+  aggregate :opportunity, "Opportunity" do
+    identity(:opportunity_id, generated: :uuid)
+
+    lifecycle do
+      status(:active, "Active")
+      status(:deleted, "In the trash")
+      initial(:active, on: :created)
+      transition(:active, :deleted, :deleted)
+      transition(:deleted, :restored, :active)
+    end
+
+    state do
+      field(:stage, :opportunity_stage, default: :new)
+    end
+
+    invariant(:only_an_active_opportunity, "An opportunity in the trash is not changed")
+    invariant(:only_a_deleted_opportunity, "Only an opportunity in the trash is restored")
+
+    command :create_opportunity, "Create an opportunity",
+      by: :member,
+      creates: true,
+      emits: :created do
+      field(:name, :string, optional: true)
+      field(:amount, :money, optional: true)
+      field(:close_date, :timestamp, optional: true)
+      field(:stage, :opportunity_stage, optional: true, label: "New, unless given")
+      field(:company_id, {:id, :company}, optional: true)
+      field(:point_of_contact_id, {:id, :person}, optional: true)
+      field(:owner_id, {:id, :workspace_member}, optional: true)
+    end
+
+    command :edit_opportunity, "Change an opportunity's details",
+      by: :member,
+      emits: :details_changed,
+      rejects: :only_an_active_opportunity,
+      from: :active,
+      or_rejects: :only_an_active_opportunity do
+      field(:name, :string, optional: true)
+      field(:amount, :money, optional: true)
+      field(:close_date, :timestamp, optional: true)
+      field(:company_id, {:id, :company}, optional: true)
+      field(:point_of_contact_id, {:id, :person}, optional: true)
+    end
+
+    command :move_opportunity, "Move an opportunity to a stage",
+      by: :member,
+      emits: :stage_changed,
+      rejects: [:only_an_active_opportunity, :another_stage],
+      from: :active,
+      or_rejects: :only_an_active_opportunity do
+      field(:stage, :opportunity_stage)
+      constraint(:another_stage, "An opportunity moves to a stage it is not in")
+    end
+
+    command :assign_opportunity_owner, "Give an opportunity an owner, or take it away",
+      by: :member,
+      emits: :owner_assigned,
+      rejects: :only_an_active_opportunity,
+      from: :active,
+      or_rejects: :only_an_active_opportunity do
+      field(:owner_id, {:id, :workspace_member}, optional: true)
+    end
+
+    command(:delete_opportunity, "Delete an opportunity to the trash",
+      by: :member,
+      emits: :deleted,
+      rejects: :only_an_active_opportunity,
+      from: :active,
+      or_rejects: :only_an_active_opportunity
+    )
+
+    command(:restore_opportunity, "Restore an opportunity from the trash",
+      by: :member,
+      emits: :restored,
+      rejects: :only_a_deleted_opportunity,
+      from: :deleted,
+      or_rejects: :only_a_deleted_opportunity
+    )
+
+    event :created, "Opportunity created" do
+      field(:name, :string, optional: true)
+      field(:amount, :money, optional: true)
+      field(:close_date, :timestamp, optional: true)
+      field(:stage, :opportunity_stage)
+      field(:company_id, {:id, :company}, optional: true)
+      field(:point_of_contact_id, {:id, :person}, optional: true)
+      field(:owner_id, {:id, :workspace_member}, optional: true)
+    end
+
+    event :details_changed, "Opportunity details changed" do
+      field(:name, :string, optional: true)
+      field(:amount, :money, optional: true)
+      field(:close_date, :timestamp, optional: true)
+      field(:company_id, {:id, :company}, optional: true)
+      field(:point_of_contact_id, {:id, :person}, optional: true)
+    end
+
+    event :stage_changed, "Opportunity moved to a stage" do
+      field(:stage, :opportunity_stage)
+      field(:previous_stage, :opportunity_stage)
+    end
+
+    event :owner_assigned, "Opportunity owner assigned" do
+      field(:owner_id, {:id, :workspace_member}, optional: true)
+    end
+
+    event(:deleted, "Opportunity deleted to the trash")
+    event(:restored, "Opportunity restored from the trash")
+  end
+
+  read_model :opportunities, "Opportunities",
+    projects: [:created, :details_changed, :stage_changed, :owner_assigned, :deleted, :restored] do
+    field(:opportunity_id, {:id, :opportunity})
+    field(:name, :string, optional: true)
+    field(:amount, :money, optional: true)
+    field(:close_date, :timestamp, optional: true)
+    field(:stage, :opportunity_stage)
+    field(:company_id, {:id, :company}, optional: true)
+    field(:point_of_contact_id, {:id, :person}, optional: true)
+    field(:owner_id, {:id, :workspace_member}, optional: true)
+    field(:added_at, :timestamp)
+    field(:changed_at, :timestamp)
+    field(:deleted_at, :timestamp, optional: true)
+  end
+
+  query :list_opportunities, "Opportunities, by name",
+    reads: :opportunities,
+    by: :member do
+    param(:stage, :opportunity_stage, optional: true, label: "Only the ones in this stage")
+    param(:company_id, {:id, :company}, optional: true, label: "Only this company's")
+    param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
+  end
+
+  query :find_opportunity, "An opportunity",
+    reads: :opportunities,
+    by: :member,
+    returns: :one do
+    param(:opportunity_id, {:id, :opportunity})
+  end
+
+  scenario "a member creates an opportunity, new unless said otherwise" do
+    command(:create_opportunity, %{
+      name: "Airbnb renewal",
+      amount: %{amount_micros: 50_000_000_000, currency_code: "USD"},
+      company_id: "company-airbnb"
+    })
+
+    expect(:created, %{name: "Airbnb renewal", stage: :new})
+  end
+
+  scenario "a member changes an opportunity's details" do
+    given(:created, %{name: "Airbnb renewal", stage: :new})
+
+    command(:edit_opportunity, %{name: "Airbnb renewal 2027", point_of_contact_id: "person-brian"})
+
+    expect(:details_changed, %{name: "Airbnb renewal 2027", point_of_contact_id: "person-brian"})
+  end
+
+  scenario "an opportunity in the trash is not changed" do
+    given(:created, %{name: "Airbnb renewal", stage: :new})
+    given(:deleted)
+    command(:edit_opportunity, %{name: "Airbnb renewal 2027"})
+    rejected(:only_an_active_opportunity)
+  end
+
+  scenario "a member moves an opportunity to the next stage" do
+    given(:created, %{name: "Airbnb renewal", stage: :new})
+    command(:move_opportunity, %{stage: :meeting})
+    expect(:stage_changed, %{stage: :meeting, previous_stage: :new})
+  end
+
+  scenario "an opportunity does not move to the stage it is in" do
+    given(:created, %{name: "Airbnb renewal", stage: :new})
+    given(:stage_changed, %{stage: :proposal, previous_stage: :new})
+    command(:move_opportunity, %{stage: :proposal})
+    rejected(:another_stage)
+  end
+
+  scenario "a member gives an opportunity an owner" do
+    given(:created, %{name: "Airbnb renewal", stage: :new})
+    command(:assign_opportunity_owner, %{owner_id: "member-tim"})
+    expect(:owner_assigned, %{owner_id: "member-tim"})
+  end
+
+  scenario "a member deletes an opportunity to the trash" do
+    given(:created, %{name: "Airbnb renewal", stage: :new})
+    command(:delete_opportunity)
+    expect(:deleted)
+  end
+
+  scenario "a member restores an opportunity from the trash" do
+    given(:created, %{name: "Airbnb renewal", stage: :new})
+    given(:deleted)
+    command(:restore_opportunity)
+    expect(:restored)
+  end
+
+  scenario "an active opportunity is not restored" do
+    given(:created, %{name: "Airbnb renewal", stage: :new})
+    command(:restore_opportunity)
+    rejected(:only_a_deleted_opportunity)
+  end
+
+  scenario "the opportunities in a stage" do
+    given(:created, %{opportunity_id: "opportunity-1", name: "Airbnb renewal", stage: :new})
+    given(:created, %{opportunity_id: "opportunity-2", name: "Stripe pilot", stage: :new})
+
+    given(:stage_changed, %{
+      opportunity_id: "opportunity-2",
+      stage: :proposal,
+      previous_stage: :new
+    })
+
+    query(:list_opportunities, %{stage: :proposal})
+    answers([%{name: "Stripe pilot", stage: :proposal}])
+  end
+
+  scenario "one opportunity" do
+    given(:created, %{opportunity_id: "opportunity-1", name: "Airbnb renewal", stage: :new})
+    query(:find_opportunity, %{opportunity_id: "opportunity-1"})
+    answers(%{name: "Airbnb renewal"})
+  end
+end

@@ -6,19 +6,295 @@ defmodule Crm.Domain do
 
   Its `name` is the application's name in EHOS, so its capabilities are `crm.<command>`
   and its roles `crm.<actor>`. The vocabulary is in `deps/eh_os_contract/packages/eh_os_contract/docs/contract.md`.
+
+  The model follows Twenty's standard objects (twentyhq/twenty): its composite field types are
+  the values below, its select fields the enums, and its workspace members the people EHOS
+  signs in, whom the CRM points at and never owns.
   """
 
   use EhOsContract.Domain, name: :crm, language: :en
 
-  # `:supporting` while it holds the example alone: `mix eh_os_contract.check` holds a context of
-  # a `:core` subdomain to deciding, which the first one the application really runs should.
-  subdomain(:example, "Example", type: :supporting)
+  subdomain(:relationships, "Customer relationships", type: :core)
+  subdomain(:sales, "Sales", type: :core)
+  subdomain(:collaboration, "Collaboration", type: :supporting)
+  subdomain(:communication, "Communication", type: :supporting)
 
-  context :entries, "Entries", subdomain: :example do
-    term("Entry", definition: "An amount a clerk records, which an auditor may flag")
-    term("Amount", definition: "What an entry records, a whole number")
+  context :directory, "Companies and people", subdomain: :relationships do
+    term("Company", definition: "An organisation the business has or wants a relationship with")
+    term("Person", definition: "Someone the business knows, who may work at a company")
+    term("Domain", definition: "A company's web domain, which no other company has")
+
+    term("Account owner",
+      definition: "The workspace member who answers for the relationship with a company"
+    )
+
+    term("Workspace member", definition: "A person of the business who works in the CRM")
+
+    term("Details",
+      definition: "What describes a record, as it is now: a name, links, ways to reach"
+    )
+
+    term("Trash", definition: "Where a deleted record waits, and from where it is restored")
+    term("Email", definition: "A person's email address; the primary one is no other person's")
   end
 
-  actor(:clerk, :human, "Clerk")
-  actor(:auditor, :human, "Auditor")
+  context :pipeline, "Opportunities", subdomain: :sales do
+    term("Opportunity", definition: "A deal the business may win with a company")
+    term("Stage", definition: "How far an opportunity has gone, from new to customer")
+    term("Point of contact", definition: "The person the business deals with on an opportunity")
+    term("Owner", definition: "The workspace member who works an opportunity")
+    term("Amount", definition: "What an opportunity is worth, in a currency")
+    term("Close date", definition: "When an opportunity is expected to close")
+  end
+
+  context :activities, "Notes, tasks and timeline", subdomain: :collaboration do
+    term("Note", definition: "Text a member writes down, linked to the records it is about")
+    term("Task", definition: "Something a member has to do, with a status and a due date")
+    term("Assignee", definition: "The workspace member a task is given to")
+    term("Body", definition: "The text of a note or a task")
+
+    term("Record",
+      definition: "A company, a person or an opportunity, which notes and tasks link to"
+    )
+
+    term("Timeline", definition: "What happened to a record, newest first, and who did it")
+    term("Activity", definition: "One line of a record's timeline")
+    term("Company", definition: "A company of the directory, as a record something links to")
+    term("Person", definition: "A person of the directory, as a record something links to")
+
+    term("Opportunity",
+      definition: "An opportunity of the pipeline, as a record something links to"
+    )
+  end
+
+  context :communication, "Email and calendar", subdomain: :communication do
+    term("Connected account",
+      definition: "A member's mailbox and calendar at a provider, which the CRM imports from"
+    )
+
+    term("Handle", definition: "An email address, as an account or a participant uses it")
+    term("Visibility", definition: "How much of an imported email or meeting other members see")
+    term("Blocklist", definition: "The addresses and domains a member never imports from")
+    term("Email", definition: "A message imported from a connected account")
+
+    term("Thread",
+      definition: "The emails of one conversation, linked to the records it is about"
+    )
+
+    term("Participant", definition: "Someone an email or a meeting names, by their handle")
+    term("Correspondent", definition: "Whoever a handle belongs to, known to the CRM or not")
+    term("Meeting", definition: "A calendar event imported from a connected account")
+
+    term("Owner",
+      definition: "The workspace member who connected an account, or blocked a handle"
+    )
+
+    term("Company", definition: "A company of the directory, as a record something links to")
+    term("Person", definition: "A person of the directory, as a record something links to")
+
+    term("Opportunity",
+      definition: "An opportunity of the pipeline, as a record something links to"
+    )
+  end
+
+  relation(:customer_supplier, upstream: :directory, downstream: :pipeline)
+  relation(:customer_supplier, upstream: :directory, downstream: :activities)
+  relation(:customer_supplier, upstream: :pipeline, downstream: :activities)
+  relation(:customer_supplier, upstream: :directory, downstream: :communication)
+  relation(:customer_supplier, upstream: :pipeline, downstream: :communication)
+  relation(:customer_supplier, upstream: :communication, downstream: :activities)
+  relation(:anticorruption_layer, upstream: :mailbox, downstream: :communication)
+  relation(:anticorruption_layer, upstream: :calendar_provider, downstream: :communication)
+
+  actor(:member, :human, "Workspace member")
+  actor(:mail_sync, :system, "Mailbox import", backed_by: :mailbox, context: :communication)
+
+  actor(:calendar_sync, :system, "Calendar import",
+    backed_by: :calendar_provider,
+    context: :communication
+  )
+
+  subject(:person, "Person")
+  subject(:workspace_member, "Workspace member")
+  subject(:correspondent, "Correspondent")
+
+  entity(:workspace_member, "Workspace member",
+    context: :directory,
+    identity: :workspace_member_id
+  )
+
+  external(:mailbox, "Mailbox provider (Google, Microsoft, IMAP)",
+    direction: :inbound,
+    unavailable_looks_like: "New emails stop appearing on records"
+  )
+
+  external(:calendar_provider, "Calendar provider (Google, Microsoft, CalDAV)",
+    direction: :inbound,
+    unavailable_looks_like: "New and changed meetings stop appearing on records"
+  )
+
+  # Twenty's composite field types.
+
+  value :full_name, label: "Name" do
+    field(:first_name, :string, optional: true)
+    field(:last_name, :string, optional: true)
+  end
+
+  value :emails, label: "Emails" do
+    field(:primary_email, :string, optional: true)
+    field(:additional_emails, {:list, :string}, optional: true)
+  end
+
+  value :phone, label: "Phone" do
+    field(:number, :string)
+    field(:country_code, :string, optional: true)
+    field(:calling_code, :string, optional: true)
+  end
+
+  value :phones, label: "Phones" do
+    field(:primary_phone_number, :string, optional: true)
+    field(:primary_phone_country_code, :string, optional: true)
+    field(:primary_phone_calling_code, :string, optional: true)
+    field(:additional_phones, {:list, :phone}, optional: true)
+  end
+
+  value :link, label: "Link" do
+    field(:url, :string)
+    field(:label, :string, optional: true)
+  end
+
+  value :links, label: "Links" do
+    field(:primary_link_url, :string, optional: true)
+    field(:primary_link_label, :string, optional: true)
+    field(:secondary_links, {:list, :link}, optional: true)
+  end
+
+  value :address, label: "Address" do
+    field(:street1, :string, optional: true)
+    field(:street2, :string, optional: true)
+    field(:city, :string, optional: true)
+    field(:postcode, :string, optional: true)
+    field(:state, :string, optional: true)
+    field(:country, :string, optional: true)
+    field(:latitude, :decimal, optional: true)
+    field(:longitude, :decimal, optional: true)
+  end
+
+  value :currency_code, :string, label: "Currency" do
+    invariant(:iso_4217, "A currency is named by its three-letter ISO 4217 code",
+      violated_by: ["usd", "US", "EURO", ""],
+      satisfied_by: ["USD", "EUR", "PLN"]
+    )
+  end
+
+  value :money, label: "Amount" do
+    field(:amount_micros, :integer, label: "Amount, in millionths of the currency")
+    field(:currency_code, :currency_code)
+  end
+
+  value :rich_text, label: "Rich text" do
+    field(:markdown, :string, optional: true)
+    field(:tiptap, :string, optional: true, label: "The editor's document, as JSON")
+  end
+
+  value :handle, :string, label: "Address or domain" do
+    invariant(:email_or_domain, "A handle is an email address, or a domain written @domain",
+      violated_by: ["anna", "anna@", "@", "example.com"],
+      satisfied_by: ["anna@example.com", "@example.com"]
+    )
+  end
+
+  # Twenty's select fields.
+
+  value(
+    :opportunity_stage,
+    {:enum,
+     [
+       new: "New",
+       screening: "Screening",
+       meeting: "Meeting",
+       proposal: "Proposal",
+       customer: "Customer"
+     ]},
+    label: "Stage"
+  )
+
+  value(:task_status, {:enum, [todo: "To do", in_progress: "In progress", done: "Done"]},
+    label: "Status"
+  )
+
+  value(
+    :provider,
+    {:enum, [google: "Google", microsoft: "Microsoft", imap_smtp_caldav: "IMAP, SMTP, CalDAV"]},
+    label: "Provider"
+  )
+
+  value(
+    :mail_visibility,
+    {:enum, [metadata: "Metadata", subject: "Subject", share_everything: "Everything"]},
+    label: "What others see of an email"
+  )
+
+  value(:calendar_visibility, {:enum, [metadata: "Metadata", share_everything: "Everything"]},
+    label: "What others see of a meeting"
+  )
+
+  value(
+    :mail_contact_policy,
+    {:enum, [sent_and_received: "Sent and received", sent: "Sent", none: "Never"]},
+    label: "Whose emails create people"
+  )
+
+  value(
+    :calendar_contact_policy,
+    {:enum,
+     [
+       as_participant_and_organizer: "As participant and organizer",
+       as_participant: "As participant",
+       as_organizer: "As organizer",
+       none: "Never"
+     ]},
+    label: "Whose meetings create people"
+  )
+
+  value(:message_direction, {:enum, [incoming: "Incoming", outgoing: "Outgoing"]},
+    label: "Direction"
+  )
+
+  value(
+    :participant_role,
+    {:enum, [from: "From", to: "To", cc: "Cc", bcc: "Bcc", reply_to: "Reply to"]},
+    label: "Role"
+  )
+
+  value(
+    :response_status,
+    {:enum,
+     [
+       needs_action: "Not answered",
+       declined: "Declined",
+       tentative: "Maybe",
+       accepted: "Accepted"
+     ]},
+    label: "Answer"
+  )
+
+  value :message_participant, label: "Participant of an email" do
+    field(:correspondent_id, :id, subject: :correspondent)
+    field(:role, :participant_role)
+    field(:handle, :string, optional: true, personal: :correspondent_id)
+    field(:display_name, :string, optional: true, personal: :correspondent_id)
+    field(:person_id, :id, optional: true, label: "The person the handle is matched to")
+    field(:workspace_member_id, {:id, :workspace_member}, optional: true)
+  end
+
+  value :meeting_participant, label: "Participant of a meeting" do
+    field(:correspondent_id, :id, subject: :correspondent)
+    field(:handle, :string, optional: true, personal: :correspondent_id)
+    field(:display_name, :string, optional: true, personal: :correspondent_id)
+    field(:organizer, :boolean)
+    field(:response_status, :response_status)
+    field(:person_id, :id, optional: true, label: "The person the handle is matched to")
+    field(:workspace_member_id, {:id, :workspace_member}, optional: true)
+  end
 end

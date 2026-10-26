@@ -1,0 +1,229 @@
+defmodule Crm.Contracts.People do
+  @moduledoc """
+  The people the business knows: Twenty's Person. A member adds one, changes their details, moves
+  them to a company or out of one, and deletes them to the trash, from where they are restored.
+  Two people never share a primary email.
+
+  A person's details are their personal data: every event seals them with the person's key,
+  under `subject_id`, which is always the person's own id, so erasing the person
+  (`EhOsContract.erase(:person, person_id, …)`) leaves the log saying what happened and no longer
+  to whom.
+  """
+
+  use EhOsContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.people"
+
+  aggregate :person, "Person" do
+    identity(:person_id, generated: :uuid)
+
+    lifecycle do
+      status(:active, "Active")
+      status(:deleted, "In the trash")
+      initial(:active, on: :added)
+      transition(:active, :deleted, :deleted)
+      transition(:deleted, :restored, :active)
+    end
+
+    invariant(:only_an_active_person, "A person in the trash is not changed")
+    invariant(:only_a_deleted_person, "Only a person in the trash is restored")
+    invariant(:one_person_per_email, "Two people never share a primary email")
+
+    command :add_person, "Add a person",
+      by: :member,
+      creates: true,
+      emits: :added,
+      rejects: :one_person_per_email do
+      field(:name, :full_name, optional: true)
+      field(:emails, :emails, optional: true)
+      field(:phones, :phones, optional: true)
+      field(:job_title, :string, optional: true)
+      field(:linkedin_link, :links, optional: true)
+      field(:company_id, {:id, :company}, optional: true)
+      field(:email_in_use, :boolean, supplied_by: :host)
+    end
+
+    command :edit_person, "Change a person's details",
+      by: :member,
+      emits: :details_changed,
+      rejects: [:only_an_active_person, :one_person_per_email],
+      from: :active,
+      or_rejects: :only_an_active_person do
+      field(:name, :full_name, optional: true)
+      field(:emails, :emails, optional: true)
+      field(:phones, :phones, optional: true)
+      field(:job_title, :string, optional: true)
+      field(:linkedin_link, :links, optional: true)
+      field(:email_in_use, :boolean, supplied_by: :host)
+    end
+
+    command :move_person_to_company, "Move a person to a company, or out of one",
+      by: :member,
+      emits: :company_changed,
+      rejects: :only_an_active_person,
+      from: :active,
+      or_rejects: :only_an_active_person do
+      field(:company_id, {:id, :company}, optional: true)
+    end
+
+    command(:delete_person, "Delete a person to the trash",
+      by: :member,
+      emits: :deleted,
+      rejects: :only_an_active_person,
+      from: :active,
+      or_rejects: :only_an_active_person
+    )
+
+    command(:restore_person, "Restore a person from the trash",
+      by: :member,
+      emits: :restored,
+      rejects: :only_a_deleted_person,
+      from: :deleted,
+      or_rejects: :only_a_deleted_person
+    )
+
+    event :added, "Person added" do
+      field(:subject_id, :id, subject: :person, label: "The person, as their data is erased")
+      field(:name, :full_name, optional: true, personal: :subject_id)
+      field(:emails, :emails, optional: true, personal: :subject_id)
+      field(:phones, :phones, optional: true, personal: :subject_id)
+      field(:job_title, :string, optional: true, personal: :subject_id)
+      field(:linkedin_link, :links, optional: true, personal: :subject_id)
+      field(:company_id, {:id, :company}, optional: true)
+    end
+
+    event :details_changed, "Person's details changed" do
+      field(:subject_id, :id, subject: :person, label: "The person, as their data is erased")
+      field(:name, :full_name, optional: true, personal: :subject_id)
+      field(:emails, :emails, optional: true, personal: :subject_id)
+      field(:phones, :phones, optional: true, personal: :subject_id)
+      field(:job_title, :string, optional: true, personal: :subject_id)
+      field(:linkedin_link, :links, optional: true, personal: :subject_id)
+    end
+
+    event :company_changed, "Person moved to a company" do
+      field(:company_id, {:id, :company}, optional: true)
+    end
+
+    event(:deleted, "Person deleted to the trash")
+    event(:restored, "Person restored from the trash")
+  end
+
+  read_model :people, "People",
+    projects: [:added, :details_changed, :company_changed, :deleted, :restored] do
+    field(:person_id, :id, subject: :person)
+    field(:name, :full_name, optional: true, personal: :person_id)
+    field(:emails, :emails, optional: true, personal: :person_id)
+    field(:phones, :phones, optional: true, personal: :person_id)
+    field(:job_title, :string, optional: true, personal: :person_id)
+    field(:linkedin_link, :links, optional: true, personal: :person_id)
+    field(:company_id, {:id, :company}, optional: true)
+    field(:added_at, :timestamp)
+    field(:changed_at, :timestamp)
+    field(:deleted_at, :timestamp, optional: true)
+  end
+
+  query :list_people, "People, by name", reads: :people, by: :member do
+    param(:company_id, {:id, :company}, optional: true, label: "Only the people of this company")
+    param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
+  end
+
+  query :find_person, "A person", reads: :people, by: :member, returns: :one do
+    param(:person_id, :id)
+  end
+
+  scenario "a member adds a person" do
+    command(:add_person, %{
+      person_id: "person-brian",
+      name: %{first_name: "Brian", last_name: "Chesky"},
+      emails: %{primary_email: "brian@airbnb.com"},
+      company_id: "company-airbnb",
+      email_in_use: false
+    })
+
+    expect(:added, %{
+      subject_id: "person-brian",
+      name: %{first_name: "Brian", last_name: "Chesky"},
+      company_id: "company-airbnb"
+    })
+  end
+
+  scenario "a person is not added with an email another person has" do
+    command(:add_person, %{emails: %{primary_email: "brian@airbnb.com"}, email_in_use: true})
+    rejected(:one_person_per_email)
+  end
+
+  scenario "a member changes a person's details" do
+    given(:added, %{person_id: "person-brian", subject_id: "person-brian"})
+
+    command(:edit_person, %{
+      job_title: "CEO",
+      name: %{first_name: "Brian", last_name: "Chesky"},
+      email_in_use: false
+    })
+
+    expect(:details_changed, %{subject_id: "person-brian", job_title: "CEO"})
+  end
+
+  scenario "a person in the trash is not changed" do
+    given(:added, %{person_id: "person-brian", subject_id: "person-brian"})
+    given(:deleted)
+    command(:edit_person, %{job_title: "CEO", email_in_use: false})
+    rejected(:only_an_active_person)
+  end
+
+  scenario "a member moves a person to a company" do
+    given(:added, %{person_id: "person-brian", subject_id: "person-brian"})
+    command(:move_person_to_company, %{company_id: "company-airbnb"})
+    expect(:company_changed, %{company_id: "company-airbnb"})
+  end
+
+  scenario "a member deletes a person to the trash" do
+    given(:added, %{person_id: "person-brian", subject_id: "person-brian"})
+    command(:delete_person)
+    expect(:deleted)
+  end
+
+  scenario "a member restores a person from the trash" do
+    given(:added, %{person_id: "person-brian", subject_id: "person-brian"})
+    given(:deleted)
+    command(:restore_person)
+    expect(:restored)
+  end
+
+  scenario "an active person is not restored" do
+    given(:added, %{person_id: "person-brian", subject_id: "person-brian"})
+    command(:restore_person)
+    rejected(:only_a_deleted_person)
+  end
+
+  scenario "the people of a company, by name" do
+    given(:added, %{
+      person_id: "person-nathan",
+      subject_id: "person-nathan",
+      name: %{first_name: "Nathan", last_name: "Blecharczyk"},
+      company_id: "company-airbnb"
+    })
+
+    given(:added, %{
+      person_id: "person-brian",
+      subject_id: "person-brian",
+      name: %{first_name: "Brian", last_name: "Chesky"},
+      company_id: "company-airbnb"
+    })
+
+    given(:added, %{
+      person_id: "person-patrick",
+      subject_id: "person-patrick",
+      name: %{first_name: "Patrick", last_name: "Collison"},
+      company_id: "company-stripe"
+    })
+
+    query(:list_people, %{company_id: "company-airbnb"})
+    answers([%{person_id: "person-brian"}, %{person_id: "person-nathan"}])
+  end
+
+  scenario "one person" do
+    given(:added, %{person_id: "person-brian", subject_id: "person-brian", job_title: "CEO"})
+    query(:find_person, %{person_id: "person-brian"})
+    answers(%{job_title: "CEO"})
+  end
+end

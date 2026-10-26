@@ -32,7 +32,18 @@ defmodule CrmWeb.Router do
   scope "/api" do
     pipe_through :commands
 
-    forward "/", EhOsContract.Plug, contracts: [Crm.Contracts.Entries]
+    forward "/", EhOsContract.Plug,
+      contracts: [
+        Crm.Contracts.Companies,
+        Crm.Contracts.People,
+        Crm.Contracts.Opportunities,
+        Crm.Contracts.Notes,
+        Crm.Contracts.Tasks,
+        Crm.Contracts.Timeline,
+        Crm.Contracts.Accounts,
+        Crm.Contracts.Messages,
+        Crm.Contracts.Calendar
+      ]
   end
 
   scope "/auth" do

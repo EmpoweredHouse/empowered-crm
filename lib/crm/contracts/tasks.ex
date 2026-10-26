@@ -1,0 +1,303 @@
+defmodule Crm.Contracts.Tasks do
+  @moduledoc """
+  What members have to do: Twenty's Task, and its TaskTarget as links. A member creates a task,
+  changes it, moves it between to do, in progress and done, gives it to an assignee, links it to
+  the companies, people and opportunities it is about, and deletes it to the trash, from where it
+  is restored. A link names exactly one record, and a task is linked to a record once.
+  """
+
+  use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.tasks"
+
+  aggregate :task, "Task" do
+    identity(:task_id, generated: :uuid)
+
+    lifecycle do
+      status(:active, "Active")
+      status(:deleted, "In the trash")
+      initial(:active, on: :created)
+      transition(:active, :deleted, :deleted)
+      transition(:deleted, :restored, :active)
+    end
+
+    state do
+      field(:progress, :task_status, optional: true)
+      field(:links, {:list, :string}, default: [])
+    end
+
+    invariant(:only_an_active_task, "A task in the trash is not changed")
+    invariant(:only_a_deleted_task, "Only a task in the trash is restored")
+    invariant(:linked_once, "A task is linked to a record once")
+    invariant(:only_a_linked_record, "A task is unlinked only from a record it is linked to")
+
+    command :create_task, "Create a task", by: :member, creates: true, emits: :created do
+      field(:title, :string, optional: true)
+      field(:body, :rich_text, optional: true)
+      field(:due_at, :timestamp, optional: true)
+      field(:status, :task_status, optional: true, label: "To do, unless given")
+      field(:assignee_id, {:id, :workspace_member}, optional: true)
+    end
+
+    command :edit_task, "Change a task",
+      by: :member,
+      emits: :edited,
+      rejects: :only_an_active_task,
+      from: :active,
+      or_rejects: :only_an_active_task do
+      field(:title, :string, optional: true)
+      field(:body, :rich_text, optional: true)
+      field(:due_at, :timestamp, optional: true)
+    end
+
+    command :change_task_status, "Move a task to to do, in progress or done",
+      by: :member,
+      emits: :status_changed,
+      rejects: [:only_an_active_task, :another_status],
+      from: :active,
+      or_rejects: :only_an_active_task do
+      field(:status, :task_status)
+      constraint(:another_status, "A task moves to a status it is not in")
+    end
+
+    command :assign_task, "Give a task to a member, or take it back",
+      by: :member,
+      emits: :assigned,
+      rejects: :only_an_active_task,
+      from: :active,
+      or_rejects: :only_an_active_task do
+      field(:assignee_id, {:id, :workspace_member}, optional: true)
+    end
+
+    command :link_task, "Link a task to a record",
+      by: :member,
+      emits: :linked,
+      rejects: [:only_an_active_task, :linked_once, :one_record],
+      from: :active,
+      or_rejects: :only_an_active_task do
+      field(:company_id, {:id, :company}, optional: true)
+      field(:person_id, {:id, :person}, optional: true)
+      field(:opportunity_id, {:id, :opportunity}, optional: true)
+      constraint(:one_record, "A link names one record: a company, a person or an opportunity")
+    end
+
+    command :unlink_task, "Unlink a task from a record",
+      by: :member,
+      emits: :unlinked,
+      rejects: [:only_an_active_task, :only_a_linked_record, :one_record],
+      from: :active,
+      or_rejects: :only_an_active_task do
+      field(:company_id, {:id, :company}, optional: true)
+      field(:person_id, {:id, :person}, optional: true)
+      field(:opportunity_id, {:id, :opportunity}, optional: true)
+      constraint(:one_record, "A link names one record: a company, a person or an opportunity")
+    end
+
+    command(:delete_task, "Delete a task to the trash",
+      by: :member,
+      emits: :deleted,
+      rejects: :only_an_active_task,
+      from: :active,
+      or_rejects: :only_an_active_task
+    )
+
+    command(:restore_task, "Restore a task from the trash",
+      by: :member,
+      emits: :restored,
+      rejects: :only_a_deleted_task,
+      from: :deleted,
+      or_rejects: :only_a_deleted_task
+    )
+
+    event :created, "Task created" do
+      field(:title, :string, optional: true)
+      field(:body, :rich_text, optional: true)
+      field(:due_at, :timestamp, optional: true)
+      field(:status, :task_status)
+      field(:assignee_id, {:id, :workspace_member}, optional: true)
+    end
+
+    event :edited, "Task changed" do
+      field(:title, :string, optional: true)
+      field(:body, :rich_text, optional: true)
+      field(:due_at, :timestamp, optional: true)
+    end
+
+    event :status_changed, "Task moved to a status" do
+      field(:status, :task_status)
+    end
+
+    event :assigned, "Task given to a member" do
+      field(:assignee_id, {:id, :workspace_member}, optional: true)
+    end
+
+    event :linked, "Task linked to a record" do
+      field(:company_id, {:id, :company}, optional: true)
+      field(:person_id, {:id, :person}, optional: true)
+      field(:opportunity_id, {:id, :opportunity}, optional: true)
+    end
+
+    event :unlinked, "Task unlinked from a record" do
+      field(:company_id, {:id, :company}, optional: true)
+      field(:person_id, {:id, :person}, optional: true)
+      field(:opportunity_id, {:id, :opportunity}, optional: true)
+    end
+
+    event(:deleted, "Task deleted to the trash")
+    event(:restored, "Task restored from the trash")
+  end
+
+  read_model :tasks, "Tasks",
+    projects: [
+      :created,
+      :edited,
+      :status_changed,
+      :assigned,
+      :linked,
+      :unlinked,
+      :deleted,
+      :restored
+    ] do
+    field(:task_id, {:id, :task})
+    field(:title, :string, optional: true)
+    field(:body, :rich_text, optional: true)
+    field(:due_at, :timestamp, optional: true)
+    field(:status, :task_status)
+    field(:assignee_id, {:id, :workspace_member}, optional: true)
+    field(:company_ids, {:list, :id}, label: "The companies it is linked to")
+    field(:person_ids, {:list, :id}, label: "The people it is linked to")
+    field(:opportunity_ids, {:list, :id}, label: "The opportunities it is linked to")
+    field(:added_at, :timestamp)
+    field(:changed_at, :timestamp)
+    field(:deleted_at, :timestamp, optional: true)
+  end
+
+  query :tasks_of_record, "The tasks of a record, soonest due first",
+    reads: :tasks,
+    by: :member do
+    param(:record_id, :id, label: "A company, a person or an opportunity")
+  end
+
+  query :tasks_of_assignee, "A member's tasks, soonest due first", reads: :tasks, by: :member do
+    param(:assignee_id, {:id, :workspace_member})
+    param(:status, :task_status, optional: true, label: "Only the ones in this status")
+  end
+
+  query :find_task, "A task", reads: :tasks, by: :member, returns: :one do
+    param(:task_id, {:id, :task})
+  end
+
+  scenario "a member creates a task, to do unless said otherwise" do
+    command(:create_task, %{title: "Send the proposal", assignee_id: "member-tim"})
+    expect(:created, %{title: "Send the proposal", status: :todo, assignee_id: "member-tim"})
+  end
+
+  scenario "a member changes a task" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:edit_task, %{title: "Send the proposal", due_at: "2026-11-02T09:00:00Z"})
+    expect(:edited, %{due_at: "2026-11-02T09:00:00Z"})
+  end
+
+  scenario "a task in the trash is not changed" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    given(:deleted)
+    command(:edit_task, %{title: "Send it"})
+    rejected(:only_an_active_task)
+  end
+
+  scenario "a member marks a task done" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:change_task_status, %{status: :done})
+    expect(:status_changed, %{status: :done})
+  end
+
+  scenario "a task does not move to the status it is in" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:change_task_status, %{status: :todo})
+    rejected(:another_status)
+  end
+
+  scenario "a member gives a task to another member" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:assign_task, %{assignee_id: "member-ana"})
+    expect(:assigned, %{assignee_id: "member-ana"})
+  end
+
+  scenario "a member links a task to an opportunity" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:link_task, %{opportunity_id: "opportunity-1"})
+    expect(:linked, %{opportunity_id: "opportunity-1"})
+  end
+
+  scenario "a task is not linked to a record twice" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    given(:linked, %{opportunity_id: "opportunity-1"})
+    command(:link_task, %{opportunity_id: "opportunity-1"})
+    rejected(:linked_once)
+  end
+
+  scenario "a task's link names one record" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:link_task, %{})
+    rejected(:one_record)
+  end
+
+  scenario "a member unlinks a task from an opportunity" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    given(:linked, %{opportunity_id: "opportunity-1"})
+    command(:unlink_task, %{opportunity_id: "opportunity-1"})
+    expect(:unlinked, %{opportunity_id: "opportunity-1"})
+  end
+
+  scenario "a task is not unlinked from a record it is not linked to" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:unlink_task, %{company_id: "company-airbnb"})
+    rejected(:only_a_linked_record)
+  end
+
+  scenario "a task's unlink names one record" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:unlink_task, %{company_id: "company-airbnb", person_id: "person-brian"})
+    rejected(:one_record)
+  end
+
+  scenario "a member deletes a task to the trash" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:delete_task)
+    expect(:deleted)
+  end
+
+  scenario "a member restores a task from the trash" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    given(:deleted)
+    command(:restore_task)
+    expect(:restored)
+  end
+
+  scenario "an active task is not restored" do
+    given(:created, %{title: "Send the proposal", status: :todo})
+    command(:restore_task)
+    rejected(:only_a_deleted_task)
+  end
+
+  scenario "the tasks of a person" do
+    given(:created, %{task_id: "task-1", title: "Call Brian", status: :todo})
+    given(:linked, %{task_id: "task-1", person_id: "person-brian"})
+    given(:created, %{task_id: "task-2", title: "Call Patrick", status: :todo})
+    given(:linked, %{task_id: "task-2", person_id: "person-patrick"})
+    query(:tasks_of_record, %{record_id: "person-brian"})
+    answers([%{task_id: "task-1"}])
+  end
+
+  scenario "a member's open tasks" do
+    given(:created, %{task_id: "task-1", title: "Call", status: :todo, assignee_id: "member-tim"})
+    given(:created, %{task_id: "task-2", title: "Mail", status: :todo, assignee_id: "member-tim"})
+    given(:status_changed, %{task_id: "task-2", status: :done})
+    query(:tasks_of_assignee, %{assignee_id: "member-tim", status: :todo})
+    answers([%{task_id: "task-1"}])
+  end
+
+  scenario "one task" do
+    given(:created, %{task_id: "task-1", title: "Call Brian", status: :todo})
+    query(:find_task, %{task_id: "task-1"})
+    answers(%{title: "Call Brian"})
+  end
+end

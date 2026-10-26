@@ -1,0 +1,203 @@
+defmodule Crm.Contracts.Companies do
+  @moduledoc """
+  The companies the business has or wants a relationship with: Twenty's Company. A member adds
+  one, changes its details, gives it an account owner, and deletes it to the trash, from where it
+  is restored. Two companies never share a domain.
+  """
+
+  use EhOsContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.companies"
+
+  aggregate :company, "Company" do
+    identity(:company_id, generated: :uuid)
+
+    lifecycle do
+      status(:active, "Active")
+      status(:deleted, "In the trash")
+      initial(:active, on: :added)
+      transition(:active, :deleted, :deleted)
+      transition(:deleted, :restored, :active)
+    end
+
+    invariant(:only_an_active_company, "A company in the trash is not changed")
+    invariant(:only_a_deleted_company, "Only a company in the trash is restored")
+    invariant(:one_company_per_domain, "Two companies never share a domain")
+
+    command :add_company, "Add a company",
+      by: :member,
+      creates: true,
+      emits: :added,
+      rejects: :one_company_per_domain do
+      field(:name, :string, optional: true)
+      field(:domain_name, :links, optional: true)
+      field(:address, :address, optional: true)
+      field(:linkedin_link, :links, optional: true)
+      field(:annual_revenue, :money, optional: true)
+      field(:account_owner_id, {:id, :workspace_member}, optional: true)
+      field(:domain_in_use, :boolean, supplied_by: :host)
+    end
+
+    command :edit_company, "Change a company's details",
+      by: :member,
+      emits: :details_changed,
+      rejects: [:only_an_active_company, :one_company_per_domain],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:name, :string, optional: true)
+      field(:domain_name, :links, optional: true)
+      field(:address, :address, optional: true)
+      field(:linkedin_link, :links, optional: true)
+      field(:annual_revenue, :money, optional: true)
+      field(:domain_in_use, :boolean, supplied_by: :host)
+    end
+
+    command :assign_account_owner, "Give a company an account owner, or take it away",
+      by: :member,
+      emits: :account_owner_assigned,
+      rejects: :only_an_active_company,
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:account_owner_id, {:id, :workspace_member}, optional: true)
+    end
+
+    command(:delete_company, "Delete a company to the trash",
+      by: :member,
+      emits: :deleted,
+      rejects: :only_an_active_company,
+      from: :active,
+      or_rejects: :only_an_active_company
+    )
+
+    command(:restore_company, "Restore a company from the trash",
+      by: :member,
+      emits: :restored,
+      rejects: :only_a_deleted_company,
+      from: :deleted,
+      or_rejects: :only_a_deleted_company
+    )
+
+    event :added, "Company added" do
+      field(:name, :string, optional: true)
+      field(:domain_name, :links, optional: true)
+      field(:address, :address, optional: true)
+      field(:linkedin_link, :links, optional: true)
+      field(:annual_revenue, :money, optional: true)
+      field(:account_owner_id, {:id, :workspace_member}, optional: true)
+    end
+
+    event :details_changed, "Company details changed" do
+      field(:name, :string, optional: true)
+      field(:domain_name, :links, optional: true)
+      field(:address, :address, optional: true)
+      field(:linkedin_link, :links, optional: true)
+      field(:annual_revenue, :money, optional: true)
+    end
+
+    event :account_owner_assigned, "Account owner assigned" do
+      field(:account_owner_id, {:id, :workspace_member}, optional: true)
+    end
+
+    event(:deleted, "Company deleted to the trash")
+    event(:restored, "Company restored from the trash")
+  end
+
+  read_model :companies, "Companies",
+    projects: [:added, :details_changed, :account_owner_assigned, :deleted, :restored] do
+    field(:company_id, {:id, :company})
+    field(:name, :string, optional: true)
+    field(:domain_name, :links, optional: true)
+    field(:address, :address, optional: true)
+    field(:linkedin_link, :links, optional: true)
+    field(:annual_revenue, :money, optional: true)
+    field(:account_owner_id, {:id, :workspace_member}, optional: true)
+    field(:added_at, :timestamp)
+    field(:changed_at, :timestamp)
+    field(:deleted_at, :timestamp, optional: true)
+  end
+
+  query :list_companies, "Companies, by name", reads: :companies, by: :member do
+    param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
+  end
+
+  query :find_company, "A company", reads: :companies, by: :member, returns: :one do
+    param(:company_id, {:id, :company})
+  end
+
+  scenario "a member adds a company" do
+    command(:add_company, %{
+      name: "Airbnb",
+      domain_name: %{primary_link_url: "https://airbnb.com"},
+      domain_in_use: false
+    })
+
+    expect(:added, %{name: "Airbnb", domain_name: %{primary_link_url: "https://airbnb.com"}})
+  end
+
+  scenario "a company is not added with a domain another company has" do
+    command(:add_company, %{
+      name: "Airbnb",
+      domain_name: %{primary_link_url: "https://airbnb.com"},
+      domain_in_use: true
+    })
+
+    rejected(:one_company_per_domain)
+  end
+
+  scenario "a member changes a company's details" do
+    given(:added, %{name: "Airbnb"})
+
+    command(:edit_company, %{
+      name: "Airbnb, Inc.",
+      annual_revenue: %{amount_micros: 1_000_000_000_000, currency_code: "USD"},
+      domain_in_use: false
+    })
+
+    expect(:details_changed, %{name: "Airbnb, Inc."})
+  end
+
+  scenario "a company in the trash is not changed" do
+    given(:added, %{name: "Airbnb"})
+    given(:deleted)
+    command(:edit_company, %{name: "Airbnb, Inc.", domain_in_use: false})
+    rejected(:only_an_active_company)
+  end
+
+  scenario "a member gives a company an account owner" do
+    given(:added, %{name: "Airbnb"})
+    command(:assign_account_owner, %{account_owner_id: "member-tim"})
+    expect(:account_owner_assigned, %{account_owner_id: "member-tim"})
+  end
+
+  scenario "a member deletes a company to the trash" do
+    given(:added, %{name: "Airbnb"})
+    command(:delete_company)
+    expect(:deleted)
+  end
+
+  scenario "a member restores a company from the trash" do
+    given(:added, %{name: "Airbnb"})
+    given(:deleted)
+    command(:restore_company)
+    expect(:restored)
+  end
+
+  scenario "an active company is not restored" do
+    given(:added, %{name: "Airbnb"})
+    command(:restore_company)
+    rejected(:only_a_deleted_company)
+  end
+
+  scenario "the active companies, by name" do
+    given(:added, %{company_id: "company-b", name: "Brex"})
+    given(:added, %{company_id: "company-a", name: "Airbnb"})
+    given(:added, %{company_id: "company-c", name: "Cruise"})
+    given(:deleted, %{company_id: "company-c"})
+    query(:list_companies)
+    answers([%{name: "Airbnb"}, %{name: "Brex"}])
+  end
+
+  scenario "one company" do
+    given(:added, %{company_id: "company-a", name: "Airbnb"})
+    query(:find_company, %{company_id: "company-a"})
+    answers(%{name: "Airbnb"})
+  end
+end

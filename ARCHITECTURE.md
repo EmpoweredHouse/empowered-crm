@@ -126,20 +126,37 @@ file that is the source rather than listing what is in it. -->
 
 ### Processes and contracts
 
-<!-- Each business process this application owns: its contract, who owns the process, what
-starts and ends a run of it, and the events it publishes to other applications. -->
+The model is Twenty's standard objects ([docs/data-model.md](docs/data-model.md) says how they were
+translated). Four contexts in `lib/crm/domain.ex`: the directory (companies and people), the
+pipeline (opportunities), activities (notes, tasks and the timeline) and communication (connected
+accounts, imported email and meetings). One contract per object family, in `lib/crm/contracts/`,
+each implemented in the directory of its name under `lib/crm/`. None is a run with an end, so
+there is no process module yet, and nothing is published to other applications. Who owns the
+processes is not settled yet ([VISION.md](VISION.md)).
 
 ### Data
 
-<!-- The tables beyond the engine's own and what owns each, and the read models and what reads
-them. -->
+Every table beyond the engine's is a read model's, made by
+`priv/repo/migrations/20261026230000_add_read_models.exs`. Each keeps its row in `data`, in the
+log's form, and the columns its queries filter on beside it (`Crm.ReadModels`). All but the
+timeline are written in the transaction of the command that changes them, so a query sees a
+command's effect as soon as it returns, and `Crm.Supplier` decides uniqueness on them. The
+timeline (`timeline_activities`) is written after the commit, from every contract's events.
+
+People's details, correspondents' handles and what imported email and meetings say are personal
+data, sealed in the log with a key per subject. The master key that wraps those keys is the secret
+`vault_master_key` that `ehos.yaml` asks EHOS for; losing it makes them unreadable for good.
 
 ### Outside systems
 
-<!-- Each system it calls (an `effect` and the `external` it names) or that calls it, and what
-happens when it is down. -->
+The mailbox and calendar providers (`external :mailbox`, `:calendar_provider`) send what the
+system actors `mail_sync` and `calendar_sync` record. The code that fetches from them is not
+written yet; when it is, a provider that is down means new email and meetings stop appearing, and
+nothing already recorded changes.
 
 ### Decisions
 
-<!-- One entry per decision that is not obvious from the code: what was chosen, why, and what was
-rejected. Newest first. -->
+The decisions about the model are in [docs/data-model.md](docs/data-model.md), "Decisions".
+
+- **The template's example contract, `crm.entries`, was removed with its events forgotten in
+  `eh_os_contract.lock`**, before any deployment held rows of it.

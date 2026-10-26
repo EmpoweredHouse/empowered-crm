@@ -1,0 +1,315 @@
+defmodule Crm.Contracts.Accounts do
+  @moduledoc """
+  The mailboxes and calendars members connect, and the addresses they never import from:
+  Twenty's ConnectedAccount with its MessageChannel and CalendarChannel settings, and its
+  Blocklist. A member connects an account of their own, says how much of what it imports other
+  members see and whose emails and meetings create people, and disconnects it; only the member
+  who connected an account changes it. A member blocks a handle once, and only they unblock it.
+
+  The provider's tokens never enter the log: signing in to the provider is the application's
+  own code, and an account here is what the business agreed about it.
+  """
+
+  use EhOsContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.accounts"
+
+  aggregate :connected_account, "Connected account" do
+    identity(:connected_account_id, generated: :uuid)
+
+    lifecycle do
+      status(:connected, "Connected")
+      status(:disconnected, "Disconnected", final: true)
+      initial(:connected, on: :connected)
+      transition(:connected, :disconnected, :disconnected)
+    end
+
+    state do
+      field(:owner_id, :id, optional: true)
+    end
+
+    invariant(:only_its_owner, "Only the member who connected an account changes it")
+    invariant(:only_a_connected_account, "A disconnected account is not changed")
+
+    command :connect_account, "Connect a mailbox and calendar",
+      by: :member,
+      creates: true,
+      emits: :connected do
+      field(:provider, :provider)
+      field(:handle, :string)
+      field(:owner_id, :id, supplied_by: :host, label: "The member who connects it")
+    end
+
+    command :configure_mail, "Say what others see of a mailbox's emails, and whose create people",
+      by: :member,
+      emits: :mail_settings_changed,
+      rejects: [:only_its_owner, :only_a_connected_account],
+      from: :connected,
+      or_rejects: :only_a_connected_account do
+      field(:visibility, :mail_visibility)
+      field(:contact_policy, :mail_contact_policy)
+      field(:exclude_non_professional_emails, :boolean)
+      field(:exclude_group_emails, :boolean)
+      actor_is(:owner_id, or_rejects: :only_its_owner)
+    end
+
+    command :configure_calendar,
+            "Say what others see of a calendar's meetings, and whose create people",
+            by: :member,
+            emits: :calendar_settings_changed,
+            rejects: [:only_its_owner, :only_a_connected_account],
+            from: :connected,
+            or_rejects: :only_a_connected_account do
+      field(:visibility, :calendar_visibility)
+      field(:contact_policy, :calendar_contact_policy)
+      field(:exclude_private_events, :boolean)
+      actor_is(:owner_id, or_rejects: :only_its_owner)
+    end
+
+    command :disconnect_account, "Disconnect a mailbox and calendar",
+      by: :member,
+      emits: :disconnected,
+      rejects: [:only_its_owner, :only_a_connected_account],
+      from: :connected,
+      or_rejects: :only_a_connected_account do
+      actor_is(:owner_id, or_rejects: :only_its_owner)
+    end
+
+    event :connected, "Account connected" do
+      field(:owner_id, :id, subject: :workspace_member)
+      field(:provider, :provider)
+      field(:handle, :string, personal: :owner_id)
+    end
+
+    event :mail_settings_changed, "Mail settings changed" do
+      field(:visibility, :mail_visibility)
+      field(:contact_policy, :mail_contact_policy)
+      field(:exclude_non_professional_emails, :boolean)
+      field(:exclude_group_emails, :boolean)
+    end
+
+    event :calendar_settings_changed, "Calendar settings changed" do
+      field(:visibility, :calendar_visibility)
+      field(:contact_policy, :calendar_contact_policy)
+      field(:exclude_private_events, :boolean)
+    end
+
+    event(:disconnected, "Account disconnected")
+  end
+
+  aggregate :blocklist_entry, "Blocklist entry" do
+    identity(:blocklist_entry_id, generated: :uuid)
+
+    lifecycle do
+      status(:blocked, "Blocked")
+      status(:unblocked, "Unblocked", final: true)
+      initial(:blocked, on: :handle_blocked)
+      transition(:blocked, :handle_unblocked, :unblocked)
+    end
+
+    state do
+      field(:owner_id, :id, optional: true)
+    end
+
+    invariant(:blocked_once, "A member blocks a handle once")
+    invariant(:only_its_blocker, "Only the member who blocked a handle unblocks it")
+    invariant(:only_a_blocked_handle, "A handle is unblocked once")
+
+    command :block_handle, "Never import from an address or a domain",
+      by: :member,
+      creates: true,
+      emits: :handle_blocked,
+      rejects: :blocked_once do
+      field(:handle, :handle)
+      field(:owner_id, :id, supplied_by: :host, label: "The member who blocks it")
+      field(:already_blocked, :boolean, supplied_by: :host)
+    end
+
+    command :unblock_handle, "Import from an address or a domain again",
+      by: :member,
+      emits: :handle_unblocked,
+      rejects: [:only_its_blocker, :only_a_blocked_handle],
+      from: :blocked,
+      or_rejects: :only_a_blocked_handle do
+      actor_is(:owner_id, or_rejects: :only_its_blocker)
+    end
+
+    event :handle_blocked, "Handle blocked" do
+      field(:owner_id, :id, subject: :workspace_member)
+      field(:handle, :handle)
+    end
+
+    event(:handle_unblocked, "Handle unblocked")
+  end
+
+  read_model :connected_accounts, "Connected accounts",
+    projects: [:connected, :mail_settings_changed, :calendar_settings_changed, :disconnected] do
+    field(:connected_account_id, {:id, :connected_account})
+    field(:owner_id, :id, subject: :workspace_member)
+    field(:provider, :provider)
+    field(:handle, :string, optional: true, personal: :owner_id)
+    field(:mail_visibility, :mail_visibility)
+    field(:mail_contact_policy, :mail_contact_policy)
+    field(:exclude_non_professional_emails, :boolean)
+    field(:exclude_group_emails, :boolean)
+    field(:calendar_visibility, :calendar_visibility)
+    field(:calendar_contact_policy, :calendar_contact_policy)
+    field(:exclude_private_events, :boolean)
+    field(:connected_at, :timestamp)
+  end
+
+  read_model :blocklist, "Blocklist", projects: [:handle_blocked, :handle_unblocked] do
+    field(:blocklist_entry_id, {:id, :blocklist_entry})
+    field(:owner_id, :id)
+    field(:handle, :handle)
+    field(:blocked_at, :timestamp)
+  end
+
+  query :connected_accounts_of_member, "A member's connected accounts",
+    reads: :connected_accounts,
+    by: :member do
+    param(:owner_id, :id)
+  end
+
+  query :blocklist_of_member, "The handles a member blocked", reads: :blocklist, by: :member do
+    param(:owner_id, :id)
+  end
+
+  scenario "a member connects their mailbox" do
+    command(:connect_account, %{
+      provider: :google,
+      handle: "tim@apple.dev",
+      owner_id: "member-tim"
+    })
+
+    expect(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+  end
+
+  scenario "the owner shares only the subjects of their emails",
+    actor: :member,
+    as: "member-tim" do
+    given(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+
+    command(:configure_mail, %{
+      visibility: :subject,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    expect(:mail_settings_changed, %{visibility: :subject})
+  end
+
+  scenario "another member does not change someone's account", actor: :member, as: "member-ana" do
+    given(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+
+    command(:configure_mail, %{
+      visibility: :share_everything,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    rejected(:only_its_owner)
+  end
+
+  scenario "the owner keeps their meetings to themselves", actor: :member, as: "member-tim" do
+    given(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+
+    command(:configure_calendar, %{
+      visibility: :metadata,
+      contact_policy: :none,
+      exclude_private_events: true
+    })
+
+    expect(:calendar_settings_changed, %{visibility: :metadata, contact_policy: :none})
+  end
+
+  scenario "the owner disconnects their account", actor: :member, as: "member-tim" do
+    given(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+    command(:disconnect_account)
+    expect(:disconnected)
+  end
+
+  scenario "a disconnected account is not changed", actor: :member, as: "member-tim" do
+    given(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+    given(:disconnected)
+    command(:disconnect_account)
+    rejected(:only_a_connected_account)
+  end
+
+  scenario "a member blocks a domain" do
+    command(:block_handle, %{
+      handle: "@spam.example",
+      owner_id: "member-tim",
+      already_blocked: false
+    })
+
+    expect(:handle_blocked, %{owner_id: "member-tim", handle: "@spam.example"})
+  end
+
+  scenario "a member does not block a handle twice" do
+    command(:block_handle, %{
+      handle: "@spam.example",
+      owner_id: "member-tim",
+      already_blocked: true
+    })
+
+    rejected(:blocked_once)
+  end
+
+  scenario "the member who blocked a handle unblocks it", actor: :member, as: "member-tim" do
+    given(:handle_blocked, %{owner_id: "member-tim", handle: "@spam.example"})
+    command(:unblock_handle)
+    expect(:handle_unblocked)
+  end
+
+  scenario "another member does not unblock it", actor: :member, as: "member-ana" do
+    given(:handle_blocked, %{owner_id: "member-tim", handle: "@spam.example"})
+    command(:unblock_handle)
+    rejected(:only_its_blocker)
+  end
+
+  scenario "a handle is unblocked once", actor: :member, as: "member-tim" do
+    given(:handle_blocked, %{owner_id: "member-tim", handle: "@spam.example"})
+    given(:handle_unblocked)
+    command(:unblock_handle)
+    rejected(:only_a_blocked_handle)
+  end
+
+  scenario "a member's accounts, with Twenty's settings until they change them" do
+    given(:connected, %{
+      connected_account_id: "account-1",
+      owner_id: "member-tim",
+      provider: :google,
+      handle: "tim@apple.dev"
+    })
+
+    query(:connected_accounts_of_member, %{owner_id: "member-tim"})
+
+    answers([
+      %{
+        handle: "tim@apple.dev",
+        mail_visibility: :share_everything,
+        mail_contact_policy: :sent,
+        calendar_visibility: :share_everything
+      }
+    ])
+  end
+
+  scenario "a member's blocklist, without what they unblocked" do
+    given(:handle_blocked, %{
+      blocklist_entry_id: "entry-1",
+      owner_id: "member-tim",
+      handle: "@spam.example"
+    })
+
+    given(:handle_blocked, %{
+      blocklist_entry_id: "entry-2",
+      owner_id: "member-tim",
+      handle: "bob@example.com"
+    })
+
+    given(:handle_unblocked, %{blocklist_entry_id: "entry-2"})
+    query(:blocklist_of_member, %{owner_id: "member-tim"})
+    answers([%{handle: "@spam.example"}])
+  end
+end

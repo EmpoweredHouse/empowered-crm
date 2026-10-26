@@ -1,0 +1,83 @@
+defmodule CrmWeb.ApiTest do
+  use CrmWeb.ApiCase
+
+  defp entry(capability, :command, params),
+    do: {capability, &command(&1, capability, params, Ecto.UUID.generate())}
+
+  defp entry(capability, :query, params), do: {capability, &query(&1, capability, params)}
+
+  test "every command and query refuses a credential without its capability" do
+    link = %{company_id: "company-1"}
+
+    entries =
+      Map.new([
+        entry("crm.add_company", :command, %{name: "Airbnb"}),
+        entry("crm.edit_company", :command, %{company_id: "company-1", name: "Airbnb"}),
+        entry("crm.assign_account_owner", :command, %{company_id: "company-1"}),
+        entry("crm.delete_company", :command, %{company_id: "company-1"}),
+        entry("crm.restore_company", :command, %{company_id: "company-1"}),
+        entry("crm.list_companies", :query, %{}),
+        entry("crm.find_company", :query, %{company_id: "company-1"}),
+        entry("crm.add_person", :command, %{}),
+        entry("crm.edit_person", :command, %{person_id: "person-1"}),
+        entry("crm.move_person_to_company", :command, %{person_id: "person-1"}),
+        entry("crm.delete_person", :command, %{person_id: "person-1"}),
+        entry("crm.restore_person", :command, %{person_id: "person-1"}),
+        entry("crm.list_people", :query, %{}),
+        entry("crm.find_person", :query, %{person_id: "person-1"}),
+        entry("crm.create_opportunity", :command, %{name: "Renewal"}),
+        entry("crm.edit_opportunity", :command, %{opportunity_id: "opportunity-1"}),
+        entry("crm.move_opportunity", :command, %{
+          opportunity_id: "opportunity-1",
+          stage: "meeting"
+        }),
+        entry("crm.assign_opportunity_owner", :command, %{opportunity_id: "opportunity-1"}),
+        entry("crm.delete_opportunity", :command, %{opportunity_id: "opportunity-1"}),
+        entry("crm.restore_opportunity", :command, %{opportunity_id: "opportunity-1"}),
+        entry("crm.list_opportunities", :query, %{}),
+        entry("crm.find_opportunity", :query, %{opportunity_id: "opportunity-1"}),
+        entry("crm.create_note", :command, %{title: "Kick-off"}),
+        entry("crm.edit_note", :command, %{note_id: "note-1"}),
+        entry("crm.link_note", :command, Map.put(link, :note_id, "note-1")),
+        entry("crm.unlink_note", :command, Map.put(link, :note_id, "note-1")),
+        entry("crm.delete_note", :command, %{note_id: "note-1"}),
+        entry("crm.restore_note", :command, %{note_id: "note-1"}),
+        entry("crm.notes_of_record", :query, %{record_id: "company-1"}),
+        entry("crm.find_note", :query, %{note_id: "note-1"}),
+        entry("crm.create_task", :command, %{title: "Call"}),
+        entry("crm.edit_task", :command, %{task_id: "task-1"}),
+        entry("crm.change_task_status", :command, %{task_id: "task-1", status: "done"}),
+        entry("crm.assign_task", :command, %{task_id: "task-1"}),
+        entry("crm.link_task", :command, Map.put(link, :task_id, "task-1")),
+        entry("crm.unlink_task", :command, Map.put(link, :task_id, "task-1")),
+        entry("crm.delete_task", :command, %{task_id: "task-1"}),
+        entry("crm.restore_task", :command, %{task_id: "task-1"}),
+        entry("crm.tasks_of_record", :query, %{record_id: "company-1"}),
+        entry("crm.tasks_of_assignee", :query, %{assignee_id: "member-1"}),
+        entry("crm.find_task", :query, %{task_id: "task-1"}),
+        entry("crm.timeline", :query, %{record_id: "company-1"}),
+        entry("crm.connect_account", :command, %{provider: "google", handle: "tim@apple.dev"}),
+        entry("crm.configure_mail", :command, %{connected_account_id: "account-1"}),
+        entry("crm.configure_calendar", :command, %{connected_account_id: "account-1"}),
+        entry("crm.disconnect_account", :command, %{connected_account_id: "account-1"}),
+        entry("crm.block_handle", :command, %{handle: "@spam.example"}),
+        entry("crm.unblock_handle", :command, %{blocklist_entry_id: "entry-1"}),
+        entry("crm.connected_accounts_of_member", :query, %{owner_id: "member-1"}),
+        entry("crm.blocklist_of_member", :query, %{owner_id: "member-1"}),
+        entry("crm.link_thread", :command, Map.put(link, :message_thread_id, "thread-1")),
+        entry("crm.unlink_thread", :command, Map.put(link, :message_thread_id, "thread-1")),
+        entry("crm.emails_of_record", :query, %{record_id: "company-1"}),
+        entry("crm.threads_linked_to_record", :query, %{record_id: "company-1"}),
+        entry("crm.link_meeting", :command, Map.put(link, :calendar_event_id, "event-1")),
+        entry("crm.unlink_meeting", :command, Map.put(link, :calendar_event_id, "event-1")),
+        entry("crm.meetings_of_record", :query, %{record_id: "company-1"})
+      ])
+
+    assert_every_entry_refuses(contracts(), entries)
+  end
+
+  test "a call without a credential is refused", %{conn: conn} do
+    assert %{status: 401} = post(conn, "/api/commands/crm.add_company", %{})
+    assert %{status: 401} = get(conn, "/api/queries/crm.list_companies")
+  end
+end

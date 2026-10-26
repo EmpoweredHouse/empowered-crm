@@ -58,5 +58,12 @@ The rules:
 
 ## This application's contracts
 
-<!-- What holds for this application's contracts beyond the rules above: its processes and who
-owns each, the names it publishes, and what another application consumes. -->
+- **A unit Twenty has a trash for has the lifecycle active ⇄ deleted**, and every command but
+  `restore_*` is issued `from: :active`. A new object of that kind does the same.
+- **A link names exactly one record**, in the fields `company_id`, `person_id` and
+  `opportunity_id`, under the constraint `one_record`, and is checked by `Crm.Links`.
+- **A person's personal fields are keyed by `subject_id`**, which the decision sets to the
+  person's own id: a unit's identity cannot carry `subject:`.
+- **A value the caller must not choose** (whether a domain is taken, who the member is) is
+  `supplied_by: :host` and answered in `Crm.Supplier`; a scenario gives it as data.
+- **Nothing is published yet.** A publication is a decision with whoever consumes it.

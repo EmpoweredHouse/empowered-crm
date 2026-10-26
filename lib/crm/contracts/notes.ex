@@ -1,0 +1,226 @@
+defmodule Crm.Contracts.Notes do
+  @moduledoc """
+  What members write down: Twenty's Note, and its NoteTarget as links. A member writes a note,
+  changes it, links it to the companies, people and opportunities it is about and unlinks it, and
+  deletes it to the trash, from where it is restored. A link names exactly one record, as one
+  NoteTarget row has exactly one target, and a note is linked to a record once.
+  """
+
+  use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.notes"
+
+  aggregate :note, "Note" do
+    identity(:note_id, generated: :uuid)
+
+    lifecycle do
+      status(:active, "Active")
+      status(:deleted, "In the trash")
+      initial(:active, on: :created)
+      transition(:active, :deleted, :deleted)
+      transition(:deleted, :restored, :active)
+    end
+
+    state do
+      field(:links, {:list, :string}, default: [])
+    end
+
+    invariant(:only_an_active_note, "A note in the trash is not changed")
+    invariant(:only_a_deleted_note, "Only a note in the trash is restored")
+    invariant(:linked_once, "A note is linked to a record once")
+    invariant(:only_a_linked_record, "A note is unlinked only from a record it is linked to")
+
+    command :create_note, "Write a note", by: :member, creates: true, emits: :created do
+      field(:title, :string, optional: true)
+      field(:body, :rich_text, optional: true)
+    end
+
+    command :edit_note, "Change a note",
+      by: :member,
+      emits: :edited,
+      rejects: :only_an_active_note,
+      from: :active,
+      or_rejects: :only_an_active_note do
+      field(:title, :string, optional: true)
+      field(:body, :rich_text, optional: true)
+    end
+
+    command :link_note, "Link a note to a record",
+      by: :member,
+      emits: :linked,
+      rejects: [:only_an_active_note, :linked_once, :one_record],
+      from: :active,
+      or_rejects: :only_an_active_note do
+      field(:company_id, {:id, :company}, optional: true)
+      field(:person_id, {:id, :person}, optional: true)
+      field(:opportunity_id, {:id, :opportunity}, optional: true)
+      constraint(:one_record, "A link names one record: a company, a person or an opportunity")
+    end
+
+    command :unlink_note, "Unlink a note from a record",
+      by: :member,
+      emits: :unlinked,
+      rejects: [:only_an_active_note, :only_a_linked_record, :one_record],
+      from: :active,
+      or_rejects: :only_an_active_note do
+      field(:company_id, {:id, :company}, optional: true)
+      field(:person_id, {:id, :person}, optional: true)
+      field(:opportunity_id, {:id, :opportunity}, optional: true)
+      constraint(:one_record, "A link names one record: a company, a person or an opportunity")
+    end
+
+    command(:delete_note, "Delete a note to the trash",
+      by: :member,
+      emits: :deleted,
+      rejects: :only_an_active_note,
+      from: :active,
+      or_rejects: :only_an_active_note
+    )
+
+    command(:restore_note, "Restore a note from the trash",
+      by: :member,
+      emits: :restored,
+      rejects: :only_a_deleted_note,
+      from: :deleted,
+      or_rejects: :only_a_deleted_note
+    )
+
+    event :created, "Note written" do
+      field(:title, :string, optional: true)
+      field(:body, :rich_text, optional: true)
+    end
+
+    event :edited, "Note changed" do
+      field(:title, :string, optional: true)
+      field(:body, :rich_text, optional: true)
+    end
+
+    event :linked, "Note linked to a record" do
+      field(:company_id, {:id, :company}, optional: true)
+      field(:person_id, {:id, :person}, optional: true)
+      field(:opportunity_id, {:id, :opportunity}, optional: true)
+    end
+
+    event :unlinked, "Note unlinked from a record" do
+      field(:company_id, {:id, :company}, optional: true)
+      field(:person_id, {:id, :person}, optional: true)
+      field(:opportunity_id, {:id, :opportunity}, optional: true)
+    end
+
+    event(:deleted, "Note deleted to the trash")
+    event(:restored, "Note restored from the trash")
+  end
+
+  read_model :notes, "Notes",
+    projects: [:created, :edited, :linked, :unlinked, :deleted, :restored] do
+    field(:note_id, {:id, :note})
+    field(:title, :string, optional: true)
+    field(:body, :rich_text, optional: true)
+    field(:company_ids, {:list, :id}, label: "The companies it is linked to")
+    field(:person_ids, {:list, :id}, label: "The people it is linked to")
+    field(:opportunity_ids, {:list, :id}, label: "The opportunities it is linked to")
+    field(:added_at, :timestamp)
+    field(:changed_at, :timestamp)
+    field(:deleted_at, :timestamp, optional: true)
+  end
+
+  query :notes_of_record, "The notes of a record, newest first", reads: :notes, by: :member do
+    param(:record_id, :id, label: "A company, a person or an opportunity")
+  end
+
+  query :find_note, "A note", reads: :notes, by: :member, returns: :one do
+    param(:note_id, {:id, :note})
+  end
+
+  scenario "a member writes a note" do
+    command(:create_note, %{title: "Kick-off", body: %{markdown: "Went **well**."}})
+    expect(:created, %{title: "Kick-off"})
+  end
+
+  scenario "a member changes a note" do
+    given(:created, %{title: "Kick-off"})
+    command(:edit_note, %{title: "Kick-off call"})
+    expect(:edited, %{title: "Kick-off call"})
+  end
+
+  scenario "a note in the trash is not changed" do
+    given(:created, %{title: "Kick-off"})
+    given(:deleted)
+    command(:edit_note, %{title: "Kick-off call"})
+    rejected(:only_an_active_note)
+  end
+
+  scenario "a member links a note to a company" do
+    given(:created, %{title: "Kick-off"})
+    command(:link_note, %{company_id: "company-airbnb"})
+    expect(:linked, %{company_id: "company-airbnb"})
+  end
+
+  scenario "a note is not linked to a record twice" do
+    given(:created, %{title: "Kick-off"})
+    given(:linked, %{company_id: "company-airbnb"})
+    command(:link_note, %{company_id: "company-airbnb"})
+    rejected(:linked_once)
+  end
+
+  scenario "a link names one record, not two" do
+    given(:created, %{title: "Kick-off"})
+    command(:link_note, %{company_id: "company-airbnb", person_id: "person-brian"})
+    rejected(:one_record)
+  end
+
+  scenario "a member unlinks a note from a person" do
+    given(:created, %{title: "Kick-off"})
+    given(:linked, %{person_id: "person-brian"})
+    command(:unlink_note, %{person_id: "person-brian"})
+    expect(:unlinked, %{person_id: "person-brian"})
+  end
+
+  scenario "a note is not unlinked from a record it is not linked to" do
+    given(:created, %{title: "Kick-off"})
+    command(:unlink_note, %{person_id: "person-brian"})
+    rejected(:only_a_linked_record)
+  end
+
+  scenario "an unlink names one record" do
+    given(:created, %{title: "Kick-off"})
+    command(:unlink_note, %{})
+    rejected(:one_record)
+  end
+
+  scenario "a member deletes a note to the trash" do
+    given(:created, %{title: "Kick-off"})
+    command(:delete_note)
+    expect(:deleted)
+  end
+
+  scenario "a member restores a note from the trash" do
+    given(:created, %{title: "Kick-off"})
+    given(:deleted)
+    command(:restore_note)
+    expect(:restored)
+  end
+
+  scenario "an active note is not restored" do
+    given(:created, %{title: "Kick-off"})
+    command(:restore_note)
+    rejected(:only_a_deleted_note)
+  end
+
+  scenario "the notes of a company, and not those unlinked or in the trash" do
+    given(:created, %{note_id: "note-1", title: "Kick-off"})
+    given(:linked, %{note_id: "note-1", company_id: "company-airbnb"})
+    given(:created, %{note_id: "note-2", title: "Pricing"})
+    given(:linked, %{note_id: "note-2", company_id: "company-airbnb"})
+    given(:unlinked, %{note_id: "note-2", company_id: "company-airbnb"})
+    given(:created, %{note_id: "note-3", title: "Old"})
+    given(:linked, %{note_id: "note-3", company_id: "company-airbnb"})
+    given(:deleted, %{note_id: "note-3"})
+    query(:notes_of_record, %{record_id: "company-airbnb"})
+    answers([%{note_id: "note-1", title: "Kick-off"}])
+  end
+
+  scenario "one note" do
+    given(:created, %{note_id: "note-1", title: "Kick-off"})
+    query(:find_note, %{note_id: "note-1"})
+    answers(%{title: "Kick-off"})
+  end
+end

@@ -10,7 +10,12 @@ import Config
 config :logger, translator_inspect_opts: [limit: 0, printable_limit: 0]
 config :opentelemetry, traces_exporter: :none
 config :crm, CrmWeb.Health, port: 4001
-config :eh_os_contract, applications: [:crm], repo: Crm.Repo, authorizer: EhOsContract.Auth
+
+config :eh_os_contract,
+  applications: [:crm],
+  repo: Crm.Repo,
+  authorizer: EhOsContract.Auth,
+  supplier: Crm.Supplier
 
 config :crm, Oban,
   engine: Oban.Engines.Basic,

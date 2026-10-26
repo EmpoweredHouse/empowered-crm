@@ -1,6 +1,11 @@
 import Config
 config :eh_os_contract_auth, issuer: "https://ehos.localhost", audience: "crm/dev"
 
+# The master key that wraps each person's data key here, on a developer's machine alone; in
+# production it is the secret `vault_master_key` (`config/runtime.exs`).
+config :eh_os_contract, EhOsContract.Vault,
+  keys: [{"dev-1", "Xdr/+mBzjm46eaUcuckfjGodqx6pAtFHmJz5uwH4xGM="}]
+
 # Configure your database
 config :crm, Crm.Repo,
   username: "postgres",
