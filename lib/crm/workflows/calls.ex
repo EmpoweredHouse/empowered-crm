@@ -17,8 +17,23 @@ defmodule Crm.Workflows.Calls do
     with true <- capability in Steps.allowed().command || {:error, "not_allowed"},
          {contract, declaration, :command} <- Steps.find(capability),
          model = Model.fetch(contract),
-         {:ok, decoded} <- decode(model, declaration.fields, input),
-         {:ok, supplied} <- supply(declaration, decoded) do
+         {:ok, decoded} <- decode(model, declaration.fields, input) do
+      repo = Crm.ReadModels.repo()
+
+      {:ok, result} =
+        repo.transaction(fn ->
+          :ok = EhOsContract.Store.lock(repo)
+          dispatch(contract, model, declaration, decoded, key)
+        end)
+
+      result
+    end
+  end
+
+  # What the host supplies is asked under the engine's append lock, in the transaction of the
+  # dispatch, as the engine asks it for a member's command.
+  defp dispatch(contract, model, declaration, decoded, key) do
+    with {:ok, supplied} <- supply(declaration, decoded) do
       struct =
         struct!(Model.module_for(model, :command, declaration.name), Map.merge(decoded, supplied))
 

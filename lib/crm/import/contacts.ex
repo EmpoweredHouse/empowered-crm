@@ -98,7 +98,23 @@ defmodule Crm.Import.Contacts do
     |> Enum.map(&String.downcase((&1 && &1.handle) || ""))
   end
 
+  # Whether the person or the company is there already is asked under the engine's append lock,
+  # in the transaction that adds them, as the engine asks the supplier for a member's command: two
+  # imports meeting the same address at once add it once.
   defp contact(run, address, actor) do
+    repo = ReadModels.repo()
+
+    {:ok, :ok} =
+      repo.transaction(fn ->
+        :ok = EhOsContract.Store.lock(repo)
+        contact_locked(run, address, actor)
+        :ok
+      end)
+
+    :ok
+  end
+
+  defp contact_locked(run, address, actor) do
     key = "contact:#{run}:#{digest(address.handle)}"
 
     case deleted_person(address.handle) do

@@ -73,7 +73,8 @@ The rules:
 - **The imports are system actors of no context** (`mail_sync`, `calendar_sync`): they record in
   communication and create contacts in the directory, through the commands whose `by:` names them.
   A system actor's command asks no supplier, so its code fills `supplied_by: :host` fields from
-  `Crm.Supplier`'s functions.
+  `Crm.Supplier`'s functions, under the engine's append lock (`EhOsContract.Store.lock/1`) in
+  the transaction of the dispatch, as the engine asks the supplier for a member's command.
 - **A command or query a workflow's step may call names `:workflow` in its `by:`**, with a scenario
   as the workflow; `Crm.Workflows.Steps` reads that list from the contracts, so widening `by:` is
   the whole change, and the process owner agrees to it as to any capability.
