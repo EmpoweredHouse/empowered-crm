@@ -271,6 +271,10 @@ defmodule CrmWeb.PersonLive do
         actor={@actor}
         note_form={@note_form}
         task_form={@task_form}
+        files={@files}
+        uploads={@uploads}
+        files_trash={@files_trash}
+        files_title={@files_title}
       />
     </Layouts.crm>
     """

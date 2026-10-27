@@ -77,7 +77,14 @@ defmodule CrmWeb.ApiTest do
         entry("crm.threads_linked_to_record", :query, %{record_id: "company-1"}),
         entry("crm.link_meeting", :command, Map.put(link, :calendar_event_id, "event-1")),
         entry("crm.unlink_meeting", :command, Map.put(link, :calendar_event_id, "event-1")),
-        entry("crm.meetings_of_record", :query, %{record_id: "company-1"})
+        entry("crm.meetings_of_record", :query, %{record_id: "company-1"}),
+        entry("crm.attach_file", :command, %{file_id: "file-1", name: "a.pdf", company_id: "c-1"}),
+        entry("crm.rename_attachment", :command, %{attachment_id: "a-1", name: "b.pdf"}),
+        entry("crm.delete_attachment", :command, %{attachment_id: "a-1"}),
+        entry("crm.restore_attachment", :command, %{attachment_id: "a-1"}),
+        entry("crm.destroy_attachment", :command, %{attachment_id: "a-1"}),
+        entry("crm.attachments_of_record", :query, %{record_id: "company-1"}),
+        entry("crm.find_attachment", :query, %{attachment_id: "a-1"})
       ])
 
     assert_every_entry_refuses(contracts(), entries)

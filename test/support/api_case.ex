@@ -21,7 +21,8 @@ defmodule CrmWeb.ApiCase do
     Crm.Contracts.Timeline,
     Crm.Contracts.Accounts,
     Crm.Contracts.Messages,
-    Crm.Contracts.Calendar
+    Crm.Contracts.Calendar,
+    Crm.Contracts.Attachments
   ]
 
   using do

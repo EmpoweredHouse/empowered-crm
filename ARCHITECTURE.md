@@ -261,6 +261,8 @@ log's form, and the columns its queries filter on beside it (`Crm.ReadModels`). 
 timeline are written in the transaction of the command that changes them, so a query sees a
 command's effect as soon as it returns, and `Crm.Supplier` decides uniqueness on them. The
 timeline (`timeline_activities`) is written after the commit, from every contract's events.
+Attachments' bytes are in `attachment_files` (`Crm.Attachments.FileStore`), beside their read
+model and deleted with it when an attachment, or what it is attached to, is destroyed for good.
 
 People's details, correspondents' handles and what imported email and meetings say are personal
 data, sealed in the log with a key per subject. The master key that wraps those keys is the secret

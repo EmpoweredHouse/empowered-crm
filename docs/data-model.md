@@ -20,6 +20,8 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 | A unique index (company domain, person primary email, blocklist handle) | An invariant, decided on what the host supplies (`Crm.Supplier`) |
 | ConnectedAccount with its MessageChannel and CalendarChannel | The aggregate `connected_account`: who owns it, and its settings, never its tokens |
 | Message, MessageParticipant, CalendarEvent, CalendarEventParticipant | Facts the mail and calendar imports record (`recorded_by:`), as Twenty's sync does |
+| Attachment, with its file in storage | The aggregate `attachment` of `crm.attachments`, on exactly one record, note, task or meeting; its bytes in the table `attachment_files`, outside the log |
+| A call recording or transcript | An attachment on its meeting, of category audio, video or text document |
 
 ## Rules worth knowing
 
@@ -52,6 +54,11 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   and tasks are no longer linked to it. The log keeps that it was destroyed. A destroyed person is
   also erased (`EhOsContract.erase/3`), so their details are unreadable in the log too.
 
+- **A file is stored, then claimed.** The page stores the bytes (`Crm.Attachments.FileStore`) and
+  `attach_file` claims them by `file_id` in the same transaction; its size and checksum are the
+  stored file's, supplied by the host, so a file over 25 MB is refused whoever calls, and a file is
+  claimed once. A file an upload left unclaimed is not attached to anything.
+
 ## What is not here yet
 
 - **The imports themselves.** `crm.messages` and `crm.calendar` declare what the mailbox and calendar
@@ -60,8 +67,8 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **Creating people and companies from email** (Twenty's contact auto-creation), and the targets it
   keeps in step with participants. Here a record's emails and meetings are found from their
   participants when asked.
-- **Attachments, favorites, workflows, dashboards, email campaigns and call recordings**: Twenty's
-  other objects, each a change of its own.
+- **Favorites, dashboards, email campaigns and workflows**: Twenty's other objects, each a
+  change of its own.
 
 ## Decisions
 
@@ -77,10 +84,15 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   changes only when a query does. Rejected: a column per field, which would duplicate every
   value type in SQL.
 - **Links to a destroyed record are cleared in the transaction that destroys it**: the read models
-  of opportunities, notes and tasks take another context's `destroyed` delivered
-  `:in_transaction`, which `mix eh_os_contract.check` warns of (`in-transaction-across-contexts`),
-  on purpose, so that no page ever shows a link to a record that is gone. Rejected: delivering them `:at_least_once`, which would make every page read its
+  of opportunities, notes, tasks and attachments (with their files) take another context's
+  `destroyed` delivered `:in_transaction`, which `mix eh_os_contract.check` warns of
+  (`in-transaction-across-contexts`), on purpose, so that no page ever shows a link to a record
+  that is gone. Rejected: delivering them `:at_least_once`, which would make every page read its
   own writes late for the sake of a rare event.
+- **A file's bytes live in an application table, not a bucket**, 25 MB at most, and are read through
+  the application, so every download is asked as the person (`crm.find_attachment`). Rejected: a
+  bucket over egress, a new outside system and its keys, and presigned links around EHOS's
+  authorization. A recording bot is rejected too: a recording is an attachment on its meeting.
 - **The trash is emptied by a process manager per record contract, not by a daily job**, so the
   rule is the contract's, in its report. Rejected: a job outside the contracts, and destroying by
   hand only, which would keep personal data in the trash for ever.

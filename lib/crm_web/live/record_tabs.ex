@@ -1,7 +1,7 @@
 defmodule CrmWeb.Live.RecordTabs do
   @moduledoc """
   The tabs of a company's, a person's and an opportunity's page: its timeline, notes, tasks,
-  emails and meetings, as Twenty's record page shows them. A record page calls `mount/3` with
+  emails, meetings and files, as Twenty's record page shows them. A record page calls `mount/3` with
   what the record is, renders `tabs/1`, and the events of the tabs are handled here, through a
   hook on the page's `handle_event`.
 
@@ -21,7 +21,8 @@ defmodule CrmWeb.Live.RecordTabs do
     {"notes", "Notes"},
     {"tasks", "Tasks"},
     {"emails", "Emails"},
-    {"meetings", "Meetings"}
+    {"meetings", "Meetings"},
+    {"files", "Files"}
   ]
 
   @objects %{
@@ -44,12 +45,17 @@ defmodule CrmWeb.Live.RecordTabs do
     |> assign(:tab_rows, [])
     |> assign(:note_form, to_form(%{"title" => "", "body" => ""}, as: :note))
     |> assign(:task_form, to_form(%{"title" => "", "due" => ""}, as: :task))
+    |> assign(:files_title, "Files")
     |> attach_hook(:record_tabs, :handle_event, &handle_event/3)
+    |> CrmWeb.Live.Files.mount(:"#{kind}_id", record_id)
     |> load()
   end
 
   @doc "Reads the open tab's rows again."
   @spec load(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def load(%{assigns: %{tab: "files"}} = socket),
+    do: socket |> assign(:tab_rows, []) |> CrmWeb.Live.Files.load()
+
   def load(%{assigns: %{tab: tab, tab_record: %{id: id}}} = socket) do
     query =
       case tab do
@@ -64,9 +70,28 @@ defmodule CrmWeb.Live.RecordTabs do
   end
 
   @doc false
+  def handle_event("tab", %{"tab" => "files"}, socket) do
+    %{kind: kind, id: id} = socket.assigns.tab_record
+
+    {:halt,
+     socket
+     |> assign(tab: "files", files_title: "Files")
+     |> CrmWeb.Live.Files.target(:"#{kind}_id", id)
+     |> load()}
+  end
+
   def handle_event("tab", %{"tab" => tab}, socket)
       when tab in ~w(timeline notes tasks emails meetings),
       do: {:halt, socket |> assign(:tab, tab) |> load()}
+
+  # A meeting's files: its recording, its transcript.
+  def handle_event("meeting_files", %{"id" => id, "title" => title}, socket) do
+    {:halt,
+     socket
+     |> assign(tab: "files", files_title: "Files of #{title}")
+     |> CrmWeb.Live.Files.target(:calendar_event_id, id)
+     |> load()}
+  end
 
   def handle_event("add_note", %{"note" => params}, socket) do
     input = %{title: Records.blank(params["title"]), body: body(params["body"])}
@@ -137,6 +162,10 @@ defmodule CrmWeb.Live.RecordTabs do
   attr :actor, :any, required: true
   attr :note_form, :any, required: true
   attr :task_form, :any, required: true
+  attr :files, :list, required: true
+  attr :uploads, :map, required: true
+  attr :files_trash, :boolean, required: true
+  attr :files_title, :string, required: true
 
   def tabs(assigns) do
     assigns = assign(assigns, :tabs, @tabs)
@@ -164,6 +193,14 @@ defmodule CrmWeb.Live.RecordTabs do
         <.tasks :if={@tab == "tasks"} rows={@rows} actor={@actor} form={@task_form} />
         <.emails :if={@tab == "emails"} rows={@rows} />
         <.meetings :if={@tab == "meetings"} rows={@rows} />
+        <CrmWeb.Live.Files.files
+          :if={@tab == "files"}
+          files={@files}
+          uploads={@uploads}
+          trash={@files_trash}
+          actor={@actor}
+          title={@files_title}
+        />
       </div>
     </section>
     """
@@ -301,7 +338,19 @@ defmodule CrmWeb.Live.RecordTabs do
     <.empty :if={@rows == []} id="meetings-empty">No meetings name this record.</.empty>
     <ul id="record-meetings" class="divide-y divide-line-faint">
       <li :for={meeting <- @rows} id={"meeting-#{meeting.calendar_event_id}"} class="py-3">
-        <p class="eh-body">{meeting.title || "(no title shared)"}</p>
+        <div class="flex items-center justify-between">
+          <p class="eh-body">{meeting.title || "(no title shared)"}</p>
+          <button
+            id={"meeting-files-#{meeting.calendar_event_id}"}
+            type="button"
+            phx-click="meeting_files"
+            phx-value-id={meeting.calendar_event_id}
+            phx-value-title={meeting.title || "the meeting"}
+            class="btn btn-ghost btn-xs"
+          >
+            Files
+          </button>
+        </div>
         <p class="eh-caption text-fg-tertiary">
           {Records.at(meeting.starts_at)} · {participants(meeting.participants)}
         </p>

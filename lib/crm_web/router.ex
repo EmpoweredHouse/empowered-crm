@@ -33,6 +33,8 @@ defmodule CrmWeb.Router do
   scope "/", CrmWeb do
     pipe_through [:browser, :signed_in]
 
+    get "/attachments/:id", AttachmentController, :download
+
     live_session :crm, on_mount: CrmWeb.Live.SignedIn do
       live "/companies", CompaniesLive
       live "/companies/:id", CompanyLive
@@ -61,7 +63,8 @@ defmodule CrmWeb.Router do
         Crm.Contracts.Timeline,
         Crm.Contracts.Accounts,
         Crm.Contracts.Messages,
-        Crm.Contracts.Calendar
+        Crm.Contracts.Calendar,
+        Crm.Contracts.Attachments
       ]
   end
 

@@ -65,6 +65,17 @@ defmodule Crm.Domain do
     term("Opportunity",
       definition: "An opportunity of the pipeline, as a record something links to"
     )
+
+    term("Attachment",
+      definition: "A file a member attached to a record, a note, a task or a meeting"
+    )
+
+    term("File", definition: "The bytes of an attachment, stored by the CRM, at most 25 MB")
+    term("Category", definition: "What kind of file an attachment is: an image, a document…")
+
+    term("Meeting",
+      definition: "A meeting of a connected calendar, as a record something links to"
+    )
   end
 
   context :communication, "Email and calendar", subdomain: :communication do
@@ -217,6 +228,22 @@ defmodule Crm.Domain do
        customer: "Customer"
      ]},
     label: "Stage"
+  )
+
+  value(
+    :file_category,
+    {:enum,
+     [
+       archive: "Archive",
+       audio: "Audio",
+       image: "Image",
+       presentation: "Presentation",
+       spreadsheet: "Spreadsheet",
+       text_document: "Text document",
+       video: "Video",
+       other: "Other"
+     ]},
+    label: "Category"
   )
 
   value(:task_status, {:enum, [todo: "To do", in_progress: "In progress", done: "Done"]},

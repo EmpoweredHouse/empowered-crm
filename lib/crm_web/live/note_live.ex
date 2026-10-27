@@ -23,7 +23,8 @@ defmodule CrmWeb.NoteLive do
          |> assign(:page_title, Records.name(note.title, "Note"))
          |> assign(:editing, params["edit"] == "true")
          |> assign(:form, edit_form(note))
-         |> LinkTargets.assign_targets()}
+         |> LinkTargets.assign_targets()
+         |> CrmWeb.Live.Files.mount(:note_id, id)}
     end
   end
 
@@ -178,6 +179,8 @@ defmodule CrmWeb.NoteLive do
         can_link={!@deleted && ContractCall.can?(@actor, "crm.link_note")}
         can_unlink={!@deleted && ContractCall.can?(@actor, "crm.unlink_note")}
       />
+
+      <CrmWeb.Live.Files.files files={@files} uploads={@uploads} trash={@files_trash} actor={@actor} />
 
       <section class="space-y-2">
         <h2 class="eh-h3">Timeline</h2>

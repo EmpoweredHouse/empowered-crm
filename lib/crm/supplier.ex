@@ -1,15 +1,16 @@
 defmodule Crm.Supplier do
   @moduledoc """
   What a decision depends on that the caller does not get to say (`supplied_by: :host` in the
-  contracts): whether a domain or an email is already another record's, and who the member is
-  that connects an account or blocks a handle. It answers from the read models, which dispatch
-  writes in the transaction of the command that changes them.
+  contracts): whether a domain or an email is already another record's, who the member is that
+  connects an account or blocks a handle, and what a stored file is. It answers from the read
+  models, which dispatch writes in the transaction of the command that changes them.
   """
 
   @behaviour EhOsContract.Supplier
 
   import Ecto.Query
 
+  alias Crm.Attachments.FileStore
   alias Crm.Companies.DomainName
   alias Crm.ReadModels
 
@@ -22,6 +23,17 @@ defmodule Crm.Supplier do
   def supply(_actor, %{name: name, given: given}) when name in [:add_person, :edit_person] do
     email = Crm.People.PeopleTable.primary_email(given[:emails])
     {:ok, %{email_in_use: email_in_use?(email, given[:person_id])}}
+  end
+
+  # What the command says of the file it claims is the stored file's, never the caller's.
+  def supply(_actor, %{name: :attach_file, given: given}) do
+    case FileStore.info(given[:file_id]) do
+      nil ->
+        {:ok, %{size: 0, sha256: nil, file_stored: false}}
+
+      %{size: size, sha256: sha256} ->
+        {:ok, %{size: size, sha256: sha256, file_stored: not FileStore.claimed?(given.file_id)}}
+    end
   end
 
   def supply(%{subject: member}, %{name: :connect_account}), do: {:ok, %{owner_id: member}}

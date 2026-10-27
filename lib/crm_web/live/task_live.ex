@@ -22,7 +22,8 @@ defmodule CrmWeb.TaskLive do
         {:ok,
          socket
          |> assign(:page_title, Records.name(task.title, "Task"))
-         |> LinkTargets.assign_targets()}
+         |> LinkTargets.assign_targets()
+         |> CrmWeb.Live.Files.mount(:task_id, id)}
     end
   end
 
@@ -250,6 +251,8 @@ defmodule CrmWeb.TaskLive do
         can_link={!@deleted && ContractCall.can?(@actor, "crm.link_task")}
         can_unlink={!@deleted && ContractCall.can?(@actor, "crm.unlink_task")}
       />
+
+      <CrmWeb.Live.Files.files files={@files} uploads={@uploads} trash={@files_trash} actor={@actor} />
 
       <section class="space-y-2">
         <h2 class="eh-h3">Timeline</h2>
