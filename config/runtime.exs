@@ -115,10 +115,14 @@ if config_env() == :prod do
 
   # The master key that wraps each person's data key, the secret `vault_master_key` that
   # `ehos.yaml` names: 32 bytes, base64. Without it, a person's details cannot be kept or read.
-  # EHOS gives the application's secrets to the server alone: the migration and the seed, which
-  # run before it from the same image, are given none, and need none.
-  if vault_master_key = System.get_env("VAULT_MASTER_KEY") do
-    config :eh_os_contract, EhOsContract.Vault, keys: [{"ehos-1", vault_master_key}]
+  # EHOS gives the application's secrets to the server alone (`PHX_SERVER`): the migration and
+  # the seed, which run before it from the same image, are given none, and need none. The server
+  # does not start without them.
+  server? = System.get_env("PHX_SERVER") != nil
+
+  if server? or System.get_env("VAULT_MASTER_KEY") do
+    config :eh_os_contract, EhOsContract.Vault,
+      keys: [{"ehos-1", System.fetch_env!("VAULT_MASTER_KEY")}]
   end
 
   # Signing people in to the pages through EHOS, which gives these when `ehos.yaml` declares
@@ -158,7 +162,7 @@ if config_env() == :prod do
 
   # The OAuth clients members connect their accounts through, and the key that seals the
   # providers' tokens: EHOS secrets (`ehos.yaml`), which the server alone is given.
-  if provider_token_key = System.get_env("PROVIDER_TOKEN_KEY") do
+  if server? or System.get_env("PROVIDER_TOKEN_KEY") do
     config :crm, Crm.Accounts.Providers,
       google: [
         client_id: System.fetch_env!("GOOGLE_CLIENT_ID"),
@@ -169,7 +173,7 @@ if config_env() == :prod do
         client_secret: System.fetch_env!("MICROSOFT_CLIENT_SECRET")
       ]
 
-    config :crm, Crm.Accounts.Tokens, key: provider_token_key
+    config :crm, Crm.Accounts.Tokens, key: System.fetch_env!("PROVIDER_TOKEN_KEY")
   end
 
   # Where to send the application's traces, which EHOS gives when its collector takes them (eh-os
