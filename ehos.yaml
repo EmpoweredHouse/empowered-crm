@@ -18,6 +18,23 @@ needs:
   # `mix eh_os_contract.rewrap` with the old key kept second until then.
   secrets:
     - name: vault_master_key
+    # The OAuth clients members connect their Google and Microsoft accounts through, registered
+    # with the redirect `https://<the web host>/settings/accounts/callback/<provider>`.
+    - name: google_client_id
+    - name: google_client_secret
+    - name: microsoft_client_id
+    - name: microsoft_client_secret
+    # The key that encrypts the providers' refresh tokens in `provider_tokens`: 32 random bytes,
+    # base64. Losing it disconnects every account in effect, as no token can be read.
+    - name: provider_token_key
+  # The mail and calendar imports call Google's and Microsoft's APIs, and the OAuth flow their
+  # token endpoints (`Crm.Accounts.Providers`).
+  egress:
+    - host: oauth2.googleapis.com
+    - host: gmail.googleapis.com
+    - host: www.googleapis.com
+    - host: login.microsoftonline.com
+    - host: graph.microsoft.com
 serves:
   - name: web
     port: 4000

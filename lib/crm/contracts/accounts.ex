@@ -32,10 +32,15 @@ defmodule Crm.Contracts.Accounts do
     command :connect_account, "Connect a mailbox and calendar",
       by: :member,
       creates: true,
-      emits: :connected do
+      emits: :connected,
+      rejects: :supported_provider do
       field(:provider, :provider)
       field(:handle, :string)
       field(:owner_id, :id, supplied_by: :host, label: "The member who connects it")
+
+      # IMAP, SMTP and CalDAV stay in the enum for what Twenty's model names, and are not
+      # connected: each company's own servers would be hosts the application calls out to.
+      constraint(:supported_provider, "An account is connected at Google or Microsoft")
     end
 
     command :configure_mail, "Say what others see of a mailbox's emails, and whose create people",
@@ -140,6 +145,12 @@ defmodule Crm.Contracts.Accounts do
     event(:handle_unblocked, "Handle unblocked")
   end
 
+  # The provider's tokens are outside the log (`Crm.Accounts.Tokens`), and go with the account.
+  effect(:forget_tokens, "Forget a disconnected account's provider tokens",
+    handles: :disconnected,
+    delivery: :in_transaction
+  )
+
   read_model :connected_accounts, "Connected accounts",
     projects: [:connected, :mail_settings_changed, :calendar_settings_changed, :disconnected] do
     field(:connected_account_id, {:id, :connected_account})
@@ -181,6 +192,16 @@ defmodule Crm.Contracts.Accounts do
     })
 
     expect(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+  end
+
+  scenario "an account is not connected over IMAP, SMTP and CalDAV" do
+    command(:connect_account, %{
+      provider: :imap_smtp_caldav,
+      handle: "tim@apple.dev",
+      owner_id: "member-tim"
+    })
+
+    rejected(:supported_provider)
   end
 
   scenario "the owner shares only the subjects of their emails",

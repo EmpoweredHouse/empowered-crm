@@ -271,10 +271,19 @@ data, sealed in the log with a key per subject. The master key that wraps those 
 
 ### Outside systems
 
-The mailbox and calendar providers (`external :mailbox`, `:calendar_provider`) send what the
-system actors `mail_sync` and `calendar_sync` record. The code that fetches from them is not
-written yet; when it is, a provider that is down means new email and meetings stop appearing, and
-nothing already recorded changes.
+The mailbox and calendar providers (`external :mailbox`, `:calendar_provider`), Google and
+Microsoft, send what the system actors `mail_sync` and `calendar_sync` record. A member connects an
+account over OAuth (`CrmWeb.OAuthController`, `Crm.Accounts.Providers`); its tokens are sealed in
+`provider_tokens` (`Crm.Accounts.Tokens`) and deleted on disconnect. Every five minutes an Oban
+job per account and kind (`Crm.Import.Job`, queue `import`) reads what changed since the cursor it
+kept in `import_syncs` and records it (`Crm.Import.Recorder`). Every call leaves through EHOS's
+egress proxy to the five hosts `ehos.yaml` names. A provider that is down means new email and
+meetings stop appearing, the settings page says the run failed, and nothing recorded changes.
+
+### Jobs
+
+Oban runs the application's own work, each on its queue (`config/config.exs`): the imports
+(`import`, every five minutes).
 
 ### Decisions
 

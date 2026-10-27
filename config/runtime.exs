@@ -143,6 +143,22 @@ if config_env() == :prod do
     end
   end
 
+  # The OAuth clients members connect their accounts through, and the key that seals the
+  # providers' tokens: EHOS secrets (`ehos.yaml`), which the server alone is given.
+  if provider_token_key = System.get_env("PROVIDER_TOKEN_KEY") do
+    config :crm, Crm.Accounts.Providers,
+      google: [
+        client_id: System.fetch_env!("GOOGLE_CLIENT_ID"),
+        client_secret: System.fetch_env!("GOOGLE_CLIENT_SECRET")
+      ],
+      microsoft: [
+        client_id: System.fetch_env!("MICROSOFT_CLIENT_ID"),
+        client_secret: System.fetch_env!("MICROSOFT_CLIENT_SECRET")
+      ]
+
+    config :crm, Crm.Accounts.Tokens, key: provider_token_key
+  end
+
   # Where to send the application's traces, which EHOS gives when its collector takes them (eh-os
   # D-93). Without it they go nowhere, as `config/config.exs` sets, and the operator's
   # `OTEL_TRACES_EXPORTER=none`, for an installation that keeps no traces, wins over this.

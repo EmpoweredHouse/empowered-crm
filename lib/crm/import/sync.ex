@@ -1,0 +1,80 @@
+defmodule Crm.Import.Sync do
+  @moduledoc """
+  Where each import of an account has got to, and how its last run went, in `import_syncs`:
+  operational state, shown on the settings page, never a business fact. A failure is kept by its
+  kind alone, never with what the provider answered.
+  """
+
+  import Ecto.Query
+
+  alias Crm.Repo
+
+  @doc "The cursor the import of `kind` (`:mail`, `:calendar`) of the account goes on from."
+  @spec cursor(String.t(), atom()) :: String.t() | nil
+  def cursor(account_id, kind),
+    do: Repo.one(from(s in query(account_id, kind), select: s.cursor))
+
+  @doc "Records a run that got to `cursor`."
+  @spec done(String.t(), atom(), String.t() | nil) :: :ok
+  def done(account_id, kind, cursor),
+    do:
+      put(account_id, kind, %{
+        cursor: cursor,
+        synced_at: DateTime.utc_now(),
+        failure: nil,
+        failures: 0
+      })
+
+  @doc "Records a run that failed, by the failure's kind."
+  @spec failed(String.t(), atom(), term()) :: :ok
+  def failed(account_id, kind, reason) do
+    failures = Repo.one(from(s in query(account_id, kind), select: s.failures)) || 0
+
+    put(account_id, kind, %{
+      cursor: cursor(account_id, kind),
+      failed_at: DateTime.utc_now(),
+      failure: kind_of(reason),
+      failures: failures + 1
+    })
+  end
+
+  @doc "How the account's imports stand, by kind."
+  @spec status(String.t()) :: %{atom() => map()}
+  def status(account_id) do
+    from(s in "import_syncs",
+      where: s.connected_account_id == ^account_id,
+      select:
+        {s.kind,
+         %{
+           synced_at: s.synced_at,
+           failed_at: s.failed_at,
+           failure: s.failure,
+           failures: s.failures
+         }}
+    )
+    |> Repo.all()
+    |> Map.new(fn {kind, status} -> {String.to_existing_atom(kind), status} end)
+  end
+
+  defp put(account_id, kind, fields) do
+    row = Map.merge(%{connected_account_id: account_id, kind: Atom.to_string(kind)}, fields)
+
+    Repo.insert_all("import_syncs", [row],
+      on_conflict: {:replace, Map.keys(fields)},
+      conflict_target: [:connected_account_id, :kind]
+    )
+
+    :ok
+  end
+
+  defp query(account_id, kind),
+    do:
+      from(s in "import_syncs",
+        where: s.connected_account_id == ^account_id and s.kind == ^Atom.to_string(kind)
+      )
+
+  @doc "A failure's kind, as it is kept and logged: never what the provider answered."
+  def kind_of({kind, _detail}) when is_atom(kind), do: Atom.to_string(kind)
+  def kind_of(kind) when is_atom(kind), do: Atom.to_string(kind)
+  def kind_of(_other), do: "failed"
+end

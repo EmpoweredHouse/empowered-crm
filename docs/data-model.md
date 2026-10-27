@@ -66,11 +66,16 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   (`Crm.Dashboards.Lists`); a personal field groups nothing. Its numbers are counted when the
   dashboard is looked at, by asking the list as the viewer.
 
+- **What an import records is Twenty's choice of what to import.** Google and Microsoft only
+  (`connect_account` refuses IMAP, SMTP and CalDAV); drafts never; nothing from a handle on the
+  owner's blocklist, `@domain` covering its subdomains; group addresses and mailing lists when the
+  account leaves them out, private meetings likewise. An email's or a meeting's id is derived from
+  the account and the provider's id, and a correspondent's from the handle in lower case
+  (`Crm.Import.Ids`), so a second run records nothing twice. A handle is a person's when it is
+  their primary email, or else one of their additional ones, in any case.
+
 ## What is not here yet
 
-- **The imports themselves.** `crm.messages` and `crm.calendar` declare what the mailbox and calendar
-  imports record; signing in to the providers, fetching, and matching handles to people, which
-  Twenty's sync and contact creation do, are still to be built.
 - **Creating people and companies from email** (Twenty's contact auto-creation), and the targets it
   keeps in step with participants. Here a record's emails and meetings are found from their
   participants when asked.

@@ -81,3 +81,17 @@ config :phoenix_live_view,
 
 # Disable swoosh api client as it is only required for production adapters.
 config :swoosh, :api_client, false
+
+# Connecting an account in development needs OAuth clients of your own, given here or in the
+# environment; the tokens are sealed under a key of development's own.
+config :crm, Crm.Accounts.Providers,
+  google: [
+    client_id: System.get_env("GOOGLE_CLIENT_ID"),
+    client_secret: System.get_env("GOOGLE_CLIENT_SECRET")
+  ],
+  microsoft: [
+    client_id: System.get_env("MICROSOFT_CLIENT_ID"),
+    client_secret: System.get_env("MICROSOFT_CLIENT_SECRET")
+  ]
+
+config :crm, Crm.Accounts.Tokens, key: "YJ1rM3V9l0Q7hY2cZ4bX8nW6pE5tA1sD0fG3hJ2kL4M="

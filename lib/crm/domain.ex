@@ -145,12 +145,12 @@ defmodule Crm.Domain do
     identity: :workspace_member_id
   )
 
-  external(:mailbox, "Mailbox provider (Google, Microsoft, IMAP)",
+  external(:mailbox, "Mailbox provider (Google, Microsoft)",
     direction: :inbound,
     unavailable_looks_like: "New emails stop appearing on records"
   )
 
-  external(:calendar_provider, "Calendar provider (Google, Microsoft, CalDAV)",
+  external(:calendar_provider, "Calendar provider (Google, Microsoft)",
     direction: :inbound,
     unavailable_looks_like: "New and changed meetings stop appearing on records"
   )

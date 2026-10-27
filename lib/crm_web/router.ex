@@ -34,6 +34,8 @@ defmodule CrmWeb.Router do
     pipe_through [:browser, :signed_in]
 
     get "/attachments/:id", AttachmentController, :download
+    get "/settings/accounts/connect/:provider", OAuthController, :connect
+    get "/settings/accounts/callback/:provider", OAuthController, :callback
 
     live_session :crm, on_mount: CrmWeb.Live.SignedIn do
       live "/companies", CompaniesLive
@@ -49,6 +51,7 @@ defmodule CrmWeb.Router do
       live "/tasks/:id", TaskLive
       live "/dashboards", DashboardsLive
       live "/dashboards/:id", DashboardLive
+      live "/settings/accounts", AccountsSettingsLive
     end
   end
 

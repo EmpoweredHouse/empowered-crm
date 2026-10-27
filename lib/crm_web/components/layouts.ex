@@ -134,6 +134,19 @@ defmodule CrmWeb.Layouts do
             {favorite.label}
           </.link>
         </div>
+        <.link
+          id="nav-settings"
+          navigate={~p"/settings/accounts"}
+          class={[
+            "mt-6 flex items-center gap-2 rounded px-3 py-2 eh-body",
+            if(@current == :settings,
+              do: "bg-surface-2 text-fg",
+              else: "text-fg-secondary hover:bg-surface-2 hover:text-fg"
+            )
+          ]}
+        >
+          <.icon name="hero-cog-6-tooth" class="size-4" /> Settings
+        </.link>
         <div class="mt-8 px-3">
           <.theme_toggle />
         </div>

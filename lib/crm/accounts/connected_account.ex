@@ -8,6 +8,9 @@ defmodule Crm.Accounts.ConnectedAccount do
   use Crm.Contracts.Accounts, aggregate: :connected_account
 
   @impl true
+  def connect_account(%ConnectAccount{provider: :imap_smtp_caldav}, _state),
+    do: reject(:supported_provider)
+
   def connect_account(%ConnectAccount{} = command, _state) do
     emit(%Connected{
       connected_account_id: command.connected_account_id,

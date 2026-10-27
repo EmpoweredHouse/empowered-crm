@@ -47,3 +47,11 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# The providers are stubbed (`Req.Test`), and their tokens sealed under a key of the tests' own.
+config :crm, Crm.Accounts.Providers,
+  req_options: [plug: {Req.Test, Crm.Accounts.Providers}],
+  google: [client_id: "google-client", client_secret: "google-secret"],
+  microsoft: [client_id: "microsoft-client", client_secret: "microsoft-secret"]
+
+config :crm, Crm.Accounts.Tokens, key: "nTyf8KczWAxZQ4gn9xPXC5tY8WTAo8m2o6T0OWwOVeQ="
