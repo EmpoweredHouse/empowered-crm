@@ -31,6 +31,7 @@ defmodule Crm.Campaigns.Sender do
   require Logger
 
   @per_minute 60
+  @cut_off 10 * 60
   @per_day 1000
   @stop [:not_agreed, :too_many_messages, :rate_limited, :unavailable, :mail_disabled, :not_asked]
 
@@ -126,20 +127,28 @@ defmodule Crm.Campaigns.Sender do
   end
 
   defp send_one(delivery) do
-    %{delivery_id: id, campaign_id: campaign_id, person_id: person, state: state} = delivery
+    %{delivery_id: id, campaign_id: campaign_id} = delivery
 
-    cond do
-      in_flight?(id) ->
+    case in_flight(id) do
+      :cut_off ->
         fail(id, campaign_id, "outcome_unknown")
         landed(id)
         {:cont, :ok}
 
-      suppressed?(person) ->
-        skip_and_go_on(id, campaign_id, :unsubscribed, state)
+      :on_its_way ->
+        {:cont, :ok}
 
-      true ->
-        send_to(delivery)
+      nil ->
+        send_unless_suppressed(delivery)
     end
+  end
+
+  defp send_unless_suppressed(delivery) do
+    %{delivery_id: id, campaign_id: campaign_id, person_id: person, state: state} = delivery
+
+    if suppressed?(person),
+      do: skip_and_go_on(id, campaign_id, :unsubscribed, state),
+      else: send_to(delivery)
   end
 
   defp send_to(delivery) do
@@ -223,10 +232,24 @@ defmodule Crm.Campaigns.Sender do
         from(f in "campaign_sends_in_flight", where: f.delivery_id == ^id)
       )
 
-  defp in_flight?(id),
-    do:
-      from(f in "campaign_sends_in_flight", where: f.delivery_id == ^id)
-      |> ReadModels.repo().exists?()
+  # A call begun minutes ago is another run's, on another node, still on its way; one begun longer
+  # ago than a run lasts was cut off.
+  defp in_flight(id) do
+    case ReadModels.repo().one(
+           from(f in "campaign_sends_in_flight",
+             where: f.delivery_id == ^id,
+             select: type(f.started_at, :utc_datetime_usec)
+           )
+         ) do
+      nil ->
+        nil
+
+      at ->
+        if DateTime.diff(DateTime.utc_now(), at) > @cut_off, do: :cut_off, else: :on_its_way
+    end
+  end
+
+  defp in_flight?(id), do: in_flight(id) != nil
 
   defp finish do
     pending =

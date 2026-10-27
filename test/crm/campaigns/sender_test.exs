@@ -129,10 +129,32 @@ defmodule Crm.Campaigns.SenderTest do
     assert_raise RuntimeError, fn -> perform_job(Sender, %{}) end
     assert_received {:delivered, _message}
 
+    # Found by a run later on.
+    Crm.Repo.update_all("campaign_sends_in_flight",
+      set: [started_at: DateTime.add(DateTime.utc_now(), -11 * 60)]
+    )
+
     TestMailer.answer(fn _ -> {:ok, [%{sent?: true, message_id: "<1@relay>"}]} end)
     assert :ok = perform_job(Sender, %{})
     refute_received {:delivered, _message}
     assert [%{state: :failed, failure: "outcome_unknown"}] = deliveries(id)
+  end
+
+  test "a message another run is sending this minute is left to it" do
+    id = campaign([person("brian@airbnb.com")])
+    TestMailer.answer(fn _ -> {:error, :not_agreed} end)
+    assert :ok = perform_job(Sender, %{})
+    assert_received {:delivered, _refused}
+    [%{delivery_id: delivery}] = deliveries(id)
+
+    # Another node's run has begun its call.
+    Crm.Repo.insert_all("campaign_sends_in_flight", [
+      %{delivery_id: delivery, started_at: DateTime.utc_now()}
+    ])
+
+    assert :ok = perform_job(Sender, %{})
+    refute_received {:delivered, _message}
+    assert [%{state: :sending}] = deliveries(id)
   end
 
   test "a cancelled campaign's delivery left waiting is not left sending" do
