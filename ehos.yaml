@@ -3,8 +3,8 @@
 # explains every field, and the schema below is EHOS's, as eh_os_contract_auth carries it: an
 # editor finds it once `mix deps.get` has run. The application's name is its contract domain's,
 # so it is not written here.
-# yaml-language-server: $schema=deps/eh_os_contract_auth/packages/eh_os_contract_auth/priv/schemas/ehos.yaml/v4.json
-schema: ehos.yaml/v4
+# yaml-language-server: $schema=deps/eh_os_contract_auth/packages/eh_os_contract_auth/priv/schemas/ehos.yaml/v6.json
+schema: ehos.yaml/v6
 needs:
   database:
     engine: postgres

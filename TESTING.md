@@ -40,8 +40,7 @@ A contract is tested at three levels, cheapest first.
    every command decides within the contract. It needs `{:stream_data, "~> 1.1", only: :test}`.
 3. **Its commands, as a caller reaches them**: through `/api`, with a credential.
    `EhOsContract.Auth.Testing` gives a test a key the application trusts (`pin_keys: true` in
-   `config/test.exs`) and `credential/2`, which issues a credential with the capabilities named.
-   `test/crm_web/entries_api_test.exs` is the pattern:
+   `config/test.exs`) and `credential/2`, which issues a credential with the capabilities named. The pattern:
    - one test with a credential that holds the command's capability, which succeeds;
    - `assert_every_entry_refuses/2` over the contracts, which checks that every command refuses a
      credential without its capability;

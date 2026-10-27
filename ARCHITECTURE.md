@@ -75,13 +75,126 @@ In production the application is configured by what EHOS gives it at start, read
 | `EHOS_ISSUER`, `EHOS_AUDIENCE` | Who issues the credentials the application accepts, and for which `<application>/<environment>` |
 | `EHOS_CA_FILE` | The authority that certifies EHOS's address, when the installation has its own |
 | `DATABASE_URL`, `DATABASE_SCHEMA`, `DATABASE_CA_CERT_FILE` | The database: the connection, the schema that is its `search_path` and Oban's prefix, and the authority its certificate is checked against |
-| `EHOS_CLIENT_ID`, `EHOS_CLIENT_KEY_FILE`, `EHOS_SIGN_IN_APPLICATIONS`, `EHOS_SIGN_IN_ABSOLUTE` | Signing people in, given because `ehos.yaml` declares `sign_in` |
+| `EHOS_CLIENT_ID`, `EHOS_CLIENT_KEY_FILE` | The workload's own key at EHOS, given when `ehos.yaml` declares `sign_in` or asks for the people or for mail |
+| `EHOS_SIGN_IN_APPLICATIONS`, `EHOS_SIGN_IN_ABSOLUTE` | Signing people in, given because `ehos.yaml` declares `sign_in` |
 | `PHX_HOST`, `PHX_SERVER`, `SECRET_KEY_BASE` | As Phoenix reads them |
+| `EHOS_EGRESS_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | The application's proxy to the hosts outside the installation it names, and the names it reaches directly; given only when `ehos.yaml` names such a host |
 
 EHOS gives no port: the endpoints listen on 4000 and 4001, the ports
 `ehos.yaml` declares, and a change to one is a change to both. Every table is in the schema EHOS
 gives the application. At run time its role may read and write there; only the migrations, run as
 the schema's owner before the release starts, change a table.
+
+## Reaching a host outside the installation
+
+The application reaches nothing outside the installation but the hosts its `ehos.yaml` names,
+and those only through a proxy of its own, which EHOS gives it as `EHOS_EGRESS_PROXY`, from EHOS
+0.19.0. A host is named under `needs.egress`, with its port, 443 unless said, in `schema:
+ehos.yaml/v5`, whose schema comment then points at
+`deps/eh_os_contract_auth/packages/eh_os_contract_auth/priv/schemas/ehos.yaml/v5.json`. The proxy
+admits TLS alone, to those names alone, checked in the request and in the TLS handshake; every
+other connection out is refused. Naming a host is part of what the application may do: a
+deployment or a promotion that adds, removes or changes one needs the right to register the
+application, and only a deployment changes the hosts in force.
+
+Req reads none of these variables. The client that calls such a host is given the proxy with
+`EhOsContract.Auth.Egress.attach/1`, from `eh_os_contract_auth`, which leaves a host `NO_PROXY`
+names, such as EHOS or another application, direct, and a plain `http` URL too, where it is
+refused, and does nothing where `EHOS_EGRESS_PROXY` is not set:
+
+```elixir
+Req.new(base_url: "https://registry.example.org")
+|> EhOsContract.Auth.Egress.attach()
+|> Req.get!(url: "/companies/123")
+```
+
+TLS is verified against the host the request names, through the proxy as without it. The plugin
+refuses a client with a Finch pool of its own, which Req cannot give a proxy, and one that speaks
+HTTP/2 alone. A client that is not Req reads `HTTPS_PROXY` and `NO_PROXY` itself, or is given
+`EHOS_EGRESS_PROXY` as an HTTP proxy it opens a `CONNECT` tunnel through, for `https` URLs alone
+and never for a host `NO_PROXY` names; a client that ignores them gets a refused connection.
+
+## Sending mail
+
+The application sends mail through EHOS, as itself, over the company's own relay, from EHOS 0.20.0.
+It asks under `needs.mail` in `schema: ehos.yaml/v6`, whose schema comment then points at
+`deps/eh_os_contract_auth/packages/eh_os_contract_auth/priv/schemas/ehos.yaml/v6.json`:
+
+```yaml
+needs:
+  mail:
+    level: internal                     # or external
+    reply_domains: [reply.office.example.org]
+```
+
+- **`internal`** writes to people in EHOS's directory, named by the id sign-in gives as `sub`; the
+  application never sees their address unless it reads the people directory too.
+- **`external`** writes to any address as well. It is a decision of its own, since it lets the
+  application send what it holds to anyone under the company's address.
+- **`reply_domains`** are the domains where the answers arrive, which a message's reply address may
+  be in.
+
+Asking grants nothing. Someone who holds `ehos.mail.manage` agrees per environment, on EHOS's
+Installation page or with `ehosctl mail agree`, at a level no wider than the one asked for and for
+the reply domains named; a new environment, such as a preview, has no agreement, and a withdrawal
+refuses the next message. Every message leaves from the installation's sending address under the
+application's name.
+
+The workload sends with `EhOsContract.Auth.Mail.deliver/1`, from `eh_os_contract_auth`, with the
+key EHOS gives it as `EHOS_CLIENT_ID` and `EHOS_CLIENT_KEY_FILE`. The installer does not set this
+up, since an application that asks for no mail has no use for it; asking for mail is the
+developer's step. `config/runtime.exs` names the key where EHOS gives one, and the authority EHOS's
+certificate is checked against where the installation has its own:
+
+```elixir
+if System.get_env("EHOS_CLIENT_ID") do
+  config :eh_os_contract_auth,
+    workload: [
+      client_id: System.fetch_env!("EHOS_CLIENT_ID"),
+      client_key_file: System.fetch_env!("EHOS_CLIENT_KEY_FILE")
+    ]
+
+  if ehos_ca_file = System.get_env("EHOS_CA_FILE") do
+    config :crm, EhOsContract.Auth.Workload, cacertfile: ehos_ca_file
+  end
+end
+```
+
+and `EhOsContract.Auth.Workload` joins the supervision tree after `EhOsContract.Auth`, only where
+it is configured, since it refuses to start without its key, as in development and the tests:
+
+```elixir
+workload =
+  if Application.get_env(:eh_os_contract_auth, :workload) do
+    opts = Application.get_env(:crm, EhOsContract.Auth.Workload, [])
+    [{EhOsContract.Auth.Workload, opts}]
+  else
+    []
+  end
+```
+
+with `workload` added to the children in `application.ex` after `EhOsContract.Auth`.
+
+```elixir
+EhOsContract.Auth.Mail.deliver(
+  to: [{:person, person_id}],
+  subject: "A document waits for your approval",
+  text: "Open it at https://office.example.org/d/42."
+)
+```
+
+The answer says, for each recipient, whether the relay took the message and its `message_id`, or
+why nothing was sent. The client never sends a message twice on its own: trying again is the
+application's choice, and a call cut off on the way may have sent some messages already.
+
+**Reading the answers.** EHOS receives no mail. The application points the MX record of one of its
+`reply_domains` at a mail provider's inbound routing, and pulls the stored messages from the
+provider's HTTPS API through its egress proxy, with the provider's host under `needs.egress` and
+its key as a secret. Not through a webhook: that would be a public route that carries no credential
+EHOS issued. Threading ties an answer to what it answers: `reply_to:` an address in a reply domain
+that names the task, and `in_reply_to:` and `references:` the ids of the messages before. Anyone
+can write to a reply domain and forge a sender, so what arrives there is untrusted input: the token
+in the reply address is one no one can guess, random or signed, never the task's number.
 
 ## Assets and the design system
 
@@ -117,6 +230,11 @@ The argument for each is in EHOS's repository.
   ([D-56](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/adr/0056-what-a-workload-is-given-at-start.md)),
   and nothing is fetched from EHOS afterwards but its keys.
 - **People sign in at EHOS**, and an application has no login of its own (D-64).
+- **A host outside the installation is reached only by naming it**, through a proxy of the
+  application's own ([D-135](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/adr/0135-an-application-reaches-a-host-outside-the-installation-only-by-naming-it-in-ehos-yaml-through-a-proxy-of-its-own-that-checks-the-name-in-the-tls-handshake.md)).
+- **Mail is sent through EHOS, as the application**, to the company's people or to any address,
+  as far as an agreement for its environment allows
+  ([D-140](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/adr/0140-an-application-sends-mail-through-ehos-as-itself-to-the-company-s-people-or-to-any-address-as-far-as-an-agreement-for-its-environment-allows.md)).
 <!-- /ehos_app:architecture -->
 
 ## This application

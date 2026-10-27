@@ -1,4 +1,23 @@
 {
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "input=$(cat) || { echo 'The review gate could not read the hook input, so the command is refused.' >&2; exit 2; }; case \"$input\" in *gh*pr*create*|*gh*pr*new*) ;; *) exit 0 ;; esac; cd \"$CLAUDE_PROJECT_DIR\" && printf '%s' \"$input\" | MIX_ENV=dev mix ehos_app.review gate; rc=$?; if [ \"$rc\" -eq 0 ] || [ \"$rc\" -eq 2 ]; then exit \"$rc\"; fi; echo 'The review gate (MIX_ENV=dev mix ehos_app.review gate) failed to run, so the pull request is refused. Fix the error above and try again.' >&2; exit 2",
+            "timeout": 600,
+            "statusMessage": "Checking that this change was reviewed"
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "ehos-app@ehos-app": true,
+    "eh-os-contract@eh-os-contract": true
+  },
   "extraKnownMarketplaces": {
     "ehos-app": {
       "source": {
@@ -15,24 +34,5 @@
         "ref": "eh-os-contract-plugin-v0.9.2"
       }
     }
-  },
-  "enabledPlugins": {
-    "ehos-app@ehos-app": true,
-    "eh-os-contract@eh-os-contract": true
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "input=$(cat) || { echo 'The review gate could not read the hook input, so the command is refused.' >&2; exit 2; }; case \"$input\" in *gh*pr*create*|*gh*pr*new*) ;; *) exit 0 ;; esac; cd \"$CLAUDE_PROJECT_DIR\" && printf '%s' \"$input\" | MIX_ENV=dev mix ehos_app.review gate; rc=$?; if [ \"$rc\" -eq 0 ] || [ \"$rc\" -eq 2 ]; then exit \"$rc\"; fi; echo 'The review gate (MIX_ENV=dev mix ehos_app.review gate) failed to run, so the pull request is refused. Fix the error above and try again.' >&2; exit 2",
-            "timeout": 600,
-            "statusMessage": "Checking that this change was reviewed"
-          }
-        ]
-      }
-    ]
   }
 }

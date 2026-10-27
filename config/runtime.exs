@@ -112,10 +112,14 @@ if config_env() == :prod do
       )
 
   config :crm, Oban, prefix: database_schema
+
   # The master key that wraps each person's data key, the secret `vault_master_key` that
   # `ehos.yaml` names: 32 bytes, base64. Without it, a person's details cannot be kept or read.
-  config :eh_os_contract, EhOsContract.Vault,
-    keys: [{"ehos-1", System.fetch_env!("VAULT_MASTER_KEY")}]
+  # EHOS gives the application's secrets to the server alone: the migration and the seed, which
+  # run before it from the same image, are given none, and need none.
+  if vault_master_key = System.get_env("VAULT_MASTER_KEY") do
+    config :eh_os_contract, EhOsContract.Vault, keys: [{"ehos-1", vault_master_key}]
+  end
 
   # Signing people in to the pages through EHOS, which gives these when `ehos.yaml` declares
   # `sign_in` (https://github.com/empoweredhouse/eh-os/blob/main/docs/adr/0068-a-workload-that-serves-pages-is-given-a-jwk-and-the-other-applications-addresses-and-signs-out-to-its-root.md):

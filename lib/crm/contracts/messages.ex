@@ -142,6 +142,26 @@ defmodule Crm.Contracts.Messages do
     rejected(:one_record)
   end
 
+  scenario "the mailbox import records an email" do
+    actor(:mail_sync)
+
+    record(:email_imported, %{
+      message_id: "message-1",
+      message_thread_id: "thread-1",
+      connected_account_id: "account-1",
+      direction: :incoming,
+      header_message_id: "<1@airbnb.com>",
+      sender_id: "correspondent-brian",
+      subject: "Renewal",
+      received_at: "2026-10-01T09:00:00Z",
+      participants: [
+        %{correspondent_id: "correspondent-brian", role: :from, handle: "brian@airbnb.com"}
+      ]
+    })
+
+    expect(:email_imported, %{message_id: "message-1", direction: :incoming})
+  end
+
   scenario "the emails of a person they took part in" do
     given(:email_imported, %{
       message_id: "message-1",

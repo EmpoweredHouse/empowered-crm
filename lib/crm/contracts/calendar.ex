@@ -152,6 +152,52 @@ defmodule Crm.Contracts.Calendar do
     rejected(:one_record)
   end
 
+  scenario "the calendar import records a meeting" do
+    actor(:calendar_sync)
+
+    record(:meeting_imported, %{
+      calendar_event_id: "event-1",
+      connected_account_id: "account-1",
+      organizer_id: "correspondent-tim",
+      title: "Renewal call",
+      starts_at: "2026-10-05T15:00:00Z",
+      ends_at: "2026-10-05T15:30:00Z",
+      full_day: false,
+      participants: [
+        %{
+          correspondent_id: "correspondent-brian",
+          handle: "brian@airbnb.com",
+          organizer: false,
+          response_status: :needs_action
+        }
+      ]
+    })
+
+    expect(:meeting_imported, %{calendar_event_id: "event-1", title: "Renewal call"})
+  end
+
+  scenario "the calendar import records a meeting moved to another time" do
+    actor(:calendar_sync)
+
+    record(:meeting_changed, %{
+      calendar_event_id: "event-1",
+      organizer_id: "correspondent-tim",
+      title: "Renewal call",
+      starts_at: "2026-10-06T15:00:00Z",
+      ends_at: "2026-10-06T15:30:00Z",
+      full_day: false,
+      participants: []
+    })
+
+    expect(:meeting_changed, %{starts_at: "2026-10-06T15:00:00Z"})
+  end
+
+  scenario "the calendar import records a cancelled meeting" do
+    actor(:calendar_sync)
+    record(:meeting_canceled, %{calendar_event_id: "event-1"})
+    expect(:meeting_canceled, %{calendar_event_id: "event-1"})
+  end
+
   scenario "the meetings a person was invited to, and not the cancelled ones" do
     given(:meeting_imported, %{
       calendar_event_id: "event-1",
