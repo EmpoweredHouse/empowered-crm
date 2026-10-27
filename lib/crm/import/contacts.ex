@@ -12,8 +12,10 @@ defmodule Crm.Import.Contacts do
     domain's company if they have none; anyone else is added, named from their display name or,
     without one, from their address, at their domain's company.
 
-  Each command goes as `mail_sync` or `calendar_sync`, keyed by the account and the address, so a
-  second run issues nothing again. A system actor's command is the application's own, which the
+  Each command goes as `mail_sync` or `calendar_sync`. What it would do again it finds done, by
+  looking first; its key, of the run and the address, only stops one run doing it twice. A key
+  that outlived the run would be spent for good: a company trashed since an import added it, or
+  a person restored once and deleted again, would never be added or restored again. A system actor's command is the application's own, which the
   engine asks no supplier for, so whether a domain or an email is taken is answered here with
   `Crm.Supplier`'s own functions, as for a member.
   """
@@ -46,7 +48,7 @@ defmodule Crm.Import.Contacts do
           []
       end
 
-    create(account, addresses, :mail_sync)
+    create(addresses, :mail_sync)
   end
 
   @doc "Creates the contacts the account's meetings call for."
@@ -61,7 +63,7 @@ defmodule Crm.Import.Contacts do
           address <- List.wrap(event.organizer) ++ event.attendees,
           do: address
 
-    create(account, addresses, :calendar_sync)
+    create(addresses, :calendar_sync)
   end
 
   defp organizer?(%{organizer: %{handle: handle}}, own), do: handle == own
@@ -72,10 +74,11 @@ defmodule Crm.Import.Contacts do
   defp wanted?(:as_organizer, organizer?), do: organizer?
   defp wanted?(_none, _organizer?), do: false
 
-  defp create(_account, [], _actor), do: :ok
+  defp create([], _actor), do: :ok
 
-  defp create(account, addresses, actor) do
+  defp create(addresses, actor) do
     members = members()
+    run = Ecto.UUID.generate()
 
     addresses
     |> Enum.uniq_by(& &1.handle)
@@ -84,7 +87,7 @@ defmodule Crm.Import.Contacts do
       matched = Matching.people(Enum.map(candidates, & &1.handle))
       Enum.reject(candidates, &Map.has_key?(matched, &1.handle))
     end)
-    |> Enum.each(&contact(account, &1, Actor.system(actor)))
+    |> Enum.each(&contact(run, &1, Actor.system(actor)))
   end
 
   # The handles of every connected account: members, never contacts.
@@ -95,15 +98,15 @@ defmodule Crm.Import.Contacts do
     |> Enum.map(&String.downcase((&1 && &1.handle) || ""))
   end
 
-  defp contact(account, address, actor) do
-    key = "contact:#{account.connected_account_id}:#{address.handle}"
+  defp contact(run, address, actor) do
+    key = "contact:#{run}:#{digest(address.handle)}"
 
     case deleted_person(address.handle) do
       %{person_id: id, company_id: company} ->
         dispatch(Crm.Contracts.People, %RestorePerson{person_id: id}, actor, key <> ":restore")
 
         if company == nil do
-          with {:ok, company} <- company(address.handle, actor) do
+          with {:ok, company} <- company(address.handle, actor, run) do
             dispatch(
               Crm.Contracts.People,
               %MovePersonToCompany{person_id: id, company_id: company},
@@ -114,7 +117,7 @@ defmodule Crm.Import.Contacts do
         end
 
       nil ->
-        with {:ok, company} <- company(address.handle, actor) do
+        with {:ok, company} <- company(address.handle, actor, run) do
           dispatch(
             Crm.Contracts.People,
             %AddPerson{
@@ -140,7 +143,7 @@ defmodule Crm.Import.Contacts do
     |> ReadModels.repo().one()
   end
 
-  defp company(handle, actor) do
+  defp company(handle, actor, run) do
     domain = Filters.domain(handle)
 
     case ReadModels.repo().one(
@@ -159,7 +162,7 @@ defmodule Crm.Import.Contacts do
                  domain_in_use: Crm.Supplier.domain_in_use?(DomainName.normalize(domain), nil)
                },
                actor,
-               "company:" <> domain
+               "company:#{run}:#{digest(domain)}"
              ) do
           {:ok, receipt} -> {:ok, receipt.identity[:company_id] || existing(domain)}
           :error -> {:ok, nil}
@@ -191,6 +194,9 @@ defmodule Crm.Import.Contacts do
         :error
     end
   end
+
+  # A handle in a key, hashed: the engine takes keys of 255 bytes at most.
+  defp digest(text), do: Base.url_encode64(:crypto.hash(:sha256, text), padding: false)
 
   defp rule(%EhOsContract.Rejection{invariant: rule}), do: Atom.to_string(rule)
   defp rule(reason) when is_atom(reason), do: Atom.to_string(reason)

@@ -138,6 +138,38 @@ defmodule Crm.Import.ContactsTest do
     assert [%{company_id: ^company}] = companies()
   end
 
+  test "a company trashed since an import added it is added again, not linked to" do
+    id = account()
+    gmail(%{"m1" => {"tim@apple.dev", "brian@airbnb.com"}})
+    run(id)
+    [%{company_id: first}] = companies()
+    {:ok, _} = ContractCall.command(@tim, "crm.delete_company", %{company_id: first})
+
+    gmail(%{"m2" => {"tim@apple.dev", "nathan@airbnb.com"}})
+    run(id)
+
+    assert [%{company_id: second}] = companies()
+    assert second != first
+
+    assert %{company_id: ^second} =
+             Enum.find(people(), &(&1.emails.primary_email == "nathan@airbnb.com"))
+  end
+
+  test "a person an import restored, deleted again, is restored again when met again" do
+    {:ok, receipt} =
+      ContractCall.command(@tim, "crm.add_person", %{emails: %{primary_email: "brian@airbnb.com"}})
+
+    brian = receipt.identity.person_id
+    id = account()
+
+    for message <- ["m1", "m2"] do
+      {:ok, _} = ContractCall.command(@tim, "crm.delete_person", %{person_id: brian})
+      gmail(%{message => {"tim@apple.dev", "brian@airbnb.com"}})
+      run(id)
+      assert [%{person_id: ^brian}] = people()
+    end
+  end
+
   test "a person matched is left as they are, and their company not added" do
     {:ok, _} =
       ContractCall.command(@tim, "crm.add_person", %{emails: %{primary_email: "brian@airbnb.com"}})
