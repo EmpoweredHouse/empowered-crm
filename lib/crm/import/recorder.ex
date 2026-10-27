@@ -3,8 +3,8 @@ defmodule Crm.Import.Recorder do
   What an import writes into the log: an email or a meeting a provider gave, filtered
   (`Crm.Import.Filters`), its participants named by correspondent and matched to people
   (`Crm.Import.Matching`), recorded as `mail_sync` or `calendar_sync` with
-  `EhOsContract.record/3`. A recording is keyed by what it records, so a second run appends
-  nothing: an email by its id, a meeting's change by its id and what it now says.
+  `EhOsContract.record/3`. An email and a new meeting are keyed by their ids, so a second run
+  appends nothing; a meeting's change or cancellation, which can come again, by the run.
   """
 
   import Ecto.Query
@@ -126,8 +126,10 @@ defmodule Crm.Import.Recorder do
       )
       |> Matching.people()
 
+    run = Ecto.UUID.generate()
+
     Enum.reduce_while(events, {:ok, 0}, fn event, {:ok, count} ->
-      case meeting(account, event, own, people, blocklist) do
+      case meeting(account, event, own, people, blocklist, run) do
         :ok -> {:cont, {:ok, count + 1}}
         :skipped -> {:cont, {:ok, count}}
         {:error, reason} -> {:halt, {:error, reason}}
@@ -135,7 +137,10 @@ defmodule Crm.Import.Recorder do
     end)
   end
 
-  defp meeting(account, event, own, people, blocklist) do
+  # A meeting is new once, by its id; a change or a cancellation can come again (moved back, or
+  # restored and cancelled again), so it is keyed by the run that saw it, and a cancellation
+  # only of a meeting that is not.
+  defp meeting(account, event, own, people, blocklist, run) do
     id = Ids.of("meeting", account.connected_account_id, event.provider_id)
     known = known_meeting(id)
     organizer = event.organizer && event.organizer.handle
@@ -146,7 +151,7 @@ defmodule Crm.Import.Recorder do
           Crm.Contracts.Calendar,
           %MeetingCanceled{calendar_event_id: id},
           :calendar_sync,
-          "meeting-canceled:" <> id
+          "meeting-canceled:#{id}:#{run}"
         )
 
       event.cancelled ->
@@ -175,16 +180,11 @@ defmodule Crm.Import.Recorder do
           |> Map.delete(:connected_account_id)
           |> Map.delete(:ical_uid)
 
-        hash =
-          :crypto.hash(:sha256, :erlang.term_to_binary(fields))
-          |> Base.encode16(case: :lower)
-          |> binary_part(0, 16)
-
         record(
           Crm.Contracts.Calendar,
           struct!(MeetingChanged, fields),
           :calendar_sync,
-          "meeting-changed:#{id}:#{hash}"
+          "meeting-changed:#{id}:#{run}"
         )
     end
   end

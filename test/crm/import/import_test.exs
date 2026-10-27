@@ -220,6 +220,17 @@ defmodule Crm.Import.ImportTest do
     assert [] = meetings(brian)
   end
 
+  test "a meeting moved back to a time it had before is recorded there", _ do
+    brian = person("brian@airbnb.com")
+    id = account(:google)
+
+    for title <- ["Kick-off", "Moved", "Kick-off", "Moved"] do
+      google_calendar([google_event(%{"summary" => title})])
+      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+      assert [%{title: ^title}] = meetings(brian)
+    end
+  end
+
   test "private meetings are left out when the account says so", _ do
     brian = person("brian@airbnb.com")
     id = account(:google)
