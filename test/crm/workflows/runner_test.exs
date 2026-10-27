@@ -238,6 +238,22 @@ defmodule Crm.Workflows.RunnerTest do
     refute_received {:delivered, _message}
   end
 
+  test "a run whose job was cut off is ended, not run again" do
+    {w, _v} =
+      workflow(%{kind: :manual}, [
+        %{kind: :send_email, to: "brian@airbnb.com", subject: "Hi", text: "Hello"}
+      ])
+
+    cmd("crm.trigger_workflow", %{workflow_id: w})
+    EhOsContract.Testing.drain()
+    [job] = all_enqueued(worker: Crm.Workflows.Runner)
+
+    # Tried again, as Oban's lifeline tries a job its node was killed under.
+    assert :ok = perform_job(Crm.Workflows.Runner, job.args, attempt: 2)
+    refute_received {:delivered, _message}
+    assert [%{status: :failed, failure: "step 0: interrupted"}] = runs(w)
+  end
+
   test "a step a rule refuses fails the run with the rule's name" do
     cmd("crm.add_company", %{name: "Airbnb", domain_name: %{primary_link_url: "airbnb.com"}})
 

@@ -21,7 +21,7 @@ defmodule Crm.Workflows.Runner do
   # of its own: `wake` counts them, and is part of what makes a job unique.
   use Oban.Worker,
     queue: :workflows,
-    max_attempts: 1,
+    max_attempts: 2,
     unique: [period: :infinity, keys: [:run_id, :step, :wake], states: :incomplete]
 
   import Ecto.Query
@@ -92,25 +92,38 @@ defmodule Crm.Workflows.Runner do
     Enum.join([a, b, c, d, e], "-")
   end
 
+  # A job tried again was cut off on its way: a node killed under it, or a fault outside its steps.
+  # Its steps may have run, an email been sent, so the run is ended rather than run again.
   @impl Oban.Worker
+  def perform(%Oban.Job{attempt: attempt, args: %{"run_id" => run, "step" => index} = args})
+      when attempt > 1 do
+    started(args)
+    record(%E.Halted{run_id: run, index: index, reason: "interrupted"}, "end:" <> run)
+    forget(run)
+  end
+
   def perform(%Oban.Job{args: %{"run_id" => run, "step" => index} = args}) do
-    if index == 0 do
-      record(
-        %E.Started{
-          run_id: run,
-          workflow_id: args["workflow_id"],
-          version_id: args["version_id"],
-          trigger: String.to_existing_atom(args["trigger"]),
-          record_id: args["record_id"]
-        },
-        "start:" <> run
-      )
-    end
+    started(args)
 
     version = ReadModels.get(Tables.versions(), args["version_id"])
     steps = Enum.map((version && version.steps) || [], &plain/1)
     go(args, steps, index, context(run))
   end
+
+  defp started(%{"step" => 0, "run_id" => run} = args) do
+    record(
+      %E.Started{
+        run_id: run,
+        workflow_id: args["workflow_id"],
+        version_id: args["version_id"],
+        trigger: String.to_existing_atom(args["trigger"]),
+        record_id: args["record_id"]
+      },
+      "start:" <> run
+    )
+  end
+
+  defp started(_args), do: :ok
 
   defp go(args, steps, index, context) do
     run = args["run_id"]
@@ -144,7 +157,8 @@ defmodule Crm.Workflows.Runner do
   end
 
   # A step that crashes fails the run, which is not tried again: its job's steps would run again,
-  # and an email step send again. What crashed is logged by its kind alone.
+  # and an email step send again. What crashed is logged by its kind alone. A transient fault, the
+  # database gone a moment, fails the run too: a run is done at most once.
   defp run_step(step, steps, index, context, args) do
     step(step, steps, index, context, args)
   rescue
