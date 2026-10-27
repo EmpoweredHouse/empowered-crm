@@ -133,6 +133,20 @@ defmodule Crm.Workflows.RunnerTest do
     assert Crm.Repo.all(from(c in "workflow_run_contexts", select: c.context)) == [%{}]
   end
 
+  @tag timeout: 5_000
+  test "a test that does not hold skips no step backwards" do
+    {w, _v} =
+      workflow(%{kind: :manual}, [
+        %{kind: :if_else, condition: "1 > 2", skip: -1},
+        %{kind: :create_record, capability: "crm.create_task", input: ~s({"title": "Next"})}
+      ])
+
+    cmd("crm.trigger_workflow", %{workflow_id: w})
+    run_jobs()
+    assert [%{status: :completed}] = runs(w)
+    assert [%{title: "Next"}] = tasks()
+  end
+
   test "a step a rule refuses fails the run with the rule's name" do
     cmd("crm.add_company", %{name: "Airbnb", domain_name: %{primary_link_url: "airbnb.com"}})
 

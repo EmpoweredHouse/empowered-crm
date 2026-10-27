@@ -166,10 +166,11 @@ defmodule Crm.Workflows.Runner do
     end
   end
 
+  # A test that does not hold skips the steps after it, never one before: a run only goes on.
   defp step(%{kind: :if_else} = step, _steps, _index, context, _args) do
     if Template.holds?(step.condition, context),
       do: {:next, "held", context, 0},
-      else: {:next, "did not hold", context, step.skip || 1}
+      else: {:next, "did not hold", context, max(step.skip || 1, 0)}
   end
 
   # The next step, once per row the step before found; then it is passed over.
