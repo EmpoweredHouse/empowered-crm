@@ -147,6 +147,24 @@ defmodule Crm.Workflows.RunnerTest do
     assert [%{title: "Next"}] = tasks()
   end
 
+  test "a step that crashes fails the run, and is not run again" do
+    {w, _v} =
+      workflow(%{kind: :manual}, [
+        %{kind: :send_email, to: "brian@airbnb.com", subject: "Hi", text: "Hello"}
+      ])
+
+    Crm.Campaigns.TestMailer.answer(fn _message ->
+      raise "the relay's answer could not be read"
+    end)
+
+    cmd("crm.trigger_workflow", %{workflow_id: w})
+    run_jobs()
+
+    assert [%{status: :failed, failure: "step 0: crashed"}] = runs(w)
+    assert_received {:delivered, _message}
+    refute_received {:delivered, _message}
+  end
+
   test "a step a rule refuses fails the run with the rule's name" do
     cmd("crm.add_company", %{name: "Airbnb", domain_name: %{primary_link_url: "airbnb.com"}})
 

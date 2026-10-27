@@ -21,10 +21,12 @@ defmodule Crm.Workflows.Runner do
   # of its own: `wake` counts them, and is part of what makes a job unique.
   use Oban.Worker,
     queue: :workflows,
-    max_attempts: 3,
+    max_attempts: 1,
     unique: [period: :infinity, keys: [:run_id, :step, :wake], states: :incomplete]
 
   import Ecto.Query
+
+  require Logger
 
   alias Crm.Contracts.Workflows.Events, as: E
   alias Crm.ReadModels
@@ -119,7 +121,7 @@ defmodule Crm.Workflows.Runner do
         forget(run)
 
       step ->
-        case step(step, steps, index, context, args) do
+        case run_step(step, steps, index, context, args) do
           {:next, outcome, context, skip} ->
             done(run, index, step, outcome, context)
             go(args, steps, index + 1 + skip, context)
@@ -139,6 +141,19 @@ defmodule Crm.Workflows.Runner do
             forget(run)
         end
     end
+  end
+
+  # A step that crashes fails the run, which is not tried again: its job's steps would run again,
+  # and an email step send again. What crashed is logged by its kind alone.
+  defp run_step(step, steps, index, context, args) do
+    step(step, steps, index, context, args)
+  rescue
+    exception ->
+      Logger.error(
+        "workflow run #{args["run_id"]} crashed on step #{index}: #{inspect(exception.__struct__)}"
+      )
+
+      {:halted, "crashed"}
   end
 
   defp step(%{kind: kind} = step, _steps, index, context, args)
