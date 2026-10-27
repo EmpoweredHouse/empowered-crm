@@ -103,6 +103,12 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   records, if, for each, delay, wait for an event, send an email; a step refused fails the run with
   the rule's name. Only a draft is activated, or the version last active once put aside, and
   activating one puts the previous active version aside.
+- **A run is done at most once.** A run starts once, whatever starts it again; a step that
+  crashes, or a job cut off, ends the run as crashed or interrupted rather than running its steps
+  again, an email sent twice. The event trigger reads the timeline by when its rows were written,
+  from where it last read less fifteen minutes, for rows written late; an event more than a day
+  before that, a timeline written again, starts nothing. A schedule missed while the trigger did
+  not run fires once, at its latest minute due, an hour back at most.
 
 ## What is not here yet
 

@@ -289,9 +289,9 @@ are public routes under `/c`, signed per delivery (`CrmWeb.CampaignLinks`).
 
 Oban runs the application's own work, each on its queue (`config/config.exs`): the imports
 (`import`, every five minutes), the campaign sender (`campaigns`, every minute), and the workflows
-(`workflows`): the trigger watcher every minute and each run's steps, a delay being the same job
-scheduled later. A run's context is kept in `workflow_run_contexts`, outside the log, and emptied
-when the run ends.
+(`workflows`): the trigger watcher every minute and each run's steps, a delay or a wait being a
+job of its own scheduled later. A run's context is kept in `workflow_run_contexts`, outside the
+log, and emptied when the run ends.
 
 ### Decisions
 
