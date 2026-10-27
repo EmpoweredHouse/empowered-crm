@@ -180,14 +180,41 @@ defmodule Crm.Import.Recorder do
           |> Map.delete(:connected_account_id)
           |> Map.delete(:ical_uid)
 
-        record(
-          Crm.Contracts.Calendar,
-          struct!(MeetingChanged, fields),
-          :calendar_sync,
-          "meeting-changed:#{id}:#{run}"
-        )
+        if same_meeting?(id, fields),
+          do: :skipped,
+          else:
+            record(
+              Crm.Contracts.Calendar,
+              struct!(MeetingChanged, fields),
+              :calendar_sync,
+              "meeting-changed:#{id}:#{run}"
+            )
     end
   end
+
+  # A meeting a run sees again as the read model has it is no change: a sync's deltas carry
+  # meetings whose other attendees answered, and a sync started over carries every meeting.
+  defp same_meeting?(id, fields) do
+    case ReadModels.get(Crm.Calendar.MeetingsTable.table(), id) do
+      nil ->
+        false
+
+      stored ->
+        changing = Crm.Calendar.MeetingsTable.changing()
+        comparable(Map.take(stored, changing)) == comparable(Map.take(fields, changing))
+    end
+  end
+
+  # As the read model and the provider both say it: times to the second, structs as maps, a
+  # field with nothing in it as absent.
+  defp comparable(%DateTime{} = at), do: DateTime.truncate(at, :second)
+  defp comparable(%{__struct__: _} = struct), do: struct |> Map.from_struct() |> comparable()
+
+  defp comparable(map) when is_map(map),
+    do: for({k, v} <- map, v != nil, into: %{}, do: {k, comparable(v)})
+
+  defp comparable(list) when is_list(list), do: Enum.map(list, &comparable/1)
+  defp comparable(value), do: value
 
   defp meeting_fields(account, event, id, own, people) do
     organizer = event.organizer || %{handle: own, display_name: nil}

@@ -2,6 +2,8 @@ defmodule Crm.Import.ImportTest do
   use Crm.DataCase, async: false
   use Oban.Testing, repo: Crm.Repo
 
+  import Ecto.Query
+
   alias Crm.Accounts.Tokens
   alias Crm.Import.Job
   alias CrmWeb.ContractCall
@@ -255,6 +257,22 @@ defmodule Crm.Import.ImportTest do
       assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
       assert [%{title: ^title}] = meetings(brian)
     end
+  end
+
+  test "a meeting a run sees again as it was is not recorded as changed", _ do
+    person("brian@airbnb.com")
+    id = account(:google)
+
+    for _run <- 1..2 do
+      google_calendar([google_event(%{})])
+      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+    end
+
+    changes =
+      from(e in "eh_os_contract_events", where: e.type == "crm.calendar.meeting_changed")
+      |> Crm.Repo.aggregate(:count)
+
+    assert changes == 0
   end
 
   test "private meetings are left out when the account says so", _ do

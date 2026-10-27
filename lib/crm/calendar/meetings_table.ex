@@ -24,6 +24,9 @@ defmodule Crm.Calendar.MeetingsTable do
     :participants
   ]
 
+  @doc "The fields a change of a meeting changes."
+  def changing, do: @changing
+
   @doc "Where the rows are kept."
   def table,
     do: %ReadModels{
