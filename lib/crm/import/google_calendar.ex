@@ -2,7 +2,8 @@ defmodule Crm.Import.GoogleCalendar do
   @moduledoc """
   A Google calendar, read: the first run takes the primary calendar's meetings from 30 days back,
   each recurring one as its occurrences, and keeps the sync token; each later run takes what
-  changed since, cancellations included.
+  changed since, cancellations included. A run reads five pages at most: one that stops short
+  keeps the request and its next page, and the next run reads on from there.
   """
 
   alias Crm.Import.Http
@@ -11,34 +12,33 @@ defmodule Crm.Import.GoogleCalendar do
   @pages 5
 
   @doc "The meetings since `cursor`, and the cursor to go on from."
-  @spec fetch(String.t(), String.t() | nil) :: {:ok, [map()], String.t()} | {:error, term()}
+  @spec fetch(String.t(), String.t() | nil) :: {:ok, [map()], String.t() | nil} | {:error, term()}
   def fetch(token, nil) do
     since = DateTime.utc_now() |> DateTime.add(-30, :day) |> DateTime.to_iso8601()
-    pages(token, [singleEvents: true, timeMin: since, maxResults: 250], @pages, [], nil)
+    pages(token, %{"singleEvents" => true, "timeMin" => since, "maxResults" => 250}, @pages, [])
+  end
+
+  # A run that ran out of pages kept where it stopped: the request and its next page.
+  def fetch(token, "page:" <> saved) do
+    case Jason.decode(saved) do
+      {:ok, params} -> pages(token, params, @pages, [])
+      {:error, _} -> fetch(token, nil)
+    end
   end
 
   def fetch(token, sync_token),
-    do: pages(token, [syncToken: sync_token, maxResults: 250], @pages, [], sync_token)
+    do: pages(token, %{"syncToken" => sync_token, "maxResults" => 250}, @pages, [])
 
-  defp pages(token, params, left, acc, fallback) do
-    with {:ok, body} <- Http.get(token, @api, params) do
-      found = Enum.map(body["items"] || [], &normalize/1)
+  defp pages(token, params, left, acc) do
+    with {:ok, body} <- Http.get(token, @api, Map.to_list(params)) do
+      found = acc ++ Enum.map(body["items"] || [], &normalize/1)
+      params = Map.put(params, "pageToken", body["nextPageToken"])
 
       cond do
-        body["nextSyncToken"] ->
-          {:ok, acc ++ found, body["nextSyncToken"]}
-
-        body["nextPageToken"] && left > 1 ->
-          pages(
-            token,
-            Keyword.put(params, :pageToken, body["nextPageToken"]),
-            left - 1,
-            acc ++ found,
-            fallback
-          )
-
-        true ->
-          {:ok, acc ++ found, fallback}
+        body["nextSyncToken"] -> {:ok, found, body["nextSyncToken"]}
+        body["nextPageToken"] && left > 1 -> pages(token, params, left - 1, found)
+        body["nextPageToken"] -> {:ok, found, "page:" <> Jason.encode!(params)}
+        true -> {:ok, found, params["syncToken"]}
       end
     end
   end
