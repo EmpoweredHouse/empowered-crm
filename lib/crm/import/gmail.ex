@@ -1,7 +1,8 @@
 defmodule Crm.Import.Gmail do
   @moduledoc """
   A Gmail mailbox, read: the first run takes the last 30 days but drafts and chats, and keeps the
-  mailbox's history id; each later run takes the messages added since. Each message is read whole,
+  mailbox's history id; each later run takes the messages added since. A run reads every page, up
+  to 500 messages: the first run's 500 newest, and a later run goes on from where it stopped. Each message is read whole,
   for its headers and its plain text.
   """
 
@@ -9,37 +10,76 @@ defmodule Crm.Import.Gmail do
 
   @api "https://gmail.googleapis.com/gmail/v1/users/me"
   @page 50
+  @pages 10
 
   @doc "The messages since `cursor`, and the cursor to go on from."
   @spec fetch(String.t(), String.t() | nil) :: {:ok, [map()], String.t()} | {:error, term()}
   def fetch(token, nil) do
     with {:ok, %{"historyId" => history}} <- Http.get(token, @api <> "/profile"),
-         {:ok, body} <-
-           Http.get(token, @api <> "/messages",
-             maxResults: @page,
-             q: "newer_than:30d -in:drafts -in:chats"
-           ),
-         {:ok, messages} <- read(token, Enum.map(body["messages"] || [], & &1["id"])) do
+         {:ok, ids, _more?} <-
+           pages(token, "/messages", [q: "newer_than:30d -in:drafts -in:chats"], fn body ->
+             Enum.map(body["messages"] || [], & &1["id"])
+           end),
+         {:ok, messages} <- read(token, ids) do
       {:ok, messages, history}
     end
   end
 
   def fetch(token, history) do
-    with {:ok, body} <-
-           Http.get(token, @api <> "/history",
-             startHistoryId: history,
-             historyTypes: "messageAdded",
-             maxResults: @page
-           ),
+    with {:ok, records, more?} <-
+           pages(token, "/history", [startHistoryId: history, historyTypes: "messageAdded"], fn
+             body -> [{body["historyId"], body["history"] || []}]
+           end),
          ids =
            for(
-             h <- body["history"] || [],
+             {_at, page} <- records,
+             h <- page,
              added <- h["messagesAdded"] || [],
              do: added["message"]["id"]
            )
            |> Enum.uniq(),
          {:ok, messages} <- read(token, ids) do
-      {:ok, messages, body["historyId"] || history}
+      {:ok, messages, next(records, more?, history)}
+    end
+  end
+
+  # Read whole, the history ends at the mailbox's history id; cut short, at the last record read,
+  # which the next run goes on after.
+  defp next(records, true, history) do
+    case records |> Enum.flat_map(&elem(&1, 1)) |> List.last() do
+      %{"id" => id} -> id
+      _none -> history
+    end
+  end
+
+  defp next(records, false, history) do
+    case List.last(records) do
+      {at, _page} when is_binary(at) -> at
+      _none -> history
+    end
+  end
+
+  # Every page of `path`, as `take` reads each, `@pages` at most: whether pages were left over.
+  defp pages(token, path, params, take, page_token \\ nil, acc \\ [], count \\ 0)
+
+  defp pages(_token, _path, _params, _take, page_token, acc, @pages),
+    do: {:ok, acc, page_token != nil}
+
+  defp pages(token, path, params, take, page_token, acc, count) do
+    params = Keyword.merge(params, maxResults: @page)
+    params = if page_token, do: Keyword.put(params, :pageToken, page_token), else: params
+
+    case Http.get(token, @api <> path, params) do
+      {:ok, body} ->
+        acc = acc ++ take.(body)
+
+        case body["nextPageToken"] do
+          nil -> {:ok, acc, false}
+          next -> pages(token, path, params, take, next, acc, count + 1)
+        end
+
+      error ->
+        error
     end
   end
 
