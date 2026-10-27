@@ -33,6 +33,8 @@ defmodule Crm.Timeline.Activities do
   @impl true
   def company_restored(event), do: on(event, event.company_id, "company.restored")
   @impl true
+  def company_destroyed(event), do: on(event, event.company_id, "company.destroyed")
+  @impl true
   def person_added(event), do: on(event, event.person_id, "person.added")
   @impl true
   def person_details_changed(event), do: on(event, event.person_id, "person.details_changed")
@@ -42,6 +44,8 @@ defmodule Crm.Timeline.Activities do
   def person_deleted(event), do: on(event, event.person_id, "person.deleted")
   @impl true
   def person_restored(event), do: on(event, event.person_id, "person.restored")
+  @impl true
+  def person_destroyed(event), do: on(event, event.person_id, "person.destroyed")
   @impl true
   def opportunity_created(event), do: on(event, event.opportunity_id, "opportunity.created")
   @impl true
@@ -61,6 +65,8 @@ defmodule Crm.Timeline.Activities do
   @impl true
   def opportunity_restored(event), do: on(event, event.opportunity_id, "opportunity.restored")
   @impl true
+  def opportunity_destroyed(event), do: on(event, event.opportunity_id, "opportunity.destroyed")
+  @impl true
   def note_created(event), do: on(event, event.note_id, "note.created")
   @impl true
   def note_edited(event), do: on(event, event.note_id, "note.edited")
@@ -68,6 +74,8 @@ defmodule Crm.Timeline.Activities do
   def note_deleted(event), do: on(event, event.note_id, "note.deleted")
   @impl true
   def note_restored(event), do: on(event, event.note_id, "note.restored")
+  @impl true
+  def note_destroyed(event), do: on(event, event.note_id, "note.destroyed")
   @impl true
   def task_created(event), do: on(event, event.task_id, "task.created")
   @impl true
@@ -80,6 +88,8 @@ defmodule Crm.Timeline.Activities do
   def task_deleted(event), do: on(event, event.task_id, "task.deleted")
   @impl true
   def task_restored(event), do: on(event, event.task_id, "task.restored")
+  @impl true
+  def task_destroyed(event), do: on(event, event.task_id, "task.destroyed")
   @impl true
   def note_linked(event), do: on_linked(event, event.note_id, "note.linked")
   @impl true

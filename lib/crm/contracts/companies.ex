@@ -13,9 +13,11 @@ defmodule Crm.Contracts.Companies do
     lifecycle do
       status(:active, "Active")
       status(:deleted, "In the trash")
+      status(:destroyed, "Destroyed for good", final: true)
       initial(:active, on: :added)
       transition(:active, :deleted, :deleted)
       transition(:deleted, :restored, :active)
+      transition(:deleted, :destroyed, :destroyed)
     end
 
     invariant(:only_an_active_company, "A company in the trash is not changed")
@@ -75,6 +77,14 @@ defmodule Crm.Contracts.Companies do
       or_rejects: :only_a_deleted_company
     )
 
+    command(:destroy_company, "Destroy a company in the trash for good",
+      by: :member,
+      emits: :destroyed,
+      rejects: :only_a_deleted_company,
+      from: :deleted,
+      or_rejects: :only_a_deleted_company
+    )
+
     event :added, "Company added" do
       field(:name, :string, optional: true)
       field(:domain_name, :links, optional: true)
@@ -98,10 +108,11 @@ defmodule Crm.Contracts.Companies do
 
     event(:deleted, "Company deleted to the trash")
     event(:restored, "Company restored from the trash")
+    event(:destroyed, "Company destroyed for good")
   end
 
   read_model :companies, "Companies",
-    projects: [:added, :details_changed, :account_owner_assigned, :deleted, :restored] do
+    projects: [:added, :details_changed, :account_owner_assigned, :deleted, :restored, :destroyed] do
     field(:company_id, {:id, :company})
     field(:name, :string, optional: true)
     field(:domain_name, :links, optional: true)
@@ -120,6 +131,16 @@ defmodule Crm.Contracts.Companies do
 
   query :find_company, "A company", reads: :companies, by: :member, returns: :one do
     param(:company_id, {:id, :company})
+  end
+
+  # How long a record waits in the trash is the process owner's to confirm (docs/data-model.md).
+  process_manager :empty_trash, "A company's time in the trash" do
+    correlate(:company_id)
+    starts_on(:deleted, sets: :purge)
+    on(:restored, cancels: :purge)
+    on(:deleted, sets: :purge)
+    timer(:purge, "The end of its time in the trash", wait: {30, :day}, issues: :destroy_company)
+    ends_on(:destroyed)
   end
 
   scenario "a member adds a company" do
@@ -199,5 +220,61 @@ defmodule Crm.Contracts.Companies do
     given(:added, %{company_id: "company-a", name: "Airbnb"})
     query(:find_company, %{company_id: "company-a"})
     answers(%{name: "Airbnb"})
+  end
+
+  scenario "a member destroys a company in the trash for good" do
+    given(:added, %{name: "Airbnb"})
+    given(:deleted)
+    command(:destroy_company)
+    expect(:destroyed)
+  end
+
+  scenario "a company not in the trash is not destroyed" do
+    given(:added, %{name: "Airbnb"})
+    command(:destroy_company)
+    rejected(:only_a_deleted_company)
+  end
+
+  scenario "a company deleted to the trash waits there to be destroyed" do
+    target(:empty_trash)
+    on(:deleted, %{company_id: "company-1"})
+    sets(:purge)
+  end
+
+  scenario "a company restored from the trash is not destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{company_id: "company-1"})
+    on(:restored, %{company_id: "company-1"})
+    cancels(:purge)
+  end
+
+  scenario "a company deleted again waits in the trash again" do
+    target(:empty_trash)
+    given(:deleted, %{company_id: "company-1"})
+    given(:restored, %{company_id: "company-1"})
+    on(:deleted, %{company_id: "company-1"})
+    sets(:purge)
+  end
+
+  scenario "a company left in the trash is destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{company_id: "company-1"})
+    on(:purge)
+    issues(:destroy_company, %{company_id: "company-1"})
+  end
+
+  scenario "a company destroyed is no longer watched" do
+    target(:empty_trash)
+    given(:deleted, %{company_id: "company-1"})
+    on(:destroyed, %{company_id: "company-1"})
+    ended(true)
+  end
+
+  scenario "a company destroyed for good leaves the trash" do
+    given(:added, %{company_id: "company-a", name: "Airbnb"})
+    given(:deleted, %{company_id: "company-a"})
+    given(:destroyed, %{company_id: "company-a"})
+    query(:list_companies, %{in_trash: true})
+    answers([])
   end
 end

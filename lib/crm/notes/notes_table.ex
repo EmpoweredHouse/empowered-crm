@@ -6,6 +6,8 @@ defmodule Crm.Notes.NotesTable do
 
   use Crm.Contracts.Notes, read_model: :notes
 
+  import Ecto.Query
+
   alias Crm.{Links, ReadModels}
 
   @doc "Where the rows are kept."
@@ -45,6 +47,25 @@ defmodule Crm.Notes.NotesTable do
 
   @impl true
   def restored(%Restored{} = event), do: change(event, &%{&1 | deleted_at: nil})
+
+  @impl true
+  def destroyed(%Destroyed{} = event), do: ReadModels.delete(table(), event.note_id)
+
+  # A destroyed record is no longer among those a note is linked to.
+  @impl true
+  def company_destroyed(event), do: forget_record(:company_ids, event.company_id)
+  @impl true
+  def person_destroyed(event), do: forget_record(:person_ids, event.person_id)
+  @impl true
+  def opportunity_destroyed(event), do: forget_record(:opportunity_ids, event.opportunity_id)
+
+  defp forget_record(list, id) do
+    ReadModels.update_all(
+      table(),
+      from(r in "notes", where: fragment("? = ANY(?)", ^id, r.record_ids)),
+      &Map.update!(&1, list, fn ids -> ids -- [id] end)
+    )
+  end
 
   @impl true
   def reset, do: ReadModels.reset(table())

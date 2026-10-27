@@ -82,4 +82,26 @@ defmodule CrmWeb.CompaniesLiveTest do
 
     assert view |> element("#record-notes") |> render() =~ "Kick-off"
   end
+
+  test "a company in the trash is deleted for good from there", %{conn: conn} do
+    id = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    given("crm.delete_company", %{company_id: id})
+
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies?trash=true")
+    view |> element("#destroy-#{id}") |> render_click()
+    refute has_element?(view, "#company-#{id}")
+    assert nil == CrmWeb.ContractCall.row(member(), "crm.find_company", %{company_id: id})
+  end
+
+  test "a member who may not destroy sees no button for it", %{conn: conn} do
+    id = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    given("crm.delete_company", %{company_id: id})
+
+    conn = signed_in(conn, "member-ann", without(["crm.destroy_company"]))
+    {:ok, view, _html} = live(conn, ~p"/companies/#{id}")
+    assert has_element?(view, "#restore-company")
+    refute has_element?(view, "#destroy-company")
+  end
+
+  defp member, do: EhOsContract.Actor.credential("member-tim", member_capabilities())
 end

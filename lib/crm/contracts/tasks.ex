@@ -8,15 +8,21 @@ defmodule Crm.Contracts.Tasks do
 
   use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.tasks"
 
+  consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
+  consumes(Crm.Contracts.People, [:destroyed], as: [destroyed: :person_destroyed])
+  consumes(Crm.Contracts.Opportunities, [:destroyed], as: [destroyed: :opportunity_destroyed])
+
   aggregate :task, "Task" do
     identity(:task_id, generated: :uuid)
 
     lifecycle do
       status(:active, "Active")
       status(:deleted, "In the trash")
+      status(:destroyed, "Destroyed for good", final: true)
       initial(:active, on: :created)
       transition(:active, :deleted, :deleted)
       transition(:deleted, :restored, :active)
+      transition(:deleted, :destroyed, :destroyed)
     end
 
     state do
@@ -29,7 +35,10 @@ defmodule Crm.Contracts.Tasks do
     invariant(:linked_once, "A task is linked to a record once")
     invariant(:only_a_linked_record, "A task is unlinked only from a record it is linked to")
 
-    command :create_task, "Create a task", by: :member, creates: true, emits: :created do
+    command :create_task, "Create a task",
+      by: :member,
+      creates: true,
+      emits: :created do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
@@ -107,6 +116,14 @@ defmodule Crm.Contracts.Tasks do
       or_rejects: :only_a_deleted_task
     )
 
+    command(:destroy_task, "Destroy a task in the trash for good",
+      by: :member,
+      emits: :destroyed,
+      rejects: :only_a_deleted_task,
+      from: :deleted,
+      or_rejects: :only_a_deleted_task
+    )
+
     event :created, "Task created" do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
@@ -143,9 +160,13 @@ defmodule Crm.Contracts.Tasks do
 
     event(:deleted, "Task deleted to the trash")
     event(:restored, "Task restored from the trash")
+    event(:destroyed, "Task destroyed for good")
   end
 
+  # Delivered with the commands of the records it links to, so a destroyed record leaves no
+  # link behind it in the same transaction.
   read_model :tasks, "Tasks",
+    delivery: :in_transaction,
     projects: [
       :created,
       :edited,
@@ -154,7 +175,11 @@ defmodule Crm.Contracts.Tasks do
       :linked,
       :unlinked,
       :deleted,
-      :restored
+      :restored,
+      :destroyed,
+      :company_destroyed,
+      :person_destroyed,
+      :opportunity_destroyed
     ] do
     field(:task_id, {:id, :task})
     field(:title, :string, optional: true)
@@ -188,6 +213,16 @@ defmodule Crm.Contracts.Tasks do
 
   query :find_task, "A task", reads: :tasks, by: :member, returns: :one do
     param(:task_id, {:id, :task})
+  end
+
+  # How long a record waits in the trash is the process owner's to confirm (docs/data-model.md).
+  process_manager :empty_trash, "A task's time in the trash" do
+    correlate(:task_id)
+    starts_on(:deleted, sets: :purge)
+    on(:restored, cancels: :purge)
+    on(:deleted, sets: :purge)
+    timer(:purge, "The end of its time in the trash", wait: {30, :day}, issues: :destroy_task)
+    ends_on(:destroyed)
   end
 
   scenario "a member creates a task, to do unless said otherwise" do
@@ -314,5 +349,61 @@ defmodule Crm.Contracts.Tasks do
     given(:created, %{task_id: "task-1", title: "Call Brian", status: :todo})
     query(:find_task, %{task_id: "task-1"})
     answers(%{title: "Call Brian"})
+  end
+
+  scenario "a member destroys a task in the trash for good" do
+    given(:created, %{title: "Call Brian", status: :todo})
+    given(:deleted)
+    command(:destroy_task)
+    expect(:destroyed)
+  end
+
+  scenario "a task not in the trash is not destroyed" do
+    given(:created, %{title: "Call Brian", status: :todo})
+    command(:destroy_task)
+    rejected(:only_a_deleted_task)
+  end
+
+  scenario "a task deleted to the trash waits there to be destroyed" do
+    target(:empty_trash)
+    on(:deleted, %{task_id: "task-1"})
+    sets(:purge)
+  end
+
+  scenario "a task restored from the trash is not destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{task_id: "task-1"})
+    on(:restored, %{task_id: "task-1"})
+    cancels(:purge)
+  end
+
+  scenario "a task deleted again waits in the trash again" do
+    target(:empty_trash)
+    given(:deleted, %{task_id: "task-1"})
+    given(:restored, %{task_id: "task-1"})
+    on(:deleted, %{task_id: "task-1"})
+    sets(:purge)
+  end
+
+  scenario "a task left in the trash is destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{task_id: "task-1"})
+    on(:purge)
+    issues(:destroy_task, %{task_id: "task-1"})
+  end
+
+  scenario "a task destroyed is no longer watched" do
+    target(:empty_trash)
+    given(:deleted, %{task_id: "task-1"})
+    on(:destroyed, %{task_id: "task-1"})
+    ended(true)
+  end
+
+  scenario "a record destroyed for good has no tasks left" do
+    given(:created, %{task_id: "task-1", title: "Call Brian", status: :todo})
+    given(:linked, %{task_id: "task-1", person_id: "person-brian"})
+    given(:person_destroyed, %{person_id: "person-brian"})
+    query(:tasks_of_record, %{record_id: "person-brian"})
+    answers([])
   end
 end

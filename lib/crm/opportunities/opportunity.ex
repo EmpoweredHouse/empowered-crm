@@ -54,6 +54,10 @@ defmodule Crm.Opportunities.Opportunity do
     do: emit(%Restored{opportunity_id: id})
 
   @impl true
+  def destroy_opportunity(%DestroyOpportunity{opportunity_id: id}, _state),
+    do: emit(%Destroyed{opportunity_id: id})
+
+  @impl true
   def evolve(state, %Created{stage: stage}), do: %{state | stage: stage}
   def evolve(state, %StageChanged{stage: stage}), do: %{state | stage: stage}
   def evolve(state, _changes_no_stage), do: state

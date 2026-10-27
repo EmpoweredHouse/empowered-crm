@@ -69,6 +69,13 @@ defmodule CrmWeb.NotesLive do
     end
   end
 
+  def handle_event("destroy", %{"id" => id}, socket) do
+    case ContractCall.command(socket, "crm.destroy_note", %{note_id: id}) do
+      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Note deleted for good") |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   defp path(params) do
     query = params |> Enum.reject(fn {_k, v} -> v in [nil, ""] end) |> URI.encode_query()
     if query == "", do: ~p"/notes", else: "/notes?" <> query
@@ -123,6 +130,16 @@ defmodule CrmWeb.NotesLive do
             class="btn btn-sm"
           >
             Restore
+          </.button>
+          <.button
+            :if={@trash && ContractCall.can?(@actor, "crm.destroy_note")}
+            id={"destroy-#{note.note_id}"}
+            phx-click="destroy"
+            phx-value-id={note.note_id}
+            data-confirm="Delete this for good? It cannot be restored."
+            class="btn btn-sm btn-error btn-soft"
+          >
+            Delete for good
           </.button>
         </:action>
       </.table>

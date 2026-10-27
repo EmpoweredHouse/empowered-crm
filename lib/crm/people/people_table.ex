@@ -7,6 +7,8 @@ defmodule Crm.People.PeopleTable do
 
   use Crm.Contracts.People, read_model: :people
 
+  import Ecto.Query
+
   alias Crm.People.Person
   alias Crm.ReadModels
 
@@ -68,6 +70,19 @@ defmodule Crm.People.PeopleTable do
 
   @impl true
   def restored(%Restored{} = event), do: change(event, %{deleted_at: nil})
+
+  @impl true
+  def destroyed(%Destroyed{} = event), do: ReadModels.delete(table(), event.person_id)
+
+  # A destroyed company's people work nowhere.
+  @impl true
+  def company_destroyed(event) do
+    ReadModels.update_all(
+      table(),
+      from(r in "people", where: r.company_id == ^event.company_id),
+      &%{&1 | company_id: nil}
+    )
+  end
 
   @impl true
   def forget(:person, id),

@@ -50,6 +50,9 @@ defmodule Crm.People.Person do
   @impl true
   def restore_person(%RestorePerson{person_id: id}, _state), do: emit(%Restored{person_id: id})
 
+  @impl true
+  def destroy_person(%DestroyPerson{person_id: id}, _state), do: emit(%Destroyed{person_id: id})
+
   @doc false
   def details, do: @details
 end

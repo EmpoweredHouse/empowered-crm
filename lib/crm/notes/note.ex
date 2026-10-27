@@ -61,6 +61,9 @@ defmodule Crm.Notes.Note do
   def restore_note(%RestoreNote{note_id: id}, _state), do: emit(%Restored{note_id: id})
 
   @impl true
+  def destroy_note(%DestroyNote{note_id: id}, _state), do: emit(%Destroyed{note_id: id})
+
+  @impl true
   def evolve(state, %Linked{} = link), do: %{state | links: Links.add(state.links, link)}
   def evolve(state, %Unlinked{} = link), do: %{state | links: Links.remove(state.links, link)}
   def evolve(state, _changes_no_link), do: state

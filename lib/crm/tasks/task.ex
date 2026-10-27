@@ -87,6 +87,9 @@ defmodule Crm.Tasks.Task do
   def restore_task(%RestoreTask{task_id: id}, _state), do: emit(%Restored{task_id: id})
 
   @impl true
+  def destroy_task(%DestroyTask{task_id: id}, _state), do: emit(%Destroyed{task_id: id})
+
+  @impl true
   def evolve(state, %Created{status: status}), do: %{state | progress: status}
   def evolve(state, %StatusChanged{status: status}), do: %{state | progress: status}
   def evolve(state, %Linked{} = link), do: %{state | links: Links.add(state.links, link)}

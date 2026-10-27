@@ -12,15 +12,19 @@ defmodule Crm.Contracts.People do
 
   use EhOsContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.people"
 
+  consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
+
   aggregate :person, "Person" do
     identity(:person_id, generated: :uuid)
 
     lifecycle do
       status(:active, "Active")
       status(:deleted, "In the trash")
+      status(:destroyed, "Destroyed for good", final: true)
       initial(:active, on: :added)
       transition(:active, :deleted, :deleted)
       transition(:deleted, :restored, :active)
+      transition(:deleted, :destroyed, :destroyed)
     end
 
     invariant(:only_an_active_person, "A person in the trash is not changed")
@@ -80,6 +84,14 @@ defmodule Crm.Contracts.People do
       or_rejects: :only_a_deleted_person
     )
 
+    command(:destroy_person, "Destroy a person in the trash for good",
+      by: :member,
+      emits: :destroyed,
+      rejects: :only_a_deleted_person,
+      from: :deleted,
+      or_rejects: :only_a_deleted_person
+    )
+
     event :added, "Person added" do
       field(:subject_id, :id, subject: :person, label: "The person, as their data is erased")
       field(:name, :full_name, optional: true, personal: :subject_id)
@@ -105,10 +117,19 @@ defmodule Crm.Contracts.People do
 
     event(:deleted, "Person deleted to the trash")
     event(:restored, "Person restored from the trash")
+    event(:destroyed, "Person destroyed for good")
   end
 
   read_model :people, "People",
-    projects: [:added, :details_changed, :company_changed, :deleted, :restored] do
+    projects: [
+      :added,
+      :details_changed,
+      :company_changed,
+      :deleted,
+      :restored,
+      :destroyed,
+      :company_destroyed
+    ] do
     field(:person_id, :id, subject: :person)
     field(:name, :full_name, optional: true, personal: :person_id)
     field(:emails, :emails, optional: true, personal: :person_id)
@@ -128,6 +149,23 @@ defmodule Crm.Contracts.People do
 
   query :find_person, "A person", reads: :people, by: :member, returns: :one do
     param(:person_id, :id)
+  end
+
+  # Twenty deletes a destroyed person's row; here their details are erased from the log as well,
+  # which only their data key can undo, and nobody keeps.
+  effect(:erase_destroyed_person, "Erase the details of a person destroyed for good",
+    handles: :destroyed,
+    idempotency: [key: :event_id, owner: :self]
+  )
+
+  # How long a record waits in the trash is the process owner's to confirm (docs/data-model.md).
+  process_manager :empty_trash, "A person's time in the trash" do
+    correlate(:person_id)
+    starts_on(:deleted, sets: :purge)
+    on(:restored, cancels: :purge)
+    on(:deleted, sets: :purge)
+    timer(:purge, "The end of its time in the trash", wait: {30, :day}, issues: :destroy_person)
+    ends_on(:destroyed)
   end
 
   scenario "a member adds a person" do
@@ -225,5 +263,60 @@ defmodule Crm.Contracts.People do
     given(:added, %{person_id: "person-brian", subject_id: "person-brian", job_title: "CEO"})
     query(:find_person, %{person_id: "person-brian"})
     answers(%{job_title: "CEO"})
+  end
+
+  scenario "a member destroys a person in the trash for good" do
+    given(:added, %{subject_id: "person-1", name: %{first_name: "Brian"}})
+    given(:deleted)
+    command(:destroy_person)
+    expect(:destroyed)
+  end
+
+  scenario "a person not in the trash is not destroyed" do
+    given(:added, %{subject_id: "person-1", name: %{first_name: "Brian"}})
+    command(:destroy_person)
+    rejected(:only_a_deleted_person)
+  end
+
+  scenario "a person deleted to the trash waits there to be destroyed" do
+    target(:empty_trash)
+    on(:deleted, %{person_id: "person-1"})
+    sets(:purge)
+  end
+
+  scenario "a person restored from the trash is not destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{person_id: "person-1"})
+    on(:restored, %{person_id: "person-1"})
+    cancels(:purge)
+  end
+
+  scenario "a person deleted again waits in the trash again" do
+    target(:empty_trash)
+    given(:deleted, %{person_id: "person-1"})
+    given(:restored, %{person_id: "person-1"})
+    on(:deleted, %{person_id: "person-1"})
+    sets(:purge)
+  end
+
+  scenario "a person left in the trash is destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{person_id: "person-1"})
+    on(:purge)
+    issues(:destroy_person, %{person_id: "person-1"})
+  end
+
+  scenario "a person destroyed is no longer watched" do
+    target(:empty_trash)
+    given(:deleted, %{person_id: "person-1"})
+    on(:destroyed, %{person_id: "person-1"})
+    ended(true)
+  end
+
+  scenario "the people of a company destroyed for good work nowhere" do
+    given(:added, %{person_id: "person-1", subject_id: "person-1", company_id: "company-a"})
+    given(:company_destroyed, %{company_id: "company-a"})
+    query(:list_people)
+    answers([%{person_id: "person-1", company_id: nil}])
   end
 end

@@ -108,6 +108,19 @@ defmodule CrmWeb.PersonLive do
         "Person restored"
       )
 
+  def handle_event("destroy", _params, socket) do
+    case ContractCall.command(socket, "crm.destroy_person", %{person_id: socket.assigns.person_id}) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Person deleted for good")
+         |> push_navigate(to: ~p"/people?trash=true")}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   defp command(socket, name, input, done) do
     case ContractCall.command(socket, name, input) do
       {:ok, _receipt} ->
@@ -177,6 +190,15 @@ defmodule CrmWeb.PersonLive do
             variant="primary"
           >
             Restore
+          </.button>
+          <.button
+            :if={@deleted && ContractCall.can?(@actor, "crm.destroy_person")}
+            id="destroy-person"
+            phx-click="destroy"
+            data-confirm="Delete this for good? It cannot be restored."
+            class="btn btn-error btn-soft"
+          >
+            Delete for good
           </.button>
         </:actions>
       </.record_title>

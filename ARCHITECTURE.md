@@ -248,8 +248,9 @@ The model is Twenty's standard objects ([docs/data-model.md](docs/data-model.md)
 translated). Four contexts in `lib/crm/domain.ex`: the directory (companies and people), the
 pipeline (opportunities), activities (notes, tasks and the timeline) and communication (connected
 accounts, imported email and meetings). One contract per object family, in `lib/crm/contracts/`,
-each implemented in the directory of its name under `lib/crm/`. None is a run with an end, so
-there is no process module yet, and nothing is published to other applications. Who owns the
+each implemented in the directory of its name under `lib/crm/`. Each record contract has one
+process manager, `empty_trash`, which destroys a record left 30 days in the trash; there is no
+process module yet, and nothing is published to other applications. Who owns the
 processes is not settled yet ([VISION.md](VISION.md)).
 
 ### Data

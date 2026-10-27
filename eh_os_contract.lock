@@ -223,6 +223,11 @@
       company_id: [type: :id]
     ]
   },
+  "crm.companies.destroyed" => %{
+    1 => [
+      company_id: [type: :id]
+    ]
+  },
   "crm.companies.details_changed" => %{
     1 => [
       address: [
@@ -342,6 +347,11 @@
       note_id: [type: :id]
     ]
   },
+  "crm.notes.destroyed" => %{
+    1 => [
+      note_id: [type: :id]
+    ]
+  },
   "crm.notes.edited" => %{
     1 => [
       body: [
@@ -391,6 +401,11 @@
     ]
   },
   "crm.opportunities.deleted" => %{
+    1 => [
+      opportunity_id: [type: :id]
+    ]
+  },
+  "crm.opportunities.destroyed" => %{
     1 => [
       opportunity_id: [type: :id]
     ]
@@ -503,6 +518,11 @@
       person_id: [type: :id]
     ]
   },
+  "crm.people.destroyed" => %{
+    1 => [
+      person_id: [type: :id]
+    ]
+  },
   "crm.people.details_changed" => %{
     1 => [
       emails: [
@@ -595,6 +615,11 @@
     ]
   },
   "crm.tasks.deleted" => %{
+    1 => [
+      task_id: [type: :id]
+    ]
+  },
+  "crm.tasks.destroyed" => %{
     1 => [
       task_id: [type: :id]
     ]

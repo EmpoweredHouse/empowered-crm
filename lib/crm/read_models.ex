@@ -63,6 +63,15 @@ defmodule Crm.ReadModels do
     end
   end
 
+  @doc "Changes with `fun` every row `query`, a query of the table, selects."
+  @spec update_all(t(), Ecto.Queryable.t(), (map() -> map())) :: :ok
+  def update_all(%__MODULE__{} = t, query, fun) do
+    query
+    |> select([r], field(r, ^t.key))
+    |> repo().all()
+    |> Enum.each(&__MODULE__.update(t, &1, fun))
+  end
+
   @doc "Deletes the row under `id`."
   @spec delete(t(), String.t()) :: :ok
   def delete(%__MODULE__{} = t, id) do

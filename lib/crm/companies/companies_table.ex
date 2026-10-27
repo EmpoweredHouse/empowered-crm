@@ -54,6 +54,9 @@ defmodule Crm.Companies.CompaniesTable do
   def restored(%Restored{} = event), do: change(event, %{deleted_at: nil})
 
   @impl true
+  def destroyed(%Destroyed{} = event), do: ReadModels.delete(table(), event.company_id)
+
+  @impl true
   def reset, do: ReadModels.reset(table())
 
   defp change(event, changes) do

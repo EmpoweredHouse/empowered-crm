@@ -8,15 +8,21 @@ defmodule Crm.Contracts.Notes do
 
   use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.notes"
 
+  consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
+  consumes(Crm.Contracts.People, [:destroyed], as: [destroyed: :person_destroyed])
+  consumes(Crm.Contracts.Opportunities, [:destroyed], as: [destroyed: :opportunity_destroyed])
+
   aggregate :note, "Note" do
     identity(:note_id, generated: :uuid)
 
     lifecycle do
       status(:active, "Active")
       status(:deleted, "In the trash")
+      status(:destroyed, "Destroyed for good", final: true)
       initial(:active, on: :created)
       transition(:active, :deleted, :deleted)
       transition(:deleted, :restored, :active)
+      transition(:deleted, :destroyed, :destroyed)
     end
 
     state do
@@ -28,7 +34,10 @@ defmodule Crm.Contracts.Notes do
     invariant(:linked_once, "A note is linked to a record once")
     invariant(:only_a_linked_record, "A note is unlinked only from a record it is linked to")
 
-    command :create_note, "Write a note", by: :member, creates: true, emits: :created do
+    command :create_note, "Write a note",
+      by: :member,
+      creates: true,
+      emits: :created do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
     end
@@ -83,6 +92,14 @@ defmodule Crm.Contracts.Notes do
       or_rejects: :only_a_deleted_note
     )
 
+    command(:destroy_note, "Destroy a note in the trash for good",
+      by: :member,
+      emits: :destroyed,
+      rejects: :only_a_deleted_note,
+      from: :deleted,
+      or_rejects: :only_a_deleted_note
+    )
+
     event :created, "Note written" do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
@@ -107,10 +124,25 @@ defmodule Crm.Contracts.Notes do
 
     event(:deleted, "Note deleted to the trash")
     event(:restored, "Note restored from the trash")
+    event(:destroyed, "Note destroyed for good")
   end
 
+  # Delivered with the commands of the records it links to, so a destroyed record leaves no
+  # link behind it in the same transaction.
   read_model :notes, "Notes",
-    projects: [:created, :edited, :linked, :unlinked, :deleted, :restored] do
+    delivery: :in_transaction,
+    projects: [
+      :created,
+      :edited,
+      :linked,
+      :unlinked,
+      :deleted,
+      :restored,
+      :destroyed,
+      :company_destroyed,
+      :person_destroyed,
+      :opportunity_destroyed
+    ] do
     field(:note_id, {:id, :note})
     field(:title, :string, optional: true)
     field(:body, :rich_text, optional: true)
@@ -132,6 +164,16 @@ defmodule Crm.Contracts.Notes do
 
   query :find_note, "A note", reads: :notes, by: :member, returns: :one do
     param(:note_id, {:id, :note})
+  end
+
+  # How long a record waits in the trash is the process owner's to confirm (docs/data-model.md).
+  process_manager :empty_trash, "A note's time in the trash" do
+    correlate(:note_id)
+    starts_on(:deleted, sets: :purge)
+    on(:restored, cancels: :purge)
+    on(:deleted, sets: :purge)
+    timer(:purge, "The end of its time in the trash", wait: {30, :day}, issues: :destroy_note)
+    ends_on(:destroyed)
   end
 
   scenario "a member writes a note" do
@@ -234,5 +276,61 @@ defmodule Crm.Contracts.Notes do
     given(:created, %{note_id: "note-1", title: "Kick-off"})
     query(:find_note, %{note_id: "note-1"})
     answers(%{title: "Kick-off"})
+  end
+
+  scenario "a member destroys a note in the trash for good" do
+    given(:created, %{title: "Kick-off"})
+    given(:deleted)
+    command(:destroy_note)
+    expect(:destroyed)
+  end
+
+  scenario "a note not in the trash is not destroyed" do
+    given(:created, %{title: "Kick-off"})
+    command(:destroy_note)
+    rejected(:only_a_deleted_note)
+  end
+
+  scenario "a note deleted to the trash waits there to be destroyed" do
+    target(:empty_trash)
+    on(:deleted, %{note_id: "note-1"})
+    sets(:purge)
+  end
+
+  scenario "a note restored from the trash is not destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{note_id: "note-1"})
+    on(:restored, %{note_id: "note-1"})
+    cancels(:purge)
+  end
+
+  scenario "a note deleted again waits in the trash again" do
+    target(:empty_trash)
+    given(:deleted, %{note_id: "note-1"})
+    given(:restored, %{note_id: "note-1"})
+    on(:deleted, %{note_id: "note-1"})
+    sets(:purge)
+  end
+
+  scenario "a note left in the trash is destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{note_id: "note-1"})
+    on(:purge)
+    issues(:destroy_note, %{note_id: "note-1"})
+  end
+
+  scenario "a note destroyed is no longer watched" do
+    target(:empty_trash)
+    given(:deleted, %{note_id: "note-1"})
+    on(:destroyed, %{note_id: "note-1"})
+    ended(true)
+  end
+
+  scenario "a record destroyed for good has no notes left" do
+    given(:created, %{note_id: "note-1", title: "Kick-off"})
+    given(:linked, %{note_id: "note-1", company_id: "company-airbnb"})
+    given(:company_destroyed, %{company_id: "company-airbnb"})
+    query(:notes_of_record, %{record_id: "company-airbnb"})
+    answers([])
   end
 end

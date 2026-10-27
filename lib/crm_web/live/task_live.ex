@@ -99,6 +99,19 @@ defmodule CrmWeb.TaskLive do
   def handle_event("restore", _params, socket),
     do: command(socket, "crm.restore_task", %{task_id: socket.assigns.task_id}, "Task restored")
 
+  def handle_event("destroy", _params, socket) do
+    case ContractCall.command(socket, "crm.destroy_task", %{task_id: socket.assigns.task_id}) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Task deleted for good")
+         |> push_navigate(to: ~p"/tasks?trash=true")}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   defp link(socket, name, record, done) do
     case LinkTargets.fields(record) do
       nil -> {:noreply, put_flash(socket, :error, "Choose a record first.")}
@@ -158,6 +171,15 @@ defmodule CrmWeb.TaskLive do
             variant="primary"
           >
             Restore
+          </.button>
+          <.button
+            :if={@deleted && ContractCall.can?(@actor, "crm.destroy_task")}
+            id="destroy-task"
+            phx-click="destroy"
+            data-confirm="Delete this for good? It cannot be restored."
+            class="btn btn-error btn-soft"
+          >
+            Delete for good
           </.button>
         </:actions>
       </.record_title>

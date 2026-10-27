@@ -3,6 +3,8 @@ defmodule Crm.Opportunities.OpportunitiesTable do
 
   use Crm.Contracts.Opportunities, read_model: :opportunities
 
+  import Ecto.Query
+
   alias Crm.Opportunities.Opportunity
   alias Crm.ReadModels
 
@@ -52,6 +54,29 @@ defmodule Crm.Opportunities.OpportunitiesTable do
 
   @impl true
   def restored(%Restored{} = event), do: change(event, %{deleted_at: nil})
+
+  @impl true
+  def destroyed(%Destroyed{} = event), do: ReadModels.delete(table(), event.opportunity_id)
+
+  # An opportunity of a destroyed company is no company's, and one whose point of contact is
+  # destroyed has none.
+  @impl true
+  def company_destroyed(event) do
+    ReadModels.update_all(
+      table(),
+      from(r in "opportunities", where: r.company_id == ^event.company_id),
+      &%{&1 | company_id: nil}
+    )
+  end
+
+  @impl true
+  def person_destroyed(event) do
+    ReadModels.update_all(
+      table(),
+      from(r in "opportunities", where: r.point_of_contact_id == ^event.person_id),
+      &%{&1 | point_of_contact_id: nil}
+    )
+  end
 
   @impl true
   def reset, do: ReadModels.reset(table())

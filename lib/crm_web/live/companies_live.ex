@@ -86,6 +86,13 @@ defmodule CrmWeb.CompaniesLive do
     end
   end
 
+  def handle_event("destroy", %{"id" => id}, socket) do
+    case ContractCall.command(socket, "crm.destroy_company", %{company_id: id}) do
+      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Company deleted for good") |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   defp blank_form,
     do:
       to_form(
@@ -180,6 +187,16 @@ defmodule CrmWeb.CompaniesLive do
             class="btn btn-sm"
           >
             Restore
+          </.button>
+          <.button
+            :if={@trash && ContractCall.can?(@actor, "crm.destroy_company")}
+            id={"destroy-#{company.company_id}"}
+            phx-click="destroy"
+            phx-value-id={company.company_id}
+            data-confirm="Delete this for good? It cannot be restored."
+            class="btn btn-sm btn-error btn-soft"
+          >
+            Delete for good
           </.button>
         </:action>
       </.table>

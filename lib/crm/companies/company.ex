@@ -53,6 +53,10 @@ defmodule Crm.Companies.Company do
   def restore_company(%RestoreCompany{company_id: id}, _state),
     do: emit(%Restored{company_id: id})
 
+  @impl true
+  def destroy_company(%DestroyCompany{company_id: id}, _state),
+    do: emit(%Destroyed{company_id: id})
+
   @doc false
   def details, do: @details
 end

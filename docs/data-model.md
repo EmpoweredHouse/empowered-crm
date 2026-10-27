@@ -10,7 +10,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 | Twenty | Here |
 | --- | --- |
 | An object whose records people decide about (Company, Person, Opportunity, Note, Task) | An aggregate, decided by its contract, and a read model that is its table |
-| `deletedAt`, the trash | A lifecycle, active ⇄ deleted: a deleted record is restored, and is not changed until it is |
+| `deletedAt`, the trash | A lifecycle, active ⇄ deleted → destroyed: a deleted record is restored, and is not changed until it is; destroyed, it is gone for good |
 | `createdBy`, `updatedBy` | The actor of every event, which the engine keeps |
 | `TimelineActivity` | The read model `activities` of `crm.timeline`, written from every contract's events |
 | `WorkspaceMember` | EHOS's person, the entity `workspace_member`: the CRM points at it, never keeps it |
@@ -43,15 +43,23 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **An email or a meeting is a record's** when it names one of the record's people (the person, or
   a company's people), or when a member linked its thread or it to the record by hand.
 
+- **The trash empties itself.** A record deleted to the trash is destroyed for good 30 days later
+  unless it is restored (`process_manager :empty_trash` in each record contract); deleting it again
+  starts the 30 days over. A member destroys one sooner with `destroy_*`. Thirty days is Twenty's
+  number, and **awaits the process owner's confirmation**.
+- **Destroyed is gone.** A destroyed record leaves every read model, and every link to it goes with
+  it: its people work at no company, an opportunity loses its company or point of contact, notes
+  and tasks are no longer linked to it. The log keeps that it was destroyed. A destroyed person is
+  also erased (`EhOsContract.erase/3`), so their details are unreadable in the log too.
+
 ## What is not here yet
 
-- **Destroying a record.** Twenty deletes a record from the trash for good; here a person's
-  destruction is their erasure, which no command asks for yet.
 - **The imports themselves.** `crm.messages` and `crm.calendar` declare what the mailbox and calendar
   imports record; signing in to the providers, fetching, and matching handles to people, which
   Twenty's sync and contact creation do, are still to be built.
-- **Creating people and companies from email** (Twenty's contact auto-creation). Here a record's
-  emails and meetings are found from their participants when asked.
+- **Creating people and companies from email** (Twenty's contact auto-creation), and the targets it
+  keeps in step with participants. Here a record's emails and meetings are found from their
+  participants when asked.
 - **Attachments, favorites, workflows, dashboards, email campaigns and call recordings**: Twenty's
   other objects, each a change of its own.
 
@@ -68,6 +76,14 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   beside it** (`Crm.ReadModels`). A query answers exactly what the contract declares, and a table
   changes only when a query does. Rejected: a column per field, which would duplicate every
   value type in SQL.
+- **Links to a destroyed record are cleared in the transaction that destroys it**: the read models
+  of opportunities, notes and tasks take another context's `destroyed` delivered
+  `:in_transaction`, which `mix eh_os_contract.check` warns of (`in-transaction-across-contexts`),
+  on purpose, so that no page ever shows a link to a record that is gone. Rejected: delivering them `:at_least_once`, which would make every page read its
+  own writes late for the sake of a rare event.
+- **The trash is emptied by a process manager per record contract, not by a daily job**, so the
+  rule is the contract's, in its report. Rejected: a job outside the contracts, and destroying by
+  hand only, which would keep personal data in the trash for ever.
 - **The timeline is one contract that consumes the others**, delivered after their commit.
   Rejected: a timeline read model per contract, which could not show a note on the company it is
   linked to.

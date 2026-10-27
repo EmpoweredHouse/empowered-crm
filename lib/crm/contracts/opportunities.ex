@@ -8,15 +8,20 @@ defmodule Crm.Contracts.Opportunities do
 
   use EhOsContract.Contract, domain: Crm.Domain, context: :pipeline, id: "crm.opportunities"
 
+  consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
+  consumes(Crm.Contracts.People, [:destroyed], as: [destroyed: :person_destroyed])
+
   aggregate :opportunity, "Opportunity" do
     identity(:opportunity_id, generated: :uuid)
 
     lifecycle do
       status(:active, "Active")
       status(:deleted, "In the trash")
+      status(:destroyed, "Destroyed for good", final: true)
       initial(:active, on: :created)
       transition(:active, :deleted, :deleted)
       transition(:deleted, :restored, :active)
+      transition(:deleted, :destroyed, :destroyed)
     end
 
     state do
@@ -87,6 +92,14 @@ defmodule Crm.Contracts.Opportunities do
       or_rejects: :only_a_deleted_opportunity
     )
 
+    command(:destroy_opportunity, "Destroy an opportunity in the trash for good",
+      by: :member,
+      emits: :destroyed,
+      rejects: :only_a_deleted_opportunity,
+      from: :deleted,
+      or_rejects: :only_a_deleted_opportunity
+    )
+
     event :created, "Opportunity created" do
       field(:name, :string, optional: true)
       field(:amount, :money, optional: true)
@@ -116,10 +129,24 @@ defmodule Crm.Contracts.Opportunities do
 
     event(:deleted, "Opportunity deleted to the trash")
     event(:restored, "Opportunity restored from the trash")
+    event(:destroyed, "Opportunity destroyed for good")
   end
 
+  # Delivered with the commands of the records it links to, so a destroyed record leaves no
+  # link behind it in the same transaction.
   read_model :opportunities, "Opportunities",
-    projects: [:created, :details_changed, :stage_changed, :owner_assigned, :deleted, :restored] do
+    delivery: :in_transaction,
+    projects: [
+      :created,
+      :details_changed,
+      :stage_changed,
+      :owner_assigned,
+      :deleted,
+      :restored,
+      :destroyed,
+      :company_destroyed,
+      :person_destroyed
+    ] do
     field(:opportunity_id, {:id, :opportunity})
     field(:name, :string, optional: true)
     field(:amount, :money, optional: true)
@@ -146,6 +173,21 @@ defmodule Crm.Contracts.Opportunities do
     by: :member,
     returns: :one do
     param(:opportunity_id, {:id, :opportunity})
+  end
+
+  # How long a record waits in the trash is the process owner's to confirm (docs/data-model.md).
+  process_manager :empty_trash, "An opportunity's time in the trash" do
+    correlate(:opportunity_id)
+    starts_on(:deleted, sets: :purge)
+    on(:restored, cancels: :purge)
+    on(:deleted, sets: :purge)
+
+    timer(:purge, "The end of its time in the trash",
+      wait: {30, :day},
+      issues: :destroy_opportunity
+    )
+
+    ends_on(:destroyed)
   end
 
   scenario "a member creates an opportunity, new unless said otherwise" do
@@ -229,5 +271,67 @@ defmodule Crm.Contracts.Opportunities do
     given(:created, %{opportunity_id: "opportunity-1", name: "Airbnb renewal", stage: :new})
     query(:find_opportunity, %{opportunity_id: "opportunity-1"})
     answers(%{name: "Airbnb renewal"})
+  end
+
+  scenario "a member destroys an opportunity in the trash for good" do
+    given(:created, %{name: "Renewal", stage: :new})
+    given(:deleted)
+    command(:destroy_opportunity)
+    expect(:destroyed)
+  end
+
+  scenario "an opportunity not in the trash is not destroyed" do
+    given(:created, %{name: "Renewal", stage: :new})
+    command(:destroy_opportunity)
+    rejected(:only_a_deleted_opportunity)
+  end
+
+  scenario "an opportunity deleted to the trash waits there to be destroyed" do
+    target(:empty_trash)
+    on(:deleted, %{opportunity_id: "opportunity-1"})
+    sets(:purge)
+  end
+
+  scenario "an opportunity restored from the trash is not destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{opportunity_id: "opportunity-1"})
+    on(:restored, %{opportunity_id: "opportunity-1"})
+    cancels(:purge)
+  end
+
+  scenario "an opportunity deleted again waits in the trash again" do
+    target(:empty_trash)
+    given(:deleted, %{opportunity_id: "opportunity-1"})
+    given(:restored, %{opportunity_id: "opportunity-1"})
+    on(:deleted, %{opportunity_id: "opportunity-1"})
+    sets(:purge)
+  end
+
+  scenario "an opportunity left in the trash is destroyed" do
+    target(:empty_trash)
+    given(:deleted, %{opportunity_id: "opportunity-1"})
+    on(:purge)
+    issues(:destroy_opportunity, %{opportunity_id: "opportunity-1"})
+  end
+
+  scenario "an opportunity destroyed is no longer watched" do
+    target(:empty_trash)
+    given(:deleted, %{opportunity_id: "opportunity-1"})
+    on(:destroyed, %{opportunity_id: "opportunity-1"})
+    ended(true)
+  end
+
+  scenario "an opportunity loses a company and a point of contact destroyed for good" do
+    given(:created, %{
+      opportunity_id: "opportunity-1",
+      stage: :new,
+      company_id: "company-a",
+      point_of_contact_id: "person-1"
+    })
+
+    given(:company_destroyed, %{company_id: "company-a"})
+    given(:person_destroyed, %{person_id: "person-1"})
+    query(:list_opportunities)
+    answers([%{opportunity_id: "opportunity-1", company_id: nil, point_of_contact_id: nil}])
   end
 end

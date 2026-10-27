@@ -115,6 +115,13 @@ defmodule CrmWeb.OpportunitiesLive do
     end
   end
 
+  def handle_event("destroy", %{"id" => id}, socket) do
+    case ContractCall.command(socket, "crm.destroy_opportunity", %{opportunity_id: id}) do
+      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Opportunity deleted for good") |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   @doc "A new opportunity's command, from the form's `params`."
   def input(params, socket) do
     %{
@@ -274,6 +281,16 @@ defmodule CrmWeb.OpportunitiesLive do
             class="btn btn-sm"
           >
             Restore
+          </.button>
+          <.button
+            :if={@trash && ContractCall.can?(@actor, "crm.destroy_opportunity")}
+            id={"destroy-#{o.opportunity_id}"}
+            phx-click="destroy"
+            phx-value-id={o.opportunity_id}
+            data-confirm="Delete this for good? It cannot be restored."
+            class="btn btn-sm btn-error btn-soft"
+          >
+            Delete for good
           </.button>
         </:action>
       </.table>

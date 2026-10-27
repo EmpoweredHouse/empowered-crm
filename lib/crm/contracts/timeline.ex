@@ -12,57 +12,79 @@ defmodule Crm.Contracts.Timeline do
 
   consumes(
     Crm.Contracts.Companies,
-    [:added, :details_changed, :account_owner_assigned, :deleted, :restored],
+    [:added, :details_changed, :account_owner_assigned, :deleted, :restored, :destroyed],
     as: [
       added: :company_added,
       details_changed: :company_details_changed,
       account_owner_assigned: :company_account_owner_assigned,
       deleted: :company_deleted,
-      restored: :company_restored
+      restored: :company_restored,
+      destroyed: :company_destroyed
     ]
   )
 
   consumes(
     Crm.Contracts.People,
-    [:added, :details_changed, :company_changed, :deleted, :restored],
+    [:added, :details_changed, :company_changed, :deleted, :restored, :destroyed],
     as: [
       added: :person_added,
       details_changed: :person_details_changed,
       company_changed: :person_company_changed,
       deleted: :person_deleted,
-      restored: :person_restored
+      restored: :person_restored,
+      destroyed: :person_destroyed
     ]
   )
 
   consumes(
     Crm.Contracts.Opportunities,
-    [:created, :details_changed, :stage_changed, :owner_assigned, :deleted, :restored],
+    [
+      :created,
+      :details_changed,
+      :stage_changed,
+      :owner_assigned,
+      :deleted,
+      :restored,
+      :destroyed
+    ],
     as: [
       created: :opportunity_created,
       details_changed: :opportunity_details_changed,
       stage_changed: :opportunity_stage_changed,
       owner_assigned: :opportunity_owner_assigned,
       deleted: :opportunity_deleted,
-      restored: :opportunity_restored
+      restored: :opportunity_restored,
+      destroyed: :opportunity_destroyed
     ]
   )
 
   consumes(
     Crm.Contracts.Notes,
-    [:created, :edited, :linked, :unlinked, :deleted, :restored],
+    [:created, :edited, :linked, :unlinked, :deleted, :restored, :destroyed],
     as: [
       created: :note_created,
       edited: :note_edited,
       linked: :note_linked,
       unlinked: :note_unlinked,
       deleted: :note_deleted,
-      restored: :note_restored
+      restored: :note_restored,
+      destroyed: :note_destroyed
     ]
   )
 
   consumes(
     Crm.Contracts.Tasks,
-    [:created, :edited, :status_changed, :assigned, :linked, :unlinked, :deleted, :restored],
+    [
+      :created,
+      :edited,
+      :status_changed,
+      :assigned,
+      :linked,
+      :unlinked,
+      :deleted,
+      :restored,
+      :destroyed
+    ],
     as: [
       created: :task_created,
       edited: :task_edited,
@@ -71,7 +93,8 @@ defmodule Crm.Contracts.Timeline do
       linked: :task_linked,
       unlinked: :task_unlinked,
       deleted: :task_deleted,
-      restored: :task_restored
+      restored: :task_restored,
+      destroyed: :task_destroyed
     ]
   )
 
@@ -91,23 +114,27 @@ defmodule Crm.Contracts.Timeline do
       :company_account_owner_assigned,
       :company_deleted,
       :company_restored,
+      :company_destroyed,
       :person_added,
       :person_details_changed,
       :person_company_changed,
       :person_deleted,
       :person_restored,
+      :person_destroyed,
       :opportunity_created,
       :opportunity_details_changed,
       :opportunity_stage_changed,
       :opportunity_owner_assigned,
       :opportunity_deleted,
       :opportunity_restored,
+      :opportunity_destroyed,
       :note_created,
       :note_edited,
       :note_linked,
       :note_unlinked,
       :note_deleted,
       :note_restored,
+      :note_destroyed,
       :task_created,
       :task_edited,
       :task_status_changed,
@@ -116,6 +143,7 @@ defmodule Crm.Contracts.Timeline do
       :task_unlinked,
       :task_deleted,
       :task_restored,
+      :task_destroyed,
       :email_imported,
       :thread_linked,
       :thread_unlinked,

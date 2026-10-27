@@ -60,6 +60,10 @@ The rules:
 
 - **A unit Twenty has a trash for has the lifecycle active ⇄ deleted**, and every command but
   `restore_*` is issued `from: :active`. A new object of that kind does the same.
+- **A record in the trash is destroyed for good** by `destroy_*` (`from: :deleted`), into the final
+  status `destroyed`, and by its contract's `process_manager :empty_trash` 30 days after it is
+  deleted. A read model drops a destroyed row, and one that links to a record of another contract
+  consumes that contract's `destroyed` and clears the link.
 - **A link names exactly one record**, in the fields `company_id`, `person_id` and
   `opportunity_id`, under the constraint `one_record`, and is checked by `Crm.Links`.
 - **A person's personal fields are keyed by `subject_id`**, which the decision sets to the
