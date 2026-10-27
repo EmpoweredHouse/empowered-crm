@@ -97,6 +97,79 @@ defmodule Crm.Workflows.RunnerTest do
     assert [%{status: :completed}] = runs(w)
   end
 
+  test "the timeline written before the trigger could tell when starts nothing" do
+    perform_job(Crm.Workflows.Triggers, %{})
+    %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
+    EhOsContract.Testing.drain()
+
+    # As the rows the timeline had before its rows said when they were written.
+    Crm.Repo.update_all(from(a in "timeline_activities", where: a.record_id == ^company),
+      set: [written_at: nil]
+    )
+
+    {w, _v} =
+      workflow(%{kind: :record_event, event: "company.added"}, [
+        %{kind: :create_record, capability: "crm.create_task", input: ~s({"title": "Call"})}
+      ])
+
+    perform_job(Crm.Workflows.Triggers, %{})
+    run_jobs()
+    assert [] = runs(w)
+  end
+
+  defp company_added_workflow do
+    {w, _v} =
+      workflow(%{kind: :record_event, event: "company.added"}, [
+        %{kind: :create_record, capability: "crm.create_task", input: ~s({"title": "Call"})}
+      ])
+
+    w
+  end
+
+  defp set_activity(record, fields),
+    do:
+      Crm.Repo.update_all(from(a in "timeline_activities", where: a.record_id == ^record),
+        set: fields
+      )
+
+  defp set_cursor(name, seconds_ago) do
+    Crm.Repo.insert_all(
+      "workflow_cursors",
+      [%{name: name, position: DateTime.add(DateTime.utc_now(), -seconds_ago)}],
+      on_conflict: {:replace, [:position]},
+      conflict_target: :name
+    )
+  end
+
+  test "events written while the trigger did not run start their runs once it runs again" do
+    w = company_added_workflow()
+    set_cursor("events", 3600)
+    set_cursor("events_read", 30 * 60)
+
+    %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
+    EhOsContract.Testing.drain()
+    ago = DateTime.add(DateTime.utc_now(), -20 * 60)
+    set_activity(company, happened_at: ago, written_at: ago)
+
+    perform_job(Crm.Workflows.Triggers, %{})
+    run_jobs()
+    assert [%{status: :completed}] = runs(w)
+  end
+
+  test "a timeline written again, its events long past, starts nothing" do
+    w = company_added_workflow()
+    set_cursor("events", 3600)
+    set_cursor("events_read", 60)
+
+    %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
+    EhOsContract.Testing.drain()
+    set_activity(company, happened_at: DateTime.add(DateTime.utc_now(), -3 * 86_400))
+
+    perform_job(Crm.Workflows.Triggers, %{})
+    run_jobs()
+    assert [] = runs(w)
+  end
+
   test "a schedule fires for every minute it was due, though the trigger ran late" do
     {w, _v} = workflow(%{kind: :cron, cron: "* * * * *"}, [])
 

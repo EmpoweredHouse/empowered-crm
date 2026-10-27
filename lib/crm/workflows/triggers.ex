@@ -14,8 +14,12 @@ defmodule Crm.Workflows.Triggers do
   alias Crm.ReadModels
   alias Crm.Workflows.{Runner, Tables}
 
-  # How far back each run reads the timeline again, for rows written late.
+  # How far before where it read up to each run reads the timeline again, for rows written late.
   @window 15 * 60
+
+  # How long before that an event may have happened and still start a run: a row written late is
+  # minutes late; one of an event days old is the timeline written again.
+  @replay_guard 24 * 3600
 
   # How many minutes back a late run fires the schedules it missed.
   @catch_up 60 * 60
@@ -37,19 +41,25 @@ defmodule Crm.Workflows.Triggers do
     )
   end
 
-  defp events([]), do: :ok
-
   # The timeline is written after its events commit, and its rows can arrive late: the trigger
-  # reads by when a row was written, over the last minutes again each time, from when it started
-  # watching. A run's id comes from the version and the activity, so a row read twice starts one
-  # run (`Crm.Workflows.Runner.start/1`).
+  # reads by when a row was written, from where the last run read up to, less some minutes again
+  # for the rows that committed late; so a run after the trigger was down reads all it missed.
+  # A run's id comes from the version and the activity, so a row read twice starts one run
+  # (`Crm.Workflows.Runner.start/1`). Rows of events long before that, a timeline written again,
+  # start nothing; nor do those written before the trigger began watching.
   defp events(versions) do
-    from = Enum.max([watching_since(), DateTime.add(DateTime.utc_now(), -@window)], DateTime)
+    since = position("events", now())
+    read_to = position("events_read", since)
+    now = now()
+    from = Enum.max([since, DateTime.add(read_to, -@window)], DateTime)
+    happened_after = DateTime.add(read_to, -@replay_guard)
     names = versions |> Enum.map(& &1.trigger.event) |> Enum.uniq()
 
     activities =
       from(a in "timeline_activities",
-        where: a.written_at > ^from and fragment("?->>'name'", a.data) in ^names,
+        where:
+          a.written_at > ^from and a.written_at <= ^now and a.happened_at >= ^happened_after and
+            fragment("?->>'name'", a.data) in ^names,
         select: {a.activity_id, a.record_id, fragment("?->>'name'", a.data)}
       )
       |> ReadModels.repo().all()
@@ -66,24 +76,37 @@ defmodule Crm.Workflows.Triggers do
       })
     end
 
-    :ok
+    put_position("events_read", now)
   end
 
-  # When the trigger first ran: what was written before is not its to start.
-  defp watching_since do
-    ReadModels.repo().insert_all(
-      "workflow_cursors",
-      [%{name: "events", position: DateTime.utc_now()}],
+  # The database's clock, which stamps the timeline's rows.
+  defp now do
+    %{rows: [[at]]} = ReadModels.repo().query!("SELECT clock_timestamp()")
+    DateTime.from_naive!(at, "Etc/UTC")
+  end
+
+  # A position kept, or `default` kept from now on.
+  defp position(name, default) do
+    ReadModels.repo().insert_all("workflow_cursors", [%{name: name, position: default}],
       on_conflict: :nothing,
       conflict_target: :name
     )
 
     ReadModels.repo().one(
       from(c in "workflow_cursors",
-        where: c.name == "events",
+        where: c.name == ^name,
         select: type(c.position, :utc_datetime_usec)
       )
     )
+  end
+
+  defp put_position(name, at) do
+    ReadModels.repo().insert_all("workflow_cursors", [%{name: name, position: at}],
+      on_conflict: {:replace, [:position]},
+      conflict_target: :name
+    )
+
+    :ok
   end
 
   # Every minute since the last one this job looked at, at most an hour back: a job that runs
