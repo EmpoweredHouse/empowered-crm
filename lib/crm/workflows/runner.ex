@@ -116,7 +116,7 @@ defmodule Crm.Workflows.Runner do
     case Enum.at(steps, index) do
       nil ->
         record(%E.Completed{run_id: run}, "end:" <> run)
-        :ok
+        forget(run)
 
       step ->
         case step(step, steps, index, context, args) do
@@ -136,7 +136,7 @@ defmodule Crm.Workflows.Runner do
 
           {:halted, reason} ->
             record(%E.Halted{run_id: run, index: index, reason: reason}, "end:" <> run)
-            :ok
+            forget(run)
         end
     end
   end
@@ -261,6 +261,16 @@ defmodule Crm.Workflows.Runner do
     do:
       Crm.Repo.one(from(c in "workflow_run_contexts", where: c.run_id == ^run, select: c.context)) ||
         %{"steps" => %{}}
+
+  # What a run found (rows of people, a webhook's body) is kept while it runs, outside the log
+  # and its vault, and emptied once it ends; the row stays, and says the run started.
+  defp forget(run) do
+    Crm.Repo.update_all(from(c in "workflow_run_contexts", where: c.run_id == ^run),
+      set: [context: %{}]
+    )
+
+    :ok
+  end
 
   defp save(run, context),
     do:

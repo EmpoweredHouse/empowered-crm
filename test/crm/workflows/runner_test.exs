@@ -115,6 +115,24 @@ defmodule Crm.Workflows.RunnerTest do
     assert length(runs(w)) == 3
   end
 
+  test "what a run found is not kept once it ends" do
+    cmd("crm.add_person", %{
+      name: %{first_name: "Brian"},
+      emails: %{primary_email: "b@airbnb.com"}
+    })
+
+    {w, _v} =
+      workflow(%{kind: :manual}, [
+        %{kind: :find_records, capability: "crm.list_people", input: "{}"}
+      ])
+
+    cmd("crm.trigger_workflow", %{workflow_id: w})
+    run_jobs()
+    assert [%{status: :completed}] = runs(w)
+
+    assert Crm.Repo.all(from(c in "workflow_run_contexts", select: c.context)) == [%{}]
+  end
+
   test "a step a rule refuses fails the run with the rule's name" do
     cmd("crm.add_company", %{name: "Airbnb", domain_name: %{primary_link_url: "airbnb.com"}})
 
