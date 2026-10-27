@@ -201,7 +201,7 @@ defmodule CrmWeb.OpportunitiesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:opportunities}>
+    <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites}>
       <.header>
         {if(@trash, do: "Opportunities in the trash", else: "Opportunities")}
         <:subtitle>

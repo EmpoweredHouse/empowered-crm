@@ -117,13 +117,14 @@ defmodule CrmWeb.NoteLive do
     assigns = assign(assigns, :deleted, assigns.note.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:notes}>
+    <Layouts.crm flash={@flash} current={:notes} favorites={@favorites}>
       <.record_title
         eyebrow="Note"
         title={Records.name(@note.title, "Untitled note")}
         deleted={@deleted}
       >
         <:actions>
+          <.favorite_button kind="note" id={@note_id} favorites={@favorite_keys} />
           <.button
             :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_note")}
             id="edit-note"

@@ -47,6 +47,8 @@ defmodule CrmWeb.Router do
       live "/notes/:id", NoteLive
       live "/tasks", TasksLive
       live "/tasks/:id", TaskLive
+      live "/dashboards", DashboardsLive
+      live "/dashboards/:id", DashboardLive
     end
   end
 
@@ -64,7 +66,8 @@ defmodule CrmWeb.Router do
         Crm.Contracts.Accounts,
         Crm.Contracts.Messages,
         Crm.Contracts.Calendar,
-        Crm.Contracts.Attachments
+        Crm.Contracts.Attachments,
+        Crm.Contracts.Dashboards
       ]
   end
 

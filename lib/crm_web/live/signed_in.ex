@@ -5,12 +5,18 @@ defmodule CrmWeb.Live.SignedIn do
   session map `:session` that `CrmWeb.ContractCall` reads them from again on every call. A
   person whose sign-in has ended is sent to sign in, as the `:signed_in` pipeline sends them.
 
+  It also gives every page the person's favorites (`Crm.Favorites`), for the sidebar, named as
+  the person may read them, and handles `"favorite"`, which stars a record or takes its star off.
+
   `:session` holds the browser's own token for its session row, never EHOS's tokens.
   """
 
   import Phoenix.Component, only: [assign: 3]
-  import Phoenix.LiveView, only: [redirect: 2]
+  import Phoenix.LiveView, only: [redirect: 2, attach_hook: 4]
 
+  alias Crm.Favorites
+  alias CrmWeb.ContractCall
+  alias CrmWeb.Live.Records
   alias EhOsContract.Auth.Session
 
   @doc false
@@ -20,10 +26,89 @@ defmodule CrmWeb.Live.SignedIn do
         {:cont,
          socket
          |> assign(:actor, actor)
-         |> assign(:session, Map.take(session, [Session.session_key()]))}
+         |> assign(:session, Map.take(session, [Session.session_key()]))
+         |> load_favorites()
+         |> attach_hook(:favorites, :handle_event, &handle_event/3)}
 
       {:error, _reason} ->
         {:halt, redirect(socket, to: "/auth/ehos/sign-in")}
     end
   end
+
+  defp handle_event("favorite", %{"kind" => kind, "id" => id}, socket) do
+    member = socket.assigns.actor.subject
+
+    if MapSet.member?(socket.assigns.favorite_keys, {kind, id}),
+      do: Favorites.remove(member, kind, id),
+      else: Favorites.add(member, kind, id)
+
+    {:halt, load_favorites(socket)}
+  end
+
+  defp handle_event(_event, _params, socket), do: {:cont, socket}
+
+  @doc "Reads the person's favorites again."
+  def load_favorites(socket) do
+    keys = Favorites.list(socket.assigns.actor.subject)
+
+    favorites =
+      for {kind, id} <- keys, favorite = favorite(socket, kind, id), do: favorite
+
+    socket
+    |> assign(:favorite_keys, MapSet.new(keys))
+    |> assign(:favorites, favorites)
+  end
+
+  defp favorite(socket, "company", id),
+    do:
+      named(
+        ContractCall.row(socket, "crm.find_company", %{company_id: id}),
+        "/companies/#{id}",
+        &Records.name(&1.name, "Unnamed company")
+      )
+
+  defp favorite(socket, "person", id),
+    do:
+      named(
+        ContractCall.row(socket, "crm.find_person", %{person_id: id}),
+        "/people/#{id}",
+        &Records.person_name/1
+      )
+
+  defp favorite(socket, "opportunity", id),
+    do:
+      named(
+        ContractCall.row(socket, "crm.find_opportunity", %{opportunity_id: id}),
+        "/opportunities/#{id}",
+        &Records.name(&1.name, "Unnamed opportunity")
+      )
+
+  defp favorite(socket, "note", id),
+    do:
+      named(
+        ContractCall.row(socket, "crm.find_note", %{note_id: id}),
+        "/notes/#{id}",
+        &Records.name(&1.title, "Untitled note")
+      )
+
+  defp favorite(socket, "task", id),
+    do:
+      named(
+        ContractCall.row(socket, "crm.find_task", %{task_id: id}),
+        "/tasks/#{id}",
+        &Records.name(&1.title, "Untitled task")
+      )
+
+  defp favorite(socket, "dashboard", id),
+    do:
+      named(
+        ContractCall.row(socket, "crm.find_dashboard", %{dashboard_id: id}),
+        "/dashboards/#{id}",
+        &Records.name(&1.title, "Untitled dashboard")
+      )
+
+  defp favorite(_socket, _kind, _id), do: nil
+
+  defp named(nil, _path, _name), do: nil
+  defp named(row, path, name), do: %{path: path, label: name.(row)}
 end

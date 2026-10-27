@@ -98,6 +98,18 @@ defmodule Crm.Contracts.Timeline do
     ]
   )
 
+  consumes(
+    Crm.Contracts.Dashboards,
+    [:created, :edited, :deleted, :restored, :destroyed],
+    as: [
+      created: :dashboard_created,
+      edited: :dashboard_edited,
+      deleted: :dashboard_deleted,
+      restored: :dashboard_restored,
+      destroyed: :dashboard_destroyed
+    ]
+  )
+
   consumes(Crm.Contracts.Messages, [:email_imported, :linked, :unlinked],
     as: [linked: :thread_linked, unlinked: :thread_unlinked]
   )
@@ -144,6 +156,11 @@ defmodule Crm.Contracts.Timeline do
       :task_deleted,
       :task_restored,
       :task_destroyed,
+      :dashboard_created,
+      :dashboard_edited,
+      :dashboard_deleted,
+      :dashboard_restored,
+      :dashboard_destroyed,
       :email_imported,
       :thread_linked,
       :thread_unlinked,
@@ -164,7 +181,9 @@ defmodule Crm.Contracts.Timeline do
   end
 
   query :timeline, "A record's timeline, newest first", reads: :activities, by: :member do
-    param(:record_id, :id, label: "A company, a person, an opportunity, a note or a task")
+    param(:record_id, :id,
+      label: "A company, a person, an opportunity, a note, a task or a dashboard"
+    )
   end
 
   scenario "a company's timeline: added, then a note linked to it" do

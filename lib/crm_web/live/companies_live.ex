@@ -115,7 +115,7 @@ defmodule CrmWeb.CompaniesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:companies}>
+    <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
       <.header>
         {if(@trash, do: "Companies in the trash", else: "Companies")}
         <:subtitle>{@count} {if(@count == 1, do: "company", else: "companies")}</:subtitle>

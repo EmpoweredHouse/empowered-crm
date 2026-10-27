@@ -82,6 +82,7 @@ defmodule CrmWeb.Layouts do
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
   attr :current, :atom, default: nil, doc: "the object whose pages are open"
+  attr :favorites, :list, default: [], doc: "the person's favorites, `%{path:, label:}`"
   slot :inner_block, required: true
 
   def crm(assigns) do
@@ -91,7 +92,8 @@ defmodule CrmWeb.Layouts do
         {:people, "People", ~p"/people", "hero-user"},
         {:opportunities, "Opportunities", ~p"/opportunities", "hero-currency-dollar"},
         {:notes, "Notes", ~p"/notes", "hero-document-text"},
-        {:tasks, "Tasks", ~p"/tasks", "hero-check-circle"}
+        {:tasks, "Tasks", ~p"/tasks", "hero-check-circle"},
+        {:dashboards, "Dashboards", ~p"/dashboards", "hero-chart-bar"}
       ])
 
     ~H"""
@@ -121,6 +123,17 @@ defmodule CrmWeb.Layouts do
             </.link>
           </li>
         </ul>
+        <div :if={@favorites != []} id="favorites" class="mt-6 space-y-1">
+          <p class="px-3 eh-eyebrow">Favorites</p>
+          <.link
+            :for={favorite <- @favorites}
+            navigate={favorite.path}
+            class="flex items-center gap-2 truncate rounded px-3 py-1 eh-body text-fg-secondary hover:bg-surface-2 hover:text-fg"
+          >
+            <.icon name="hero-star-micro" class="size-3" />
+            {favorite.label}
+          </.link>
+        </div>
         <div class="mt-8 px-3">
           <.theme_toggle />
         </div>

@@ -165,9 +165,10 @@ defmodule CrmWeb.PersonLive do
     assigns = assign(assigns, :deleted, assigns.person.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:people}>
+    <Layouts.crm flash={@flash} current={:people} favorites={@favorites}>
       <.record_title eyebrow="Person" title={Records.person_name(@person)} deleted={@deleted}>
         <:actions>
+          <.favorite_button kind="person" id={@person_id} favorites={@favorite_keys} />
           <.button
             :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_person")}
             id="edit-person"

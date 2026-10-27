@@ -22,6 +22,8 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 | Message, MessageParticipant, CalendarEvent, CalendarEventParticipant | Facts the mail and calendar imports record (`recorded_by:`), as Twenty's sync does |
 | Attachment, with its file in storage | The aggregate `attachment` of `crm.attachments`, on exactly one record, note, task or meeting; its bytes in the table `attachment_files`, outside the log |
 | A call recording or transcript | An attachment on its meeting, of category audio, video or text document |
+| Dashboard, with its widgets | The aggregate `dashboard` of `crm.dashboards`: a title and a layout, each widget a chart over one of the CRM's lists |
+| Favorite | A row of the table `favorites`, the member's own, with no contract |
 
 ## Rules worth knowing
 
@@ -59,6 +61,11 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   stored file's, supplied by the host, so a file over 25 MB is refused whoever calls, and a file is
   claimed once. A file an upload left unclaimed is not attached to anything.
 
+- **A widget shows what its viewer may read.** It names a list (`crm.list_*`), the list's own
+  parameters and a field to group by, which `crm.dashboards` holds to the lists' declarations
+  (`Crm.Dashboards.Lists`); a personal field groups nothing. Its numbers are counted when the
+  dashboard is looked at, by asking the list as the viewer.
+
 ## What is not here yet
 
 - **The imports themselves.** `crm.messages` and `crm.calendar` declare what the mailbox and calendar
@@ -67,8 +74,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **Creating people and companies from email** (Twenty's contact auto-creation), and the targets it
   keeps in step with participants. Here a record's emails and meetings are found from their
   participants when asked.
-- **Favorites, dashboards, email campaigns and workflows**: Twenty's other objects, each a
-  change of its own.
+- **Email campaigns and workflows**, Twenty's last objects here: each a change of its own.
 
 ## Decisions
 
@@ -93,6 +99,10 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   the application, so every download is asked as the person (`crm.find_attachment`). Rejected: a
   bucket over egress, a new outside system and its keys, and presigned links around EHOS's
   authorization. A recording bot is rejected too: a recording is an attachment on its meeting.
+- **Favorites are a plain table, dashboards a contract.** A member's star is theirs alone and says
+  nothing the business agreed on; a dashboard is shared, changed by anyone, and its history is
+  worth keeping. Rejected: both plain, which leaves shared dashboards changed untraced, and both
+  contracts, which makes a member's starring a governed fact.
 - **The trash is emptied by a process manager per record contract, not by a daily job**, so the
   rule is the contract's, in its report. Rejected: a job outside the contracts, and destroying by
   hand only, which would keep personal data in the trash for ever.

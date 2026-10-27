@@ -77,6 +77,16 @@ defmodule Crm.Timeline.Activities do
   @impl true
   def note_destroyed(event), do: on(event, event.note_id, "note.destroyed")
   @impl true
+  def dashboard_created(event), do: on(event, event.dashboard_id, "dashboard.created")
+  @impl true
+  def dashboard_edited(event), do: on(event, event.dashboard_id, "dashboard.edited")
+  @impl true
+  def dashboard_deleted(event), do: on(event, event.dashboard_id, "dashboard.deleted")
+  @impl true
+  def dashboard_restored(event), do: on(event, event.dashboard_id, "dashboard.restored")
+  @impl true
+  def dashboard_destroyed(event), do: on(event, event.dashboard_id, "dashboard.destroyed")
+  @impl true
   def task_created(event), do: on(event, event.task_id, "task.created")
   @impl true
   def task_edited(event), do: on(event, event.task_id, "task.edited")

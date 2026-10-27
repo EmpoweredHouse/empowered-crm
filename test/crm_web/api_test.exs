@@ -84,7 +84,14 @@ defmodule CrmWeb.ApiTest do
         entry("crm.restore_attachment", :command, %{attachment_id: "a-1"}),
         entry("crm.destroy_attachment", :command, %{attachment_id: "a-1"}),
         entry("crm.attachments_of_record", :query, %{record_id: "company-1"}),
-        entry("crm.find_attachment", :query, %{attachment_id: "a-1"})
+        entry("crm.find_attachment", :query, %{attachment_id: "a-1"}),
+        entry("crm.create_dashboard", :command, %{title: "Pipeline"}),
+        entry("crm.edit_dashboard", :command, %{dashboard_id: "d-1", layout: %{widgets: []}}),
+        entry("crm.delete_dashboard", :command, %{dashboard_id: "d-1"}),
+        entry("crm.restore_dashboard", :command, %{dashboard_id: "d-1"}),
+        entry("crm.destroy_dashboard", :command, %{dashboard_id: "d-1"}),
+        entry("crm.list_dashboards", :query, %{}),
+        entry("crm.find_dashboard", :query, %{dashboard_id: "d-1"})
       ])
 
     assert_every_entry_refuses(contracts(), entries)

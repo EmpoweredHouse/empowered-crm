@@ -124,7 +124,7 @@ defmodule CrmWeb.TasksLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:tasks}>
+    <Layouts.crm flash={@flash} current={:tasks} favorites={@favorites}>
       <.header>
         {if(@trash, do: "Tasks in the trash", else: "Tasks")}
         <:subtitle>{@count} {if(@count == 1, do: "task", else: "tasks")}</:subtitle>

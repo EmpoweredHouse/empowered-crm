@@ -33,7 +33,8 @@ defmodule CrmWeb.Live.RecordTabs do
     "task" => Crm.Contracts.Tasks,
     "email" => Crm.Contracts.Messages,
     "thread" => Crm.Contracts.Messages,
-    "meeting" => Crm.Contracts.Calendar
+    "meeting" => Crm.Contracts.Calendar,
+    "dashboard" => Crm.Contracts.Dashboards
   }
 
   @doc "Sets the tabs up on a record page: `kind` is `:company`, `:person` or `:opportunity`."

@@ -157,7 +157,7 @@ defmodule CrmWeb.PeopleLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:people}>
+    <Layouts.crm flash={@flash} current={:people} favorites={@favorites}>
       <.header>
         {if(@trash, do: "People in the trash", else: "People")}
         <:subtitle>{@count} {if(@count == 1, do: "person", else: "people")}</:subtitle>

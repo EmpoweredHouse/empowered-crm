@@ -148,13 +148,14 @@ defmodule CrmWeb.OpportunityLive do
     assigns = assign(assigns, :deleted, assigns.opportunity.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:opportunities}>
+    <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites}>
       <.record_title
         eyebrow="Opportunity"
         title={Records.name(@opportunity.name, "Unnamed opportunity")}
         deleted={@deleted}
       >
         <:actions>
+          <.favorite_button kind="opportunity" id={@opportunity_id} favorites={@favorite_keys} />
           <.button
             :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_opportunity")}
             id="edit-opportunity"

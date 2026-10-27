@@ -74,6 +74,31 @@ defmodule CrmWeb.RecordComponents do
     """
   end
 
+  @doc "The star that makes a record one of the person's favorites, or takes it off."
+  attr :kind, :string, required: true
+  attr :id, :string, required: true
+  attr :favorites, :any, required: true, doc: "the person's favorites, as `{kind, id}`"
+
+  def favorite_button(assigns) do
+    assigns =
+      assign(assigns, :starred, MapSet.member?(assigns.favorites, {assigns.kind, assigns.id}))
+
+    ~H"""
+    <button
+      id="favorite"
+      type="button"
+      phx-click="favorite"
+      phx-value-kind={@kind}
+      phx-value-id={@id}
+      class="btn btn-ghost"
+      aria-pressed={to_string(@starred)}
+      aria-label={if(@starred, do: "Remove from favorites", else: "Add to favorites")}
+    >
+      <.icon name={if(@starred, do: "hero-star-solid", else: "hero-star")} />
+    </button>
+    """
+  end
+
   @doc "A short panel saying a list is empty."
   attr :id, :string, required: true
   slot :inner_block, required: true

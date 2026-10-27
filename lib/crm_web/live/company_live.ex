@@ -151,13 +151,14 @@ defmodule CrmWeb.CompanyLive do
     assigns = assign(assigns, :deleted, assigns.company.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:companies}>
+    <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
       <.record_title
         eyebrow="Company"
         title={Records.name(@company.name, "Unnamed company")}
         deleted={@deleted}
       >
         <:actions>
+          <.favorite_button kind="company" id={@company_id} favorites={@favorite_keys} />
           <.button
             :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_company")}
             id="edit-company"

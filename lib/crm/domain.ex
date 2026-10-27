@@ -76,6 +76,17 @@ defmodule Crm.Domain do
     term("Meeting",
       definition: "A meeting of a connected calendar, as a record something links to"
     )
+
+    term("Dashboard",
+      definition: "A page of widgets members build to watch the CRM's records, shared by all"
+    )
+
+    term("Widget",
+      definition:
+        "A chart over one of the CRM's lists: a number, bars, or a table, grouped by a field"
+    )
+
+    term("Layout", definition: "The widgets of a dashboard, in the order they are shown")
   end
 
   context :communication, "Email and calendar", subdomain: :communication do
@@ -245,6 +256,23 @@ defmodule Crm.Domain do
      ]},
     label: "Category"
   )
+
+  value(:widget_kind, {:enum, [number: "Number", bar: "Bars", table: "Table"]},
+    label: "Kind of widget"
+  )
+
+  value :widget, label: "Widget" do
+    field(:title, :string)
+    field(:kind, :widget_kind)
+    field(:query, :string, label: "The list it reads, as its query's capability: crm.<query>")
+    field(:parameters, :string, optional: true, label: "The query's parameters, as JSON")
+    field(:group_by, :string, optional: true, label: "The field the rows are grouped by")
+    field(:width, :integer, optional: true, label: "Its width, in quarters of the page")
+  end
+
+  value :layout, label: "Layout" do
+    field(:widgets, {:list, :widget})
+  end
 
   value(:task_status, {:enum, [todo: "To do", in_progress: "In progress", done: "Done"]},
     label: "Status"

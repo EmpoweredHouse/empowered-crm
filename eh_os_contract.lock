@@ -330,6 +330,71 @@
       company_id: [type: :id]
     ]
   },
+  "crm.dashboards.created" => %{
+    1 => [
+      dashboard_id: [type: :id],
+      layout: [
+        type:
+          {:fields,
+           [
+             widgets: [
+               type:
+                 {:list,
+                  {:fields,
+                   [
+                     group_by: [type: :string, optional: true],
+                     kind: [type: {:enum, [:bar, :number, :table]}],
+                     parameters: [type: :string, optional: true],
+                     query: [type: :string],
+                     title: [type: :string],
+                     width: [type: :integer, optional: true]
+                   ]}}
+             ]
+           ]}
+      ],
+      title: [type: :string, optional: true]
+    ]
+  },
+  "crm.dashboards.deleted" => %{
+    1 => [
+      dashboard_id: [type: :id]
+    ]
+  },
+  "crm.dashboards.destroyed" => %{
+    1 => [
+      dashboard_id: [type: :id]
+    ]
+  },
+  "crm.dashboards.edited" => %{
+    1 => [
+      dashboard_id: [type: :id],
+      layout: [
+        type:
+          {:fields,
+           [
+             widgets: [
+               type:
+                 {:list,
+                  {:fields,
+                   [
+                     group_by: [type: :string, optional: true],
+                     kind: [type: {:enum, [:bar, :number, :table]}],
+                     parameters: [type: :string, optional: true],
+                     query: [type: :string],
+                     title: [type: :string],
+                     width: [type: :integer, optional: true]
+                   ]}}
+             ]
+           ]}
+      ],
+      title: [type: :string, optional: true]
+    ]
+  },
+  "crm.dashboards.restored" => %{
+    1 => [
+      dashboard_id: [type: :id]
+    ]
+  },
   "crm.messages.email_imported" => %{
     1 => [
       connected_account_id: [type: :id],

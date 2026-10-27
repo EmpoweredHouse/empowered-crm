@@ -143,13 +143,14 @@ defmodule CrmWeb.TaskLive do
     assigns = assign(assigns, :deleted, assigns.task.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:tasks}>
+    <Layouts.crm flash={@flash} current={:tasks} favorites={@favorites}>
       <.record_title
         eyebrow="Task"
         title={Records.name(@task.title, "Untitled task")}
         deleted={@deleted}
       >
         <:actions>
+          <.favorite_button kind="task" id={@task_id} favorites={@favorite_keys} />
           <.button
             :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_task")}
             id="edit-task"
