@@ -75,5 +75,12 @@ do not run on their own in tests, and a test that needs one drains it with
 
 ## This application's tests
 
-<!-- What holds for this application's tests beyond the above: fixtures and factories and where
-they live, outside systems and how they are stubbed, tests that are slow or need setup. -->
+- **API tests** use `CrmWeb.ApiCase` (`test/support/api_case.ex`): a member's credential and the
+  calls through `/api`.
+- **Page tests** use `CrmWeb.LiveCase` (`test/support/live_case.ex`): `signed_in/3` puts a
+  session `EhOsContract.Auth.Testing.sign_in/3` made into the conn, with every member capability or
+  `without/1` some; `given/3` sets records up through `CrmWeb.ContractCall`, as the pages do. A
+  page test checks that the page renders for a person holding the capabilities, hides an action
+  they lack, dispatches and shows the result, and shows a refused command's rule.
+- **The timeline is written after the commit**: a test that reads it calls
+  `EhOsContract.Testing.drain/0` first.

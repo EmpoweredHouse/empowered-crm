@@ -50,9 +50,8 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **The imports themselves.** `crm.messages` and `crm.calendar` declare what the mailbox and calendar
   imports record; signing in to the providers, fetching, and matching handles to people, which
   Twenty's sync and contact creation do, are still to be built.
-- **Creating people and companies from email** (Twenty's contact auto-creation), and the targets it
-  keeps in step with participants. Here a record's emails and meetings are found from their
-  participants when asked.
+- **Creating people and companies from email** (Twenty's contact auto-creation). Here a record's
+  emails and meetings are found from their participants when asked.
 - **Attachments, favorites, workflows, dashboards, email campaigns and call recordings**: Twenty's
   other objects, each a change of its own.
 

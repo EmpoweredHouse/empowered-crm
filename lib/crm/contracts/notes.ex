@@ -126,6 +126,10 @@ defmodule Crm.Contracts.Notes do
     param(:record_id, :id, label: "A company, a person or an opportunity")
   end
 
+  query :list_notes, "Notes, newest first", reads: :notes, by: :member do
+    param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
+  end
+
   query :find_note, "A note", reads: :notes, by: :member, returns: :one do
     param(:note_id, {:id, :note})
   end
@@ -216,6 +220,14 @@ defmodule Crm.Contracts.Notes do
     given(:deleted, %{note_id: "note-3"})
     query(:notes_of_record, %{record_id: "company-airbnb"})
     answers([%{note_id: "note-1", title: "Kick-off"}])
+  end
+
+  scenario "every note, and those in the trash apart" do
+    given(:created, %{note_id: "note-1", title: "Kick-off"})
+    given(:created, %{note_id: "note-2", title: "Pricing"})
+    given(:deleted, %{note_id: "note-2"})
+    query(:list_notes, %{in_trash: true})
+    answers([%{note_id: "note-2", title: "Pricing"}])
   end
 
   scenario "one note" do

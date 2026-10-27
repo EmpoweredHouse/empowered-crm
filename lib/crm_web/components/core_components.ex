@@ -95,7 +95,7 @@ defmodule CrmWeb.CoreComponents do
       <.button phx-click="go" variant="primary">Send!</.button>
       <.button navigate={~p"/"}>Home</.button>
   """
-  attr :rest, :global, include: ~w(href navigate patch method download name value disabled)
+  attr :rest, :global, include: ~w(href navigate patch method download name value disabled type)
   attr :class, :any
   attr :variant, :string, values: ~w(primary)
   slot :inner_block, required: true
@@ -354,8 +354,13 @@ defmodule CrmWeb.CoreComponents do
     default: &Function.identity/1,
     doc: "the function for mapping each row before calling the :col and :action slots"
 
+  attr :sorting, :map,
+    default: nil,
+    doc: "the table's `%{sort:, dir:, path:, params:}`, for columns given a `sort` key"
+
   slot :col, required: true do
     attr :label, :string
+    attr :sort, :string, doc: "the key its header sorts the table by, with `sorting`"
   end
 
   slot :action, doc: "the slot for showing user actions in the last table column"
@@ -370,7 +375,27 @@ defmodule CrmWeb.CoreComponents do
     <table class="table table-zebra">
       <thead>
         <tr>
-          <th :for={col <- @col}>{col[:label]}</th>
+          <th :for={col <- @col}>
+            <.link
+              :if={@sorting && col[:sort]}
+              id={"sort-#{col[:sort]}"}
+              patch={sort_path(@sorting, col[:sort])}
+              class="inline-flex items-center gap-1"
+            >
+              {col[:label]}
+              <.icon
+                :if={@sorting.sort == col[:sort]}
+                name={
+                  if(@sorting.dir == "desc",
+                    do: "hero-chevron-down-micro",
+                    else: "hero-chevron-up-micro"
+                  )
+                }
+                class="size-3"
+              />
+            </.link>
+            <span :if={!(@sorting && col[:sort])}>{col[:label]}</span>
+          </th>
           <th :if={@action != []}>
             <span class="sr-only">{gettext("Actions")}</span>
           </th>
@@ -396,6 +421,13 @@ defmodule CrmWeb.CoreComponents do
       </tbody>
     </table>
     """
+  end
+
+  # The path that sorts a table by `column`: the other way when it already sorts by it.
+  defp sort_path(%{sort: sort, dir: dir, path: path} = sorting, column) do
+    dir = if column == sort and dir == "asc", do: "desc", else: "asc"
+    params = Map.merge(Map.get(sorting, :params, %{}), %{"sort" => column, "dir" => dir})
+    path <> "?" <> URI.encode_query(params)
   end
 
   @doc """

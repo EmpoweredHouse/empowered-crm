@@ -29,6 +29,25 @@ defmodule CrmWeb.Router do
     get "/", AccessController, :show
   end
 
+  # The CRM's pages, acting as the person signed in through EHOS (`CrmWeb.ContractCall`).
+  scope "/", CrmWeb do
+    pipe_through [:browser, :signed_in]
+
+    live_session :crm, on_mount: CrmWeb.Live.SignedIn do
+      live "/companies", CompaniesLive
+      live "/companies/:id", CompanyLive
+      live "/people", PeopleLive
+      live "/people/:id", PersonLive
+      live "/opportunities", OpportunitiesLive
+      live "/opportunities/board", OpportunityBoardLive
+      live "/opportunities/:id", OpportunityLive
+      live "/notes", NotesLive
+      live "/notes/:id", NoteLive
+      live "/tasks", TasksLive
+      live "/tasks/:id", TaskLive
+    end
+  end
+
   scope "/api" do
     pipe_through :commands
 

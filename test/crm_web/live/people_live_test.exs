@@ -1,0 +1,80 @@
+defmodule CrmWeb.PeopleLiveTest do
+  use CrmWeb.LiveCase
+
+  test "a member adds a person at a company and lands on their page", %{conn: conn} do
+    company = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    {:ok, view, _html} = live(signed_in(conn), ~p"/people")
+
+    view |> element("#add-person") |> render_click()
+
+    {:ok, view, _html} =
+      view
+      |> form("#person-form",
+        person: %{
+          first_name: "Brian",
+          last_name: "Chesky",
+          email: "brian@airbnb.com",
+          company_id: company
+        }
+      )
+      |> render_submit()
+      |> follow_redirect(signed_in(conn))
+
+    assert view |> element("#record-title") |> render() =~ "Brian Chesky"
+    assert view |> element("#person-company") |> render() =~ "Airbnb"
+  end
+
+  test "the table filters by company", %{conn: conn} do
+    airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+
+    brian =
+      given("crm.add_person", %{name: %{first_name: "Brian"}, company_id: airbnb}, :person_id)
+
+    patrick = given("crm.add_person", %{name: %{first_name: "Patrick"}}, :person_id)
+
+    {:ok, view, _html} = live(signed_in(conn), ~p"/people")
+    assert has_element?(view, "#person-#{patrick}")
+
+    view |> form("#people-filter", %{company: airbnb}) |> render_change()
+    assert has_element?(view, "#person-#{brian}")
+    refute has_element?(view, "#person-#{patrick}")
+  end
+
+  test "a second person is refused the primary email of the first", %{conn: conn} do
+    given("crm.add_person", %{emails: %{primary_email: "brian@airbnb.com"}})
+    {:ok, view, _html} = live(signed_in(conn), ~p"/people")
+    view |> element("#add-person") |> render_click()
+
+    html =
+      view
+      |> form("#person-form", person: %{first_name: "B", email: "BRIAN@airbnb.com"})
+      |> render_submit()
+
+    assert html =~ "Two people never share a primary email"
+  end
+
+  test "a person's page moves them to a company, and deletes them", %{conn: conn} do
+    airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    id = given("crm.add_person", %{name: %{first_name: "Brian"}}, :person_id)
+    {:ok, view, _html} = live(signed_in(conn), ~p"/people/#{id}")
+
+    view |> form("#move-person", %{company_id: airbnb}) |> render_change()
+    assert view |> element("#person-company") |> render() =~ "Airbnb"
+
+    view |> element("#delete-person") |> render_click()
+    assert has_element?(view, "#record-in-trash")
+    refute has_element?(view, "#move-person")
+  end
+
+  test "a person without the capability cannot move them", %{conn: conn} do
+    id = given("crm.add_person", %{name: %{first_name: "Brian"}}, :person_id)
+
+    conn =
+      signed_in(conn, "member-ann", without(["crm.move_person_to_company", "crm.delete_person"]))
+
+    {:ok, view, _html} = live(conn, ~p"/people/#{id}")
+
+    refute has_element?(view, "#move-person")
+    refute has_element?(view, "#delete-person")
+  end
+end

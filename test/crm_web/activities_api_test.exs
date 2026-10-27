@@ -73,6 +73,8 @@ defmodule CrmWeb.ActivitiesApiTest do
     assert [] = rows(query(token, "crm.notes_of_record", %{record_id: company}))
 
     accepted(command(token, "crm.delete_note", %{note_id: id}))
+    assert [] = rows(query(token, "crm.list_notes", %{}))
+    assert [%{"note_id" => ^id}] = rows(query(token, "crm.list_notes", %{in_trash: true}))
     accepted(command(token, "crm.restore_note", %{note_id: id}))
     assert %{"title" => "Kick-off call"} = row(query(token, "crm.find_note", %{note_id: id}))
   end
@@ -106,7 +108,10 @@ defmodule CrmWeb.ActivitiesApiTest do
              rows(query(token, "crm.tasks_of_assignee", %{assignee_id: "member-ana"}))
 
     accepted(command(token, "crm.unlink_task", %{task_id: id, company_id: company}))
+    assert [%{"task_id" => ^id}] = rows(query(token, "crm.list_tasks", %{status: "done"}))
+    assert [] = rows(query(token, "crm.list_tasks", %{status: "todo"}))
     accepted(command(token, "crm.delete_task", %{task_id: id}))
+    assert [%{"task_id" => ^id}] = rows(query(token, "crm.list_tasks", %{in_trash: true}))
     accepted(command(token, "crm.restore_task", %{task_id: id}))
     assert %{"assignee_id" => "member-ana"} = row(query(token, "crm.find_task", %{task_id: id}))
   end

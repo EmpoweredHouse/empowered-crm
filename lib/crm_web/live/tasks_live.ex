@@ -1,0 +1,208 @@
+defmodule CrmWeb.TasksLive do
+  @moduledoc """
+  Every task, as a table: searched by title, filtered by status and to the signed-in member's
+  own, sorted by a column, and the trash, from where a task is restored. A task is created here,
+  given to its creator, and opened on its own page; it is marked done from the table.
+  """
+
+  use CrmWeb, :live_view
+
+  alias CrmWeb.ContractCall
+  alias CrmWeb.Live.{Labels, Records}
+
+  @sorts ~w(title status due assignee)
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok,
+     socket
+     |> assign(:page_title, "Tasks")
+     |> assign(:adding, false)
+     |> assign(:form, blank_form())
+     |> stream_configure(:tasks, dom_id: &"task-#{&1.task_id}")}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    {:noreply,
+     socket
+     |> assign(:trash, params["trash"] == "true")
+     |> assign(:q, params["q"] || "")
+     |> assign(:status, Labels.parse(:task_status, params["status"]))
+     |> assign(:mine, params["mine"] == "true")
+     |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "due"))
+     |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
+     |> assign(:params, Map.take(params, ~w(q sort dir trash status mine)))
+     |> load()}
+  end
+
+  defp load(socket) do
+    %{trash: trash, q: q, sort: sort, dir: dir, status: status, mine: mine, actor: actor} =
+      socket.assigns
+
+    rows =
+      socket
+      |> ContractCall.rows("crm.list_tasks", %{in_trash: trash, status: status})
+      |> Enum.filter(&(not mine or &1.assignee_id == actor.subject))
+      |> Records.search(q, &[&1.title, Records.get(&1.body, :markdown)])
+      |> Records.sort(key(sort), dir)
+
+    socket |> assign(:count, length(rows)) |> stream(:tasks, rows, reset: true)
+  end
+
+  defp key("title"), do: & &1.title
+
+  defp key("status") do
+    statuses = Enum.map(Labels.choices(:task_status), &elem(&1, 0))
+    &Enum.find_index(statuses, fn status -> status == &1.status end)
+  end
+
+  defp key("due"), do: & &1.due_at
+  defp key("assignee"), do: & &1.assignee_id
+
+  @impl true
+  def handle_event("search", %{"q" => q}, socket),
+    do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
+
+  def handle_event("filter", params, socket) do
+    params =
+      socket.assigns.params
+      |> Map.put("status", params["status"])
+      |> Map.put("mine", if(params["mine"] == "true", do: "true"))
+
+    {:noreply, push_patch(socket, to: path(params))}
+  end
+
+  def handle_event("toggle_add", _params, socket),
+    do: {:noreply, assign(socket, adding: !socket.assigns.adding, form: blank_form())}
+
+  def handle_event("add", %{"task" => params}, socket) do
+    input = %{
+      title: Records.blank(params["title"]),
+      due_at: Records.date(params["due"]),
+      assignee_id: socket.assigns.actor.subject
+    }
+
+    case ContractCall.command(socket, "crm.create_task", input) do
+      {:ok, _receipt} ->
+        {:noreply, socket |> put_flash(:info, "Task created") |> assign(:adding, false) |> load()}
+
+      {:error, message} ->
+        {:noreply,
+         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :task))}
+    end
+  end
+
+  def handle_event("complete", %{"id" => id, "status" => status}, socket) do
+    case ContractCall.command(socket, "crm.change_task_status", %{task_id: id, status: status}) do
+      {:ok, _} -> {:noreply, load(socket)}
+      {:error, message} -> {:noreply, socket |> put_flash(:error, message) |> load()}
+    end
+  end
+
+  def handle_event("restore", %{"id" => id}, socket) do
+    case ContractCall.command(socket, "crm.restore_task", %{task_id: id}) do
+      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Task restored") |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  defp blank_form, do: to_form(%{"title" => "", "due" => ""}, as: :task)
+
+  defp path(params) do
+    query = params |> Enum.reject(fn {_k, v} -> v in [nil, ""] end) |> URI.encode_query()
+    if query == "", do: ~p"/tasks", else: "/tasks?" <> query
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.crm flash={@flash} current={:tasks}>
+      <.header>
+        {if(@trash, do: "Tasks in the trash", else: "Tasks")}
+        <:subtitle>{@count} {if(@count == 1, do: "task", else: "tasks")}</:subtitle>
+      </.header>
+
+      <.toolbar id="tasks-toolbar" q={@q} trash={@trash} path={~p"/tasks"} params={@params}>
+        <.form for={%{}} id="tasks-filter" phx-change="filter" class="flex items-center gap-3">
+          <.input
+            type="select"
+            name="status"
+            value={@status && Atom.to_string(@status)}
+            options={[{"Every status", ""} | Labels.options(:task_status)]}
+          />
+          <.input type="checkbox" name="mine" value={@mine} label="Mine" />
+        </.form>
+        <:actions>
+          <.button
+            :if={!@trash && ContractCall.can?(@actor, "crm.create_task")}
+            id="add-task"
+            phx-click="toggle_add"
+            variant="primary"
+          >
+            Create a task
+          </.button>
+        </:actions>
+      </.toolbar>
+
+      <.form
+        :if={@adding}
+        for={@form}
+        id="task-form"
+        phx-submit="add"
+        class="flex flex-wrap items-end gap-3 rounded border border-line-faint bg-surface-1 p-4"
+      >
+        <.input field={@form[:title]} label="Task" />
+        <.input field={@form[:due]} type="date" label="Due" />
+        <.button id="task-form-submit" variant="primary">Create</.button>
+        <.button type="button" phx-click="toggle_add">Cancel</.button>
+      </.form>
+
+      <.empty :if={@count == 0} id="tasks-empty">
+        {if(@trash, do: "The trash is empty.", else: "No tasks match.")}
+      </.empty>
+
+      <.table
+        id="tasks"
+        rows={@streams.tasks}
+        sorting={%{sort: @sort, dir: @dir, path: ~p"/tasks", params: @params}}
+        row_click={fn {_id, t} -> JS.navigate(~p"/tasks/#{t.task_id}") end}
+      >
+        <:col :let={{_id, task}} label="Task" sort="title">
+          {Records.name(task.title, "Untitled task")}
+        </:col>
+        <:col :let={{_id, task}} label="Status" sort="status">
+          <span class="badge">{Labels.status(task.status)}</span>
+        </:col>
+        <:col :let={{_id, task}} label="Due" sort="due">{Records.day(task.due_at)}</:col>
+        <:col :let={{_id, task}} label="Assignee" sort="assignee">
+          <span class="eh-record">{task.assignee_id}</span>
+        </:col>
+        <:action :let={{_id, task}}>
+          <.button
+            :if={
+              !@trash && task.status != :done && ContractCall.can?(@actor, "crm.change_task_status")
+            }
+            id={"complete-#{task.task_id}"}
+            phx-click="complete"
+            phx-value-id={task.task_id}
+            phx-value-status="done"
+            class="btn btn-sm"
+          >
+            Done
+          </.button>
+          <.button
+            :if={@trash && ContractCall.can?(@actor, "crm.restore_task")}
+            id={"restore-#{task.task_id}"}
+            phx-click="restore"
+            phx-value-id={task.task_id}
+            class="btn btn-sm"
+          >
+            Restore
+          </.button>
+        </:action>
+      </.table>
+    </Layouts.crm>
+    """
+  end
+end

@@ -73,6 +73,71 @@ defmodule CrmWeb.Layouts do
   end
 
   @doc """
+  The CRM's pages: the objects down the side, the page beside them. `current` names the
+  object whose pages are open, and marks it.
+
+      <Layouts.crm flash={@flash} current={:companies}>
+        <h1>Companies</h1>
+      </Layouts.crm>
+  """
+  attr :flash, :map, required: true, doc: "the map of flash messages"
+  attr :current, :atom, default: nil, doc: "the object whose pages are open"
+  slot :inner_block, required: true
+
+  def crm(assigns) do
+    assigns =
+      assign(assigns, :sections, [
+        {:companies, "Companies", ~p"/companies", "hero-building-office-2"},
+        {:people, "People", ~p"/people", "hero-user"},
+        {:opportunities, "Opportunities", ~p"/opportunities", "hero-currency-dollar"},
+        {:notes, "Notes", ~p"/notes", "hero-document-text"},
+        {:tasks, "Tasks", ~p"/tasks", "hero-check-circle"}
+      ])
+
+    ~H"""
+    <div class="flex min-h-[calc(100vh-3rem)]">
+      <nav
+        id="crm-nav"
+        aria-label="Objects"
+        class="w-56 shrink-0 border-r border-line-faint bg-surface-1 px-3 py-6"
+      >
+        <a href="/" class="mb-6 block px-3 eh-h3">Crm</a>
+        <ul class="space-y-1">
+          <li :for={{key, label, path, icon} <- @sections}>
+            <.link
+              id={"nav-#{key}"}
+              navigate={path}
+              aria-current={if(@current == key, do: "page")}
+              class={[
+                "flex items-center gap-2 rounded px-3 py-2 eh-body transition-colors",
+                if(@current == key,
+                  do: "bg-surface-2 text-fg",
+                  else: "text-fg-secondary hover:bg-surface-2 hover:text-fg"
+                )
+              ]}
+            >
+              <.icon name={icon} class="size-4" />
+              {label}
+            </.link>
+          </li>
+        </ul>
+        <div class="mt-8 px-3">
+          <.theme_toggle />
+        </div>
+      </nav>
+
+      <main class="min-w-0 flex-1 px-6 py-8 lg:px-10">
+        <div class="mx-auto max-w-6xl space-y-6">
+          {render_slot(@inner_block)}
+        </div>
+      </main>
+    </div>
+
+    <.flash_group flash={@flash} />
+    """
+  end
+
+  @doc """
   Shows the flash group with standard titles and content.
 
   ## Examples

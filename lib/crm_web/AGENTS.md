@@ -33,4 +33,15 @@ rewrites it. Write this application's own rules below it.
 
 ## This application's web layer
 
-<!-- What holds for this application's pages and API beyond the rules above. -->
+- **A page calls a contract only through `CrmWeb.ContractCall`**: `EhOsContract.call/3` as the
+  signed-in person, read again from the session on every call, so the engine asks EHOS's grant as
+  it does for `/api`. A page never dispatches a struct or reads a read model's table itself.
+- **A control a person's roles do not grant is not shown** (`ContractCall.can?/2`); the engine
+  refuses it anyway, and a refusal is shown as the rule's label.
+- **The pages are LiveViews in `live/`, in the `live_session` behind `:browser` and `:signed_in`**,
+  whose `on_mount` (`CrmWeb.Live.SignedIn`) assigns the actor. Each renders `Layouts.crm`.
+- **Search, sorting and filters a query does not take are the page's**, over what the query
+  answers (`CrmWeb.Live.Records`); a filter that must scale becomes a query parameter, in the
+  contract.
+- **A record page's tabs are `CrmWeb.Live.RecordTabs`**, which handles their events through a hook
+  on the page, so the company, person and opportunity pages share them.

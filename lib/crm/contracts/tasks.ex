@@ -181,6 +181,11 @@ defmodule Crm.Contracts.Tasks do
     param(:status, :task_status, optional: true, label: "Only the ones in this status")
   end
 
+  query :list_tasks, "Tasks, soonest due first", reads: :tasks, by: :member do
+    param(:status, :task_status, optional: true, label: "Only the ones in this status")
+    param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
+  end
+
   query :find_task, "A task", reads: :tasks, by: :member, returns: :one do
     param(:task_id, {:id, :task})
   end
@@ -292,6 +297,16 @@ defmodule Crm.Contracts.Tasks do
     given(:created, %{task_id: "task-2", title: "Mail", status: :todo, assignee_id: "member-tim"})
     given(:status_changed, %{task_id: "task-2", status: :done})
     query(:tasks_of_assignee, %{assignee_id: "member-tim", status: :todo})
+    answers([%{task_id: "task-1"}])
+  end
+
+  scenario "every task to do, and not those done or in the trash" do
+    given(:created, %{task_id: "task-1", title: "Call", status: :todo})
+    given(:created, %{task_id: "task-2", title: "Mail", status: :todo})
+    given(:status_changed, %{task_id: "task-2", status: :done})
+    given(:created, %{task_id: "task-3", title: "Old", status: :todo})
+    given(:deleted, %{task_id: "task-3"})
+    query(:list_tasks, %{status: :todo})
     answers([%{task_id: "task-1"}])
   end
 

@@ -1,0 +1,270 @@
+defmodule CrmWeb.OpportunityLive do
+  @moduledoc """
+  An opportunity's page: its details, changed in place; its stage, moved here; its owner; and
+  its timeline, notes, tasks, emails and meetings (`CrmWeb.Live.RecordTabs`). From here it is
+  deleted to the trash, and restored from it.
+  """
+
+  use CrmWeb, :live_view
+
+  alias CrmWeb.ContractCall
+  alias CrmWeb.Live.{Labels, Records, RecordTabs}
+
+  @impl true
+  def mount(%{"id" => id}, _session, socket) do
+    socket = socket |> assign(:opportunity_id, id) |> assign(:editing, false) |> load()
+
+    case socket.assigns.opportunity do
+      nil ->
+        {:ok,
+         socket
+         |> put_flash(:error, "No such opportunity")
+         |> push_navigate(to: ~p"/opportunities")}
+
+      opportunity ->
+        {:ok,
+         socket
+         |> assign(:page_title, Records.name(opportunity.name, "Opportunity"))
+         |> CrmWeb.OpportunitiesLive.assign_choices()
+         |> RecordTabs.mount(:opportunity, id)}
+    end
+  end
+
+  defp load(socket) do
+    id = socket.assigns.opportunity_id
+    opportunity = ContractCall.row(socket, "crm.find_opportunity", %{opportunity_id: id})
+    assign(socket, :opportunity, opportunity)
+  end
+
+  @impl true
+  def handle_event("edit", _params, socket),
+    do: {:noreply, assign(socket, editing: true, form: edit_form(socket.assigns.opportunity))}
+
+  def handle_event("cancel", _params, socket), do: {:noreply, assign(socket, :editing, false)}
+
+  def handle_event("save", %{"opportunity" => params}, socket) do
+    input = %{
+      opportunity_id: socket.assigns.opportunity_id,
+      name: Records.blank(params["name"]),
+      amount: Records.money(params["amount"], params["currency"]),
+      close_date: Records.date(params["close_date"]),
+      company_id: Records.blank(params["company_id"]),
+      point_of_contact_id: Records.blank(params["point_of_contact_id"])
+    }
+
+    case ContractCall.command(socket, "crm.edit_opportunity", input) do
+      {:ok, _receipt} ->
+        {:noreply,
+         socket |> put_flash(:info, "Opportunity changed") |> assign(:editing, false) |> load()}
+
+      {:error, message} ->
+        {:noreply,
+         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :opportunity))}
+    end
+  end
+
+  def handle_event("move", %{"stage" => stage}, socket),
+    do:
+      command(
+        socket,
+        "crm.move_opportunity",
+        %{
+          opportunity_id: socket.assigns.opportunity_id,
+          stage: Labels.parse(:opportunity_stage, stage)
+        },
+        "Stage changed"
+      )
+
+  def handle_event("owner", %{"to" => to}, socket) do
+    owner = if to == "me", do: socket.assigns.actor.subject
+
+    command(
+      socket,
+      "crm.assign_opportunity_owner",
+      %{opportunity_id: socket.assigns.opportunity_id, owner_id: owner},
+      "Owner changed"
+    )
+  end
+
+  def handle_event("delete", _params, socket),
+    do:
+      command(
+        socket,
+        "crm.delete_opportunity",
+        %{opportunity_id: socket.assigns.opportunity_id},
+        "Opportunity deleted to the trash"
+      )
+
+  def handle_event("restore", _params, socket),
+    do:
+      command(
+        socket,
+        "crm.restore_opportunity",
+        %{opportunity_id: socket.assigns.opportunity_id},
+        "Opportunity restored"
+      )
+
+  defp command(socket, name, input, done) do
+    case ContractCall.command(socket, name, input) do
+      {:ok, _receipt} ->
+        {:noreply, socket |> put_flash(:info, done) |> load() |> RecordTabs.load()}
+
+      {:error, message} ->
+        {:noreply, socket |> put_flash(:error, message) |> load()}
+    end
+  end
+
+  defp edit_form(opportunity) do
+    to_form(
+      %{
+        "name" => opportunity.name,
+        "amount" => Records.amount(opportunity.amount),
+        "currency" => Records.get(opportunity.amount, :currency_code) || "USD",
+        "close_date" => Records.day(opportunity.close_date),
+        "company_id" => opportunity.company_id || "",
+        "point_of_contact_id" => opportunity.point_of_contact_id || ""
+      },
+      as: :opportunity
+    )
+  end
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :deleted, assigns.opportunity.deleted_at != nil)
+
+    ~H"""
+    <Layouts.crm flash={@flash} current={:opportunities}>
+      <.record_title
+        eyebrow="Opportunity"
+        title={Records.name(@opportunity.name, "Unnamed opportunity")}
+        deleted={@deleted}
+      >
+        <:actions>
+          <.button
+            :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_opportunity")}
+            id="edit-opportunity"
+            phx-click="edit"
+          >
+            Edit
+          </.button>
+          <.button
+            :if={!@deleted && ContractCall.can?(@actor, "crm.delete_opportunity")}
+            id="delete-opportunity"
+            phx-click="delete"
+            data-confirm="Delete this opportunity to the trash?"
+          >
+            Delete
+          </.button>
+          <.button
+            :if={@deleted && ContractCall.can?(@actor, "crm.restore_opportunity")}
+            id="restore-opportunity"
+            phx-click="restore"
+            variant="primary"
+          >
+            Restore
+          </.button>
+        </:actions>
+      </.record_title>
+
+      <.form
+        :if={@editing}
+        for={@form}
+        id="opportunity-form"
+        phx-submit="save"
+        class="grid gap-3 rounded border border-line-faint bg-surface-1 p-4 sm:grid-cols-2"
+      >
+        <.input field={@form[:name]} label="Name" />
+        <.input field={@form[:close_date]} type="date" label="Close date" />
+        <div class="flex gap-2">
+          <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
+          <.input field={@form[:currency]} label="Currency" maxlength="3" class="input w-20" />
+        </div>
+        <.input field={@form[:company_id]} type="select" label="Company" options={@company_options} />
+        <.input
+          field={@form[:point_of_contact_id]}
+          type="select"
+          label="Point of contact"
+          options={@person_options}
+        />
+        <div class="flex gap-2 sm:col-span-2">
+          <.button id="opportunity-form-submit" variant="primary">Save</.button>
+          <.button type="button" phx-click="cancel">Cancel</.button>
+        </div>
+      </.form>
+
+      <.list :if={!@editing}>
+        <:item title="Stage">
+          <span id="opportunity-stage" class="badge">{Labels.stage(@opportunity.stage)}</span>
+          <.form
+            :if={!@deleted && ContractCall.can?(@actor, "crm.move_opportunity")}
+            for={%{}}
+            id="move-opportunity"
+            phx-change="move"
+            class="mt-2 w-48"
+          >
+            <.input
+              type="select"
+              name="stage"
+              value={Atom.to_string(@opportunity.stage)}
+              options={Labels.options(:opportunity_stage)}
+            />
+          </.form>
+        </:item>
+        <:item title="Amount">{Records.money(@opportunity.amount)}</:item>
+        <:item title="Close date">{Records.day(@opportunity.close_date)}</:item>
+        <:item title="Company">
+          <.link
+            :if={@opportunity.company_id}
+            navigate={~p"/companies/#{@opportunity.company_id}"}
+            id="opportunity-company"
+          >
+            {@companies[@opportunity.company_id] || "Unnamed company"}
+          </.link>
+        </:item>
+        <:item title="Point of contact">
+          <.link
+            :if={@opportunity.point_of_contact_id}
+            navigate={~p"/people/#{@opportunity.point_of_contact_id}"}
+            id="opportunity-contact"
+          >
+            {@people[@opportunity.point_of_contact_id] || "Unknown person"}
+          </.link>
+        </:item>
+        <:item title="Owner">
+          <span id="opportunity-owner" class="eh-record">{@opportunity.owner_id || "Nobody"}</span>
+          <span :if={!@deleted && ContractCall.can?(@actor, "crm.assign_opportunity_owner")}>
+            <button
+              :if={@opportunity.owner_id != @actor.subject}
+              id="owner-me"
+              type="button"
+              phx-click="owner"
+              phx-value-to="me"
+              class="btn btn-ghost btn-xs"
+            >
+              Make me the owner
+            </button>
+            <button
+              :if={@opportunity.owner_id}
+              id="owner-none"
+              type="button"
+              phx-click="owner"
+              phx-value-to="nobody"
+              class="btn btn-ghost btn-xs"
+            >
+              Remove the owner
+            </button>
+          </span>
+        </:item>
+      </.list>
+
+      <RecordTabs.tabs
+        tab={@tab}
+        rows={@tab_rows}
+        actor={@actor}
+        note_form={@note_form}
+        task_form={@task_form}
+      />
+    </Layouts.crm>
+    """
+  end
+end

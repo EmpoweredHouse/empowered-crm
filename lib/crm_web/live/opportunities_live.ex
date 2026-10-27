@@ -1,0 +1,283 @@
+defmodule CrmWeb.OpportunitiesLive do
+  @moduledoc """
+  The opportunities, as a table: searched by name, filtered by stage and company, sorted by a
+  column, and the trash, from where one is restored. An opportunity is created here, and opened
+  on its own page; `CrmWeb.OpportunityBoardLive` shows the same ones by stage.
+  """
+
+  use CrmWeb, :live_view
+
+  alias CrmWeb.ContractCall
+  alias CrmWeb.Live.{Labels, Records}
+
+  @sorts ~w(name amount stage close company added)
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok,
+     socket
+     |> assign(:page_title, "Opportunities")
+     |> assign(:adding, false)
+     |> assign(:form, blank_form())
+     |> assign_choices()
+     |> stream_configure(:opportunities, dom_id: &"opportunity-#{&1.opportunity_id}")}
+  end
+
+  @doc false
+  def assign_choices(socket) do
+    companies = ContractCall.rows(socket, "crm.list_companies")
+    people = ContractCall.rows(socket, "crm.list_people")
+
+    socket
+    |> assign(:companies, Map.new(companies, &{&1.company_id, &1.name}))
+    |> assign(:people, Map.new(people, &{&1.person_id, Records.person_name(&1)}))
+    |> assign(:company_options, CrmWeb.PeopleLive.company_options(companies))
+    |> assign(
+      :person_options,
+      [{"Nobody", ""} | for(p <- people, do: {Records.person_name(p), p.person_id})]
+    )
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    {:noreply,
+     socket
+     |> assign(:trash, params["trash"] == "true")
+     |> assign(:q, params["q"] || "")
+     |> assign(:stage, Labels.parse(:opportunity_stage, params["stage"]))
+     |> assign(:company, Records.blank(params["company"]))
+     |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
+     |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
+     |> assign(:params, Map.take(params, ~w(q sort dir trash stage company)))
+     |> load()}
+  end
+
+  defp load(socket) do
+    %{trash: trash, q: q, sort: sort, dir: dir, stage: stage, company: company} = socket.assigns
+
+    rows =
+      socket
+      |> ContractCall.rows("crm.list_opportunities", %{
+        in_trash: trash,
+        stage: stage,
+        company_id: company
+      })
+      |> Records.search(q, &[&1.name, socket.assigns.companies[&1.company_id]])
+      |> Records.sort(key(sort, socket.assigns.companies), dir)
+
+    socket |> assign(:count, length(rows)) |> stream(:opportunities, rows, reset: true)
+  end
+
+  defp key("name", _), do: & &1.name
+  defp key("amount", _), do: &Records.get(&1.amount, :amount_micros)
+
+  defp key("stage", _) do
+    stages = Enum.map(Labels.choices(:opportunity_stage), &elem(&1, 0))
+    &Enum.find_index(stages, fn stage -> stage == &1.stage end)
+  end
+
+  defp key("close", _), do: & &1.close_date
+  defp key("company", companies), do: &companies[&1.company_id]
+  defp key("added", _), do: & &1.added_at
+
+  @impl true
+  def handle_event("search", %{"q" => q}, socket),
+    do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
+
+  def handle_event("filter", params, socket) do
+    params =
+      Map.merge(socket.assigns.params, Map.take(params, ["stage", "company"]))
+
+    {:noreply, push_patch(socket, to: path(params))}
+  end
+
+  def handle_event("toggle_add", _params, socket),
+    do: {:noreply, assign(socket, adding: !socket.assigns.adding, form: blank_form())}
+
+  def handle_event("add", %{"opportunity" => params}, socket) do
+    case ContractCall.command(socket, "crm.create_opportunity", input(params, socket)) do
+      {:ok, receipt} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Opportunity created")
+         |> push_navigate(to: ~p"/opportunities/#{receipt.identity.opportunity_id}")}
+
+      {:error, message} ->
+        {:noreply,
+         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :opportunity))}
+    end
+  end
+
+  def handle_event("restore", %{"id" => id}, socket) do
+    case ContractCall.command(socket, "crm.restore_opportunity", %{opportunity_id: id}) do
+      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Opportunity restored") |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  @doc "A new opportunity's command, from the form's `params`."
+  def input(params, socket) do
+    %{
+      name: Records.blank(params["name"]),
+      amount: Records.money(params["amount"], params["currency"]),
+      close_date: Records.date(params["close_date"]),
+      stage: Labels.parse(:opportunity_stage, params["stage"]),
+      company_id: Records.blank(params["company_id"]),
+      point_of_contact_id: Records.blank(params["point_of_contact_id"]),
+      owner_id: if(params["mine"] == "true", do: socket.assigns.actor.subject)
+    }
+  end
+
+  @doc false
+  def blank_form(stage \\ "new"),
+    do:
+      to_form(
+        %{
+          "name" => "",
+          "amount" => "",
+          "currency" => "USD",
+          "close_date" => "",
+          "stage" => stage,
+          "company_id" => "",
+          "point_of_contact_id" => "",
+          "mine" => "true"
+        },
+        as: :opportunity
+      )
+
+  defp path(params) do
+    query = params |> Enum.reject(fn {_k, v} -> v in [nil, ""] end) |> URI.encode_query()
+    if query == "", do: ~p"/opportunities", else: "/opportunities?" <> query
+  end
+
+  @doc "The form that creates an opportunity, here and on the board."
+  attr :form, :any, required: true
+  attr :company_options, :list, required: true
+  attr :person_options, :list, required: true
+
+  def opportunity_form(assigns) do
+    ~H"""
+    <.form
+      for={@form}
+      id="opportunity-form"
+      phx-submit="add"
+      class="grid gap-3 rounded border border-line-faint bg-surface-1 p-4 sm:grid-cols-2"
+    >
+      <.input field={@form[:name]} label="Name" />
+      <.input
+        field={@form[:stage]}
+        type="select"
+        label="Stage"
+        options={Labels.options(:opportunity_stage)}
+      />
+      <div class="flex gap-2">
+        <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
+        <.input field={@form[:currency]} label="Currency" maxlength="3" class="input w-20" />
+      </div>
+      <.input field={@form[:close_date]} type="date" label="Close date" />
+      <.input field={@form[:company_id]} type="select" label="Company" options={@company_options} />
+      <.input
+        field={@form[:point_of_contact_id]}
+        type="select"
+        label="Point of contact"
+        options={@person_options}
+      />
+      <.input field={@form[:mine]} type="checkbox" label="I own it" />
+      <div class="flex gap-2 sm:col-span-2">
+        <.button id="opportunity-form-submit" variant="primary">Create</.button>
+        <.button type="button" phx-click="toggle_add">Cancel</.button>
+      </div>
+    </.form>
+    """
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.crm flash={@flash} current={:opportunities}>
+      <.header>
+        {if(@trash, do: "Opportunities in the trash", else: "Opportunities")}
+        <:subtitle>
+          {@count} {if(@count == 1, do: "opportunity", else: "opportunities")} ·
+          <.link navigate={~p"/opportunities/board"} id="to-board" class="text-accent-ink">
+            By stage
+          </.link>
+        </:subtitle>
+      </.header>
+
+      <.toolbar
+        id="opportunities-toolbar"
+        q={@q}
+        trash={@trash}
+        path={~p"/opportunities"}
+        params={@params}
+      >
+        <.form for={%{}} id="opportunities-filter" phx-change="filter" class="flex gap-2">
+          <.input
+            type="select"
+            name="stage"
+            value={@stage && Atom.to_string(@stage)}
+            options={[{"Every stage", ""} | Labels.options(:opportunity_stage)]}
+          />
+          <.input
+            type="select"
+            name="company"
+            value={@company || ""}
+            options={[{"Every company", ""} | tl(@company_options)]}
+          />
+        </.form>
+        <:actions>
+          <.button
+            :if={!@trash && ContractCall.can?(@actor, "crm.create_opportunity")}
+            id="add-opportunity"
+            phx-click="toggle_add"
+            variant="primary"
+          >
+            Create an opportunity
+          </.button>
+        </:actions>
+      </.toolbar>
+
+      <.opportunity_form
+        :if={@adding}
+        form={@form}
+        company_options={@company_options}
+        person_options={@person_options}
+      />
+
+      <.empty :if={@count == 0} id="opportunities-empty">
+        {if(@trash, do: "The trash is empty.", else: "No opportunities match.")}
+      </.empty>
+
+      <.table
+        id="opportunities"
+        rows={@streams.opportunities}
+        sorting={%{sort: @sort, dir: @dir, path: ~p"/opportunities", params: @params}}
+        row_click={fn {_id, o} -> JS.navigate(~p"/opportunities/#{o.opportunity_id}") end}
+      >
+        <:col :let={{_id, o}} label="Name" sort="name">
+          {Records.name(o.name, "Unnamed opportunity")}
+        </:col>
+        <:col :let={{_id, o}} label="Amount" sort="amount">{Records.money(o.amount)}</:col>
+        <:col :let={{_id, o}} label="Stage" sort="stage">
+          <span class="badge">{Labels.stage(o.stage)}</span>
+        </:col>
+        <:col :let={{_id, o}} label="Close date" sort="close">{Records.day(o.close_date)}</:col>
+        <:col :let={{_id, o}} label="Company" sort="company">{@companies[o.company_id]}</:col>
+        <:col :let={{_id, o}} label="Point of contact">{@people[o.point_of_contact_id]}</:col>
+        <:action :let={{_id, o}}>
+          <.button
+            :if={@trash && ContractCall.can?(@actor, "crm.restore_opportunity")}
+            id={"restore-#{o.opportunity_id}"}
+            phx-click="restore"
+            phx-value-id={o.opportunity_id}
+            class="btn btn-sm"
+          >
+            Restore
+          </.button>
+        </:action>
+      </.table>
+    </Layouts.crm>
+    """
+  end
+end
