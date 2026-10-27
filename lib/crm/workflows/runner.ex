@@ -50,10 +50,25 @@ defmodule Crm.Workflows.Runner do
       "steps" => %{}
     }
 
-    Crm.Repo.insert_all("workflow_run_contexts", [%{run_id: run.run_id, context: context}],
-      on_conflict: :nothing
-    )
+    # The run's row says it started: what starts it again, a trigger read twice or an effect
+    # delivered again, finds the row and starts nothing, even once the run has ended. The row and
+    # the run's first job are written together, or neither is.
+    {:ok, _} =
+      Crm.Repo.transaction(fn ->
+        case Crm.Repo.insert_all(
+               "workflow_run_contexts",
+               [%{run_id: run.run_id, context: context}],
+               on_conflict: :nothing
+             ) do
+          {0, _} -> :ok
+          {1, _} -> {:ok, _job} = enqueue(run)
+        end
+      end)
 
+    :ok
+  end
+
+  defp enqueue(run) do
     Oban.insert(
       new(%{
         run_id: run.run_id,

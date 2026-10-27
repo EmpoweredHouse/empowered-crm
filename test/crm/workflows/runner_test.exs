@@ -134,6 +134,24 @@ defmodule Crm.Workflows.RunnerTest do
     assert [%{title: "Later"}] = tasks()
   end
 
+  test "a run started again once it ended does nothing again" do
+    {w, v} =
+      workflow(%{kind: :manual}, [
+        %{kind: :send_email, to: "brian@airbnb.com", subject: "Hi", text: "Hello"}
+      ])
+
+    run = %{run_id: "run-1", workflow_id: w, version_id: v, trigger: :manual}
+    Crm.Workflows.Runner.start(run)
+    run_jobs()
+    assert_received {:delivered, _message}
+    assert [%{status: :completed}] = runs(w)
+
+    # The effect that starts a triggered run is delivered at least once.
+    Crm.Workflows.Runner.start(run)
+    run_jobs()
+    refute_received {:delivered, _message}
+  end
+
   test "a workflow without an active version is not triggered; activating another puts one aside" do
     %{workflow_id: w} = cmd("crm.create_workflow", %{name: "Follow up"})
 
