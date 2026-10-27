@@ -3,6 +3,8 @@ defmodule Crm.Workflows.RunnerTest do
   use Oban.Testing, repo: Crm.Repo
   use EhOsContract.Auth.Testing
 
+  import Ecto.Query
+
   alias CrmWeb.ContractCall
   alias EhOsContract.Actor
 
@@ -72,6 +74,27 @@ defmodule Crm.Workflows.RunnerTest do
     perform_job(Crm.Workflows.Triggers, %{})
     run_jobs()
     assert [_one] = runs(w)
+  end
+
+  test "an event the timeline writes late, after the trigger read past its time, still starts a run" do
+    {w, _v} =
+      workflow(%{kind: :record_event, event: "company.added"}, [
+        %{kind: :create_record, capability: "crm.create_task", input: ~s({"title": "Call"})}
+      ])
+
+    perform_job(Crm.Workflows.Triggers, %{})
+    %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
+    EhOsContract.Testing.drain()
+
+    # It happened before the trigger last read, and was written to the timeline only now.
+    Crm.Repo.update_all(
+      from(a in "timeline_activities", where: a.record_id == ^company),
+      set: [happened_at: DateTime.add(DateTime.utc_now(), -120)]
+    )
+
+    perform_job(Crm.Workflows.Triggers, %{})
+    run_jobs()
+    assert [%{status: :completed}] = runs(w)
   end
 
   test "a step a rule refuses fails the run with the rule's name" do

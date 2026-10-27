@@ -1,10 +1,10 @@
 defmodule Crm.Workflows.Triggers do
   @moduledoc """
   The triggers that fire by themselves, once a minute (Oban's cron): a record's event, read from
-  the timeline after the position this job kept, and a schedule, a crontab line in UTC. Each
-  starts a run of the active version whose trigger it is, keyed by what fired it, so a minute
-  read twice starts nothing twice. The timeline is written after its events commit, so an event
-  starts its run within a minute or two of it.
+  the timeline as it is written, and a schedule, a crontab line in UTC. Each starts a run of the
+  active version whose trigger it is, keyed by what fired it, so what is read twice starts
+  nothing twice. The timeline is written after its events commit, so an event starts its run
+  within a minute or two of it.
   """
 
   use Oban.Worker, queue: :workflows, max_attempts: 1, unique: [period: 50]
@@ -13,6 +13,9 @@ defmodule Crm.Workflows.Triggers do
 
   alias Crm.ReadModels
   alias Crm.Workflows.{Runner, Tables}
+
+  # How far back each run reads the timeline again, for rows written late.
+  @window 15 * 60
 
   @impl Oban.Worker
   def perform(_job) do
@@ -31,13 +34,19 @@ defmodule Crm.Workflows.Triggers do
     )
   end
 
+  defp events([]), do: :ok
+
+  # The timeline is written after its events commit, and its rows can arrive late: the trigger
+  # reads by when a row was written, over the last minutes again each time, from when it started
+  # watching. A run's id comes from the version and the activity, so a row read twice starts one
+  # run (`Crm.Workflows.Runner.start/1`).
   defp events(versions) do
-    since = cursor()
-    now = DateTime.utc_now()
+    from = Enum.max([watching_since(), DateTime.add(DateTime.utc_now(), -@window)], DateTime)
+    names = versions |> Enum.map(& &1.trigger.event) |> Enum.uniq()
 
     activities =
       from(a in "timeline_activities",
-        where: a.happened_at > ^since and a.happened_at <= ^now,
+        where: a.written_at > ^from and fragment("?->>'name'", a.data) in ^names,
         select: {a.activity_id, a.record_id, fragment("?->>'name'", a.data)}
       )
       |> ReadModels.repo().all()
@@ -54,20 +63,24 @@ defmodule Crm.Workflows.Triggers do
       })
     end
 
-    ReadModels.repo().insert_all("workflow_cursors", [%{name: "events", position: now}],
-      on_conflict: {:replace, [:position]},
-      conflict_target: :name
-    )
+    :ok
   end
 
-  # Where the event trigger read up to; from now on, the first time.
-  defp cursor do
-    case ReadModels.repo().one(
-           from(c in "workflow_cursors", where: c.name == "events", select: c.position)
-         ) do
-      nil -> DateTime.utc_now()
-      at -> at
-    end
+  # When the trigger first ran: what was written before is not its to start.
+  defp watching_since do
+    ReadModels.repo().insert_all(
+      "workflow_cursors",
+      [%{name: "events", position: DateTime.utc_now()}],
+      on_conflict: :nothing,
+      conflict_target: :name
+    )
+
+    ReadModels.repo().one(
+      from(c in "workflow_cursors",
+        where: c.name == "events",
+        select: type(c.position, :utc_datetime_usec)
+      )
+    )
   end
 
   defp schedules(versions) do
