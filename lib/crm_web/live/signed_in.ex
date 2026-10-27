@@ -19,6 +19,8 @@ defmodule CrmWeb.Live.SignedIn do
   alias CrmWeb.Live.Records
   alias EhOsContract.Auth.Session
 
+  @kinds Favorites.kinds()
+
   @doc false
   def on_mount(:default, _params, session, socket) do
     case Session.actor(session) do
@@ -35,7 +37,9 @@ defmodule CrmWeb.Live.SignedIn do
     end
   end
 
-  defp handle_event("favorite", %{"kind" => kind, "id" => id}, socket) do
+  # Any kind a browser sends but those a member stars is ignored.
+  defp handle_event("favorite", %{"kind" => kind, "id" => id}, socket)
+       when is_binary(id) and kind in @kinds do
     member = socket.assigns.actor.subject
 
     if MapSet.member?(socket.assigns.favorite_keys, {kind, id}),
@@ -45,6 +49,7 @@ defmodule CrmWeb.Live.SignedIn do
     {:halt, load_favorites(socket)}
   end
 
+  defp handle_event("favorite", _params, socket), do: {:halt, socket}
   defp handle_event(_event, _params, socket), do: {:cont, socket}
 
   @doc "Reads the person's favorites again."

@@ -77,6 +77,13 @@ defmodule CrmWeb.DashboardsLiveTest do
     refute has_element?(view, "#favorites")
   end
 
+  test "a favorite of a kind of record there is not is ignored", %{conn: conn} do
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies")
+    render_hook(view, "favorite", %{"kind" => "invoice", "id" => "x"})
+    assert render(view) =~ "Companies"
+    refute has_element?(view, "#favorites")
+  end
+
   test "a favorite record no longer there leaves the sidebar", %{conn: conn} do
     id = given("crm.add_company", %{name: "Airbnb"}, :company_id)
     Crm.Favorites.add("member-tim", "company", id)
