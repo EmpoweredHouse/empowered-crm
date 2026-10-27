@@ -156,6 +156,21 @@ defmodule Crm.Campaigns.SenderTest do
     assert %{status: :cancelled, sent: 60, skipped: 1} = find(id)
   end
 
+  test "a person brought back who unsubscribes again from the same message is unsubscribed" do
+    brian = person("brian@airbnb.com")
+    campaign([brian])
+    assert :ok = perform_job(Sender, %{})
+    assert_received {:delivered, message}
+    [unsubscribe] = Regex.run(~r{/c/u/[^"]+}, message[:html])
+
+    build_conn() |> post(unsubscribe)
+    cmd("crm.resubscribe_person", %{person_id: brian})
+    assert [] = ContractCall.rows(@tim, "crm.suppressed_people")
+
+    assert build_conn() |> post(unsubscribe) |> html_response(200) =~ "You are unsubscribed"
+    assert [%{person_id: ^brian}] = ContractCall.rows(@tim, "crm.suppressed_people")
+  end
+
   test "a message's links record an open and a click once, and unsubscribe after asking", %{
     conn: conn
   } do

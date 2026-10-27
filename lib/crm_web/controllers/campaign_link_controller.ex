@@ -53,14 +53,18 @@ defmodule CrmWeb.CampaignLinkController do
     end
   end
 
-  @doc "Unsubscribes the delivery's person, once."
+  @doc "Unsubscribes the delivery's person, unless they are already."
   def confirm(conn, %{"token" => token}) do
     with {:ok, {:unsubscribe, id}} <- CampaignLinks.verify(token), %{} = d <- delivery(id) do
+      # No key: a person a member brought back may unsubscribe again from the same message, and a
+      # key is kept for ever. A second click at once is refused by the person's lifecycle, as one
+      # already unsubscribed.
       unless Crm.Repo.exists?(from_suppressions(d.person_id)),
         do:
-          record(
+          EhOsContract.record(
+            Crm.Contracts.Campaigns,
             %E.Unsubscribed{person_id: d.person_id, campaign_id: d.campaign_id},
-            "unsubscribe:#{d.person_id}:#{id}"
+            actor: Actor.system(:recipient)
           )
 
       html(conn, page(token, true))
