@@ -17,6 +17,9 @@ defmodule Crm.Workflows.Triggers do
   # How far back each run reads the timeline again, for rows written late.
   @window 15 * 60
 
+  # How many minutes back a late run fires the schedules it missed.
+  @catch_up 60 * 60
+
   @impl Oban.Worker
   def perform(_job) do
     versions = active_versions()
@@ -83,18 +86,51 @@ defmodule Crm.Workflows.Triggers do
     )
   end
 
+  # Every minute since the last one this job looked at, at most an hour back: a job that runs
+  # late, behind a busy queue, still fires the schedules due meanwhile. A run's id names its
+  # minute, so a minute looked at twice fires once.
   defp schedules(versions) do
     now = DateTime.utc_now() |> DateTime.truncate(:second) |> Map.put(:second, 0)
+    earliest = DateTime.add(now, -@catch_up)
 
-    for version <- versions,
+    first =
+      case last_minute() do
+        nil -> now
+        last -> Enum.max([DateTime.add(last, 60), earliest], DateTime)
+      end
+
+    for minute <- minutes(first, now),
+        version <- versions,
         {:ok, expression} <- [Oban.Cron.Expression.parse(version.trigger.cron || "")],
-        Oban.Cron.Expression.now?(expression, now) do
+        Oban.Cron.Expression.now?(expression, minute) do
       Runner.start(%{
-        run_id: Runner.run_id("cron", "#{version.version_id}:#{DateTime.to_iso8601(now)}"),
+        run_id: Runner.run_id("cron", "#{version.version_id}:#{DateTime.to_iso8601(minute)}"),
         workflow_id: version.workflow_id,
         version_id: version.version_id,
         trigger: :cron
       })
     end
+
+    ReadModels.repo().insert_all("workflow_cursors", [%{name: "cron", position: now}],
+      on_conflict: {:replace, [:position]},
+      conflict_target: :name
+    )
+
+    :ok
+  end
+
+  defp minutes(first, last) do
+    first
+    |> Stream.iterate(&DateTime.add(&1, 60))
+    |> Enum.take_while(&(DateTime.compare(&1, last) != :gt))
+  end
+
+  defp last_minute do
+    ReadModels.repo().one(
+      from(c in "workflow_cursors",
+        where: c.name == "cron",
+        select: type(c.position, :utc_datetime_usec)
+      )
+    )
   end
 end

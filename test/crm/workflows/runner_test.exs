@@ -97,6 +97,24 @@ defmodule Crm.Workflows.RunnerTest do
     assert [%{status: :completed}] = runs(w)
   end
 
+  test "a schedule fires for every minute it was due, though the trigger ran late" do
+    {w, _v} = workflow(%{kind: :cron, cron: "* * * * *"}, [])
+
+    minute = DateTime.utc_now() |> DateTime.truncate(:second) |> Map.put(:second, 0)
+
+    Crm.Repo.insert_all("workflow_cursors", [
+      %{name: "cron", position: DateTime.add(minute, -3 * 60)}
+    ])
+
+    perform_job(Crm.Workflows.Triggers, %{})
+    run_jobs()
+    assert length(runs(w)) == 3
+
+    perform_job(Crm.Workflows.Triggers, %{})
+    run_jobs()
+    assert length(runs(w)) == 3
+  end
+
   test "a step a rule refuses fails the run with the rule's name" do
     cmd("crm.add_company", %{name: "Airbnb", domain_name: %{primary_link_url: "airbnb.com"}})
 
