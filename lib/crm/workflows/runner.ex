@@ -17,10 +17,12 @@ defmodule Crm.Workflows.Runner do
   - **send an email**: through EHOS's mail API, as campaigns do.
   """
 
+  # A step that waits schedules itself again while its own job still runs, so each wake is a job
+  # of its own: `wake` counts them, and is part of what makes a job unique.
   use Oban.Worker,
     queue: :workflows,
     max_attempts: 3,
-    unique: [period: :infinity, keys: [:run_id, :step], states: :incomplete]
+    unique: [period: :infinity, keys: [:run_id, :step, :wake], states: :incomplete]
 
   import Ecto.Query
 
@@ -59,7 +61,8 @@ defmodule Crm.Workflows.Runner do
         version_id: run.version_id,
         trigger: to_string(run.trigger),
         record_id: run[:record_id],
-        step: 0
+        step: 0,
+        wake: 0
       })
     )
   end
@@ -108,7 +111,12 @@ defmodule Crm.Workflows.Runner do
 
           {:later, seconds, context} ->
             save(run, context)
-            Oban.insert(new(%{args | "step" => index}, schedule_in: seconds))
+            wake = (args["wake"] || 0) + 1
+
+            Oban.insert(
+              new(Map.merge(args, %{"step" => index, "wake" => wake}), schedule_in: seconds)
+            )
+
             :ok
 
           {:halted, reason} ->

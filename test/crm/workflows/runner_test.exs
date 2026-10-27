@@ -117,6 +117,23 @@ defmodule Crm.Workflows.RunnerTest do
     assert [%{title: "After 0 tasks"}] = tasks()
   end
 
+  test "a delay as the first step resumes, and so does a wait that checks again" do
+    {w, _v} =
+      workflow(%{kind: :manual}, [
+        %{kind: :delay, minutes: 1},
+        %{kind: :create_record, capability: "crm.create_task", input: ~s({"title": "Later"})}
+      ])
+
+    cmd("crm.trigger_workflow", %{workflow_id: w})
+    EhOsContract.Testing.drain()
+    Oban.drain_queue(queue: :workflows)
+    assert [%{status: :running}] = runs(w)
+
+    Oban.drain_queue(queue: :workflows, with_scheduled: true)
+    assert [%{status: :completed}] = runs(w)
+    assert [%{title: "Later"}] = tasks()
+  end
+
   test "a workflow without an active version is not triggered; activating another puts one aside" do
     %{workflow_id: w} = cmd("crm.create_workflow", %{name: "Follow up"})
 
