@@ -2,8 +2,10 @@ defmodule CrmWeb.CampaignLinkController do
   @moduledoc """
   The links in a campaign's message, public, with no credential and outside `/api`: the opened
   image, a link's redirect and the unsubscribe page. Each token is signed for its delivery
-  (`CrmWeb.CampaignLinks`), and what it records (`:recipient`) is keyed by the delivery, so a
-  second open, click or unsubscribe records nothing more. A forged token gets nothing.
+  (`CrmWeb.CampaignLinks`), and what it records (`:recipient`): an open and a click keyed by the
+  delivery, so a second records nothing more; an unsubscribe only of a person who is not, asked
+  under the engine's append lock, since one brought back may unsubscribe again from the same
+  message. A forged token gets nothing.
   """
 
   use CrmWeb, :controller
@@ -57,15 +59,22 @@ defmodule CrmWeb.CampaignLinkController do
   def confirm(conn, %{"token" => token}) do
     with {:ok, {:unsubscribe, id}} <- CampaignLinks.verify(token), %{} = d <- delivery(id) do
       # No key: a person a member brought back may unsubscribe again from the same message, and a
-      # key is kept for ever. A second click at once is refused by the person's lifecycle, as one
-      # already unsubscribed.
-      unless Crm.Repo.exists?(from_suppressions(d.person_id)),
-        do:
-          EhOsContract.record(
-            Crm.Contracts.Campaigns,
-            %E.Unsubscribed{person_id: d.person_id, campaign_id: d.campaign_id},
-            actor: Actor.system(:recipient)
-          )
+      # key is kept for ever. A recording is not held to the lifecycle, so whether the person is
+      # unsubscribed already is asked under the append lock, in the recording's transaction: two
+      # clicks at once record one.
+      {:ok, _} =
+        Crm.Repo.transaction(fn ->
+          :ok = EhOsContract.Store.lock(Crm.Repo)
+
+          unless Crm.Repo.exists?(from_suppressions(d.person_id)),
+            do:
+              {:ok, _} =
+                EhOsContract.record(
+                  Crm.Contracts.Campaigns,
+                  %E.Unsubscribed{person_id: d.person_id, campaign_id: d.campaign_id},
+                  actor: Actor.system(:recipient)
+                )
+        end)
 
       html(conn, page(token, true))
     else
