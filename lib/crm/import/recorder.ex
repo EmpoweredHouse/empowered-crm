@@ -31,6 +31,27 @@ defmodule Crm.Import.Recorder do
     end)
   end
 
+  @doc "The emails of `messages` the account keeps."
+  @spec kept_emails(map(), [map()], [String.t()]) :: [map()]
+  def kept_emails(account, messages, blocklist) do
+    own = String.downcase(account.handle || "")
+    Enum.filter(messages, &keep_email?(&1, own, blocklist, account.exclude_group_emails))
+  end
+
+  @doc "The meetings of `events` the account keeps."
+  @spec kept_meetings(map(), [map()], [String.t()]) :: [map()]
+  def kept_meetings(account, events, blocklist) do
+    Enum.filter(events, fn event ->
+      not event.cancelled and
+        Filters.keep_meeting?(
+          event.organizer && event.organizer.handle,
+          blocklist,
+          event.private,
+          account.exclude_private_events == true
+        )
+    end)
+  end
+
   defp keep_email?(%{from: nil}, _own, _blocklist, _exclude), do: false
 
   defp keep_email?(message, own, blocklist, exclude_group?) do

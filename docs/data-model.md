@@ -74,11 +74,18 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   (`Crm.Import.Ids`), so a second run records nothing twice. A handle is a person's when it is
   their primary email, or else one of their additional ones, in any case.
 
+- **The imports create the people and companies they meet** (Twenty's contact auto-creation,
+  `Crm.Import.Contacts`), before they record, as the account's policy says: the recipients of
+  what the owner sent, or everyone in what they sent and received; everyone in the meetings they
+  were invited to, organized, or both. Work addresses only, never a member's; a company per work
+  domain; a person in the trash restored, anyone else added and named from their display name or
+  their address. The imports issue `add_person`, `restore_person`, `move_person_to_company` and
+  `add_company` as `mail_sync` and `calendar_sync`, which those commands' `by:` names. A record's
+  emails and meetings are still found from their participants when asked, so an email recorded
+  before its person existed is found once they do.
+
 ## What is not here yet
 
-- **Creating people and companies from email** (Twenty's contact auto-creation), and the targets it
-  keeps in step with participants. Here a record's emails and meetings are found from their
-  participants when asked.
 - **Email campaigns and workflows**, Twenty's last objects here: each a change of its own.
 
 ## Decisions
@@ -108,6 +115,9 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   nothing the business agreed on; a dashboard is shared, changed by anyone, and its history is
   worth keeping. Rejected: both plain, which leaves shared dashboards changed untraced, and both
   contracts, which makes a member's starring a governed fact.
+- **The imports' own code creates contacts, not a policy of `crm.people`**: who to create depends
+  on the account's settings and on who exists, a lookup no policy may make. Rejected as well: a
+  queue of suggested contacts, which is not Twenty's behaviour and which nobody would clear.
 - **The trash is emptied by a process manager per record contract, not by a daily job**, so the
   rule is the contract's, in its report. Rejected: a job outside the contracts, and destroying by
   hand only, which would keep personal data in the trash for ever.

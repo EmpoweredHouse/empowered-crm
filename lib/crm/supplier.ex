@@ -48,17 +48,21 @@ defmodule Crm.Supplier do
     {:ok, %{owner_id: member, already_blocked: blocked}}
   end
 
-  defp email_in_use?(nil, _person_id), do: false
+  @doc "Whether an active person other than `person_id` has `email` as primary email."
+  @spec email_in_use?(String.t() | nil, String.t() | nil) :: boolean()
+  def email_in_use?(nil, _person_id), do: false
 
-  defp email_in_use?(email, person_id) do
+  def email_in_use?(email, person_id) do
     from(r in "people", where: r.primary_email == ^email and not r.deleted)
     |> other_than(:person_id, person_id)
     |> ReadModels.repo().exists?()
   end
 
-  defp domain_in_use?(nil, _company_id), do: false
+  @doc "Whether an active company other than `company_id` has the domain `domain`."
+  @spec domain_in_use?(String.t() | nil, String.t() | nil) :: boolean()
+  def domain_in_use?(nil, _company_id), do: false
 
-  defp domain_in_use?(domain, company_id) do
+  def domain_in_use?(domain, company_id) do
     from(r in "companies", where: r.domain == ^domain and not r.deleted)
     |> other_than(:company_id, company_id)
     |> ReadModels.repo().exists?()

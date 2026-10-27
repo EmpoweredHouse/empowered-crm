@@ -70,4 +70,8 @@ The rules:
   person's own id: a unit's identity cannot carry `subject:`.
 - **A value the caller must not choose** (whether a domain is taken, who the member is) is
   `supplied_by: :host` and answered in `Crm.Supplier`; a scenario gives it as data.
+- **The imports are system actors of no context** (`mail_sync`, `calendar_sync`): they record in
+  communication and create contacts in the directory, through the commands whose `by:` names them.
+  A system actor's command asks no supplier, so its code fills `supplied_by: :host` fields from
+  `Crm.Supplier`'s functions.
 - **Nothing is published yet.** A publication is a decision with whoever consumes it.

@@ -25,7 +25,7 @@ defmodule Crm.Contracts.Companies do
     invariant(:one_company_per_domain, "Two companies never share a domain")
 
     command :add_company, "Add a company",
-      by: :member,
+      by: [:member, :mail_sync, :calendar_sync],
       creates: true,
       emits: :added,
       rejects: :one_company_per_domain do
@@ -276,5 +276,17 @@ defmodule Crm.Contracts.Companies do
     given(:destroyed, %{company_id: "company-a"})
     query(:list_companies, %{in_trash: true})
     answers([])
+  end
+
+  scenario "the calendar import adds the company of a work domain it met" do
+    actor(:calendar_sync)
+
+    command(:add_company, %{
+      name: "Airbnb",
+      domain_name: %{primary_link_url: "https://airbnb.com"},
+      domain_in_use: false
+    })
+
+    expect(:added, %{name: "Airbnb"})
   end
 end

@@ -14,7 +14,7 @@ defmodule Crm.Import.Job do
     unique: [period: 60, keys: [:connected_account_id, :kind]]
 
   alias Crm.Accounts.{ConnectedAccountsTable, Tokens}
-  alias Crm.Import.{GoogleCalendar, Gmail, OutlookCalendar, OutlookMail, Recorder, Sync}
+  alias Crm.Import.{Contacts, GoogleCalendar, Gmail, OutlookCalendar, OutlookMail, Recorder, Sync}
   alias Crm.ReadModels
 
   import Ecto.Query
@@ -69,11 +69,18 @@ defmodule Crm.Import.Job do
   defp fetch(:microsoft, :calendar, token, cursor), do: OutlookCalendar.fetch(token, cursor)
   defp fetch(_provider, _kind, _token, _cursor), do: {:error, :unsupported_provider}
 
-  defp record(:mail, account, messages),
-    do: Recorder.emails(account, messages, blocklist(account))
+  # The contacts first, so that what is recorded names the people it created.
+  defp record(:mail, account, messages) do
+    blocklist = blocklist(account)
+    :ok = Contacts.from_emails(account, Recorder.kept_emails(account, messages, blocklist))
+    Recorder.emails(account, messages, blocklist)
+  end
 
-  defp record(:calendar, account, events),
-    do: Recorder.meetings(account, events, blocklist(account))
+  defp record(:calendar, account, events) do
+    blocklist = blocklist(account)
+    :ok = Contacts.from_meetings(account, Recorder.kept_meetings(account, events, blocklist))
+    Recorder.meetings(account, events, blocklist)
+  end
 
   defp blocklist(account),
     do:

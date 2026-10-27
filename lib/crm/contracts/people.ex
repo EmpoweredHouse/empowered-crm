@@ -32,7 +32,7 @@ defmodule Crm.Contracts.People do
     invariant(:one_person_per_email, "Two people never share a primary email")
 
     command :add_person, "Add a person",
-      by: :member,
+      by: [:member, :mail_sync, :calendar_sync],
       creates: true,
       emits: :added,
       rejects: :one_person_per_email do
@@ -60,7 +60,7 @@ defmodule Crm.Contracts.People do
     end
 
     command :move_person_to_company, "Move a person to a company, or out of one",
-      by: :member,
+      by: [:member, :mail_sync, :calendar_sync],
       emits: :company_changed,
       rejects: :only_an_active_person,
       from: :active,
@@ -77,7 +77,7 @@ defmodule Crm.Contracts.People do
     )
 
     command(:restore_person, "Restore a person from the trash",
-      by: :member,
+      by: [:member, :mail_sync, :calendar_sync],
       emits: :restored,
       rejects: :only_a_deleted_person,
       from: :deleted,
@@ -318,5 +318,33 @@ defmodule Crm.Contracts.People do
     given(:company_destroyed, %{company_id: "company-a"})
     query(:list_people)
     answers([%{person_id: "person-1", company_id: nil}])
+  end
+
+  scenario "the mailbox import adds a person it met in a work email" do
+    actor(:mail_sync)
+
+    command(:add_person, %{
+      name: %{first_name: "Brian", last_name: "Chesky"},
+      emails: %{primary_email: "brian@airbnb.com"},
+      company_id: "company-airbnb",
+      email_in_use: false
+    })
+
+    expect(:added, %{company_id: "company-airbnb"})
+  end
+
+  scenario "the calendar import restores a person it meets again" do
+    actor(:calendar_sync)
+    given(:added, %{subject_id: "person-1", emails: %{primary_email: "brian@airbnb.com"}})
+    given(:deleted)
+    command(:restore_person)
+    expect(:restored)
+  end
+
+  scenario "the mailbox import moves a person without a company to their work domain's" do
+    actor(:mail_sync)
+    given(:added, %{subject_id: "person-1", emails: %{primary_email: "brian@airbnb.com"}})
+    command(:move_person_to_company, %{company_id: "company-airbnb"})
+    expect(:company_changed, %{company_id: "company-airbnb"})
   end
 end
