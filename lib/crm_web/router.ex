@@ -54,7 +54,16 @@ defmodule CrmWeb.Router do
       live "/settings/accounts", AccountsSettingsLive
       live "/campaigns", CampaignsLive
       live "/campaigns/:id", CampaignLive
+      live "/workflows", WorkflowsLive
+      live "/workflows/:id", WorkflowLive
     end
+  end
+
+  # A workflow's webhook: a credential EHOS issued, as for `/api`.
+  scope "/hooks", CrmWeb do
+    pipe_through :commands
+
+    post "/workflows/:id", WorkflowWebhookController, :trigger
   end
 
   scope "/api" do
@@ -73,7 +82,8 @@ defmodule CrmWeb.Router do
         Crm.Contracts.Calendar,
         Crm.Contracts.Attachments,
         Crm.Contracts.Dashboards,
-        Crm.Contracts.Campaigns
+        Crm.Contracts.Campaigns,
+        Crm.Contracts.Workflows
       ]
   end
 

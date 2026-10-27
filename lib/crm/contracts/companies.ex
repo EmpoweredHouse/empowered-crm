@@ -25,7 +25,7 @@ defmodule Crm.Contracts.Companies do
     invariant(:one_company_per_domain, "Two companies never share a domain")
 
     command :add_company, "Add a company",
-      by: [:member, :mail_sync, :calendar_sync],
+      by: [:member, :mail_sync, :calendar_sync, :workflow],
       creates: true,
       emits: :added,
       rejects: :one_company_per_domain do
@@ -39,7 +39,7 @@ defmodule Crm.Contracts.Companies do
     end
 
     command :edit_company, "Change a company's details",
-      by: :member,
+      by: [:member, :workflow],
       emits: :details_changed,
       rejects: [:only_an_active_company, :one_company_per_domain],
       from: :active,
@@ -62,7 +62,7 @@ defmodule Crm.Contracts.Companies do
     end
 
     command(:delete_company, "Delete a company to the trash",
-      by: :member,
+      by: [:member, :workflow],
       emits: :deleted,
       rejects: :only_an_active_company,
       from: :active,
@@ -125,11 +125,11 @@ defmodule Crm.Contracts.Companies do
     field(:deleted_at, :timestamp, optional: true)
   end
 
-  query :list_companies, "Companies, by name", reads: :companies, by: :member do
+  query :list_companies, "Companies, by name", reads: :companies, by: [:member, :workflow] do
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end
 
-  query :find_company, "A company", reads: :companies, by: :member, returns: :one do
+  query :find_company, "A company", reads: :companies, by: [:member, :workflow], returns: :one do
     param(:company_id, {:id, :company})
   end
 
@@ -288,5 +288,25 @@ defmodule Crm.Contracts.Companies do
     })
 
     expect(:added, %{name: "Airbnb"})
+  end
+
+  scenario "a workflow's step: add company" do
+    actor(:workflow)
+    command(:add_company, %{name: "Airbnb", domain_in_use: false})
+    expect(:added)
+  end
+
+  scenario "a workflow's step: edit company" do
+    actor(:workflow)
+    given(:added, %{name: "Airbnb"})
+    command(:edit_company, %{name: "Airbnb, Inc.", domain_in_use: false})
+    expect(:details_changed)
+  end
+
+  scenario "a workflow's step: delete company" do
+    actor(:workflow)
+    given(:added, %{name: "Airbnb"})
+    command(:delete_company)
+    expect(:deleted)
   end
 end

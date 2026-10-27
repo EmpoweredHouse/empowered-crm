@@ -2,9 +2,9 @@ defmodule Crm.Supplier do
   @moduledoc """
   What a decision depends on that the caller does not get to say (`supplied_by: :host` in the
   contracts): whether a domain or an email is already another record's, who the member is that
-  connects an account or blocks a handle, what a stored file is, and what a campaign's draft
-  says. It answers from the read models, which dispatch writes in the transaction of the command
-  that changes them.
+  connects an account or blocks a handle, what a stored file is, what a campaign's draft says,
+  and which version of a workflow is active. It answers from the read models, which dispatch
+  writes in the transaction of the command that changes them.
   """
 
   @behaviour EhOsContract.Supplier
@@ -24,6 +24,26 @@ defmodule Crm.Supplier do
   def supply(_actor, %{name: name, given: given}) when name in [:add_person, :edit_person] do
     email = Crm.People.PeopleTable.primary_email(given[:emails])
     {:ok, %{email_in_use: email_in_use?(email, given[:person_id])}}
+  end
+
+  # A workflow runs its active version; a version is activated again only when it was the last
+  # one active, and activating one names the version it puts aside.
+  def supply(_actor, %{name: :trigger_workflow, given: given}) do
+    workflow = ReadModels.get(Crm.Workflows.Tables.workflows(), given[:workflow_id])
+    {:ok, %{version_id: workflow && workflow.active_version_id}}
+  end
+
+  def supply(_actor, %{name: :activate_workflow, given: given}) do
+    with %{workflow_id: id} <- ReadModels.get(Crm.Workflows.Tables.versions(), given[:version_id]),
+         %{} = workflow <- ReadModels.get(Crm.Workflows.Tables.workflows(), id) do
+      {:ok,
+       %{
+         last_active: workflow.last_active_version_id == given[:version_id],
+         previous_version_id: workflow.active_version_id
+       }}
+    else
+      _none -> {:ok, %{last_active: false, previous_version_id: nil}}
+    end
   end
 
   # A campaign is scheduled as its draft stands, not as the caller says it does.

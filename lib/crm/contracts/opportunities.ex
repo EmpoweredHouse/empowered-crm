@@ -32,7 +32,7 @@ defmodule Crm.Contracts.Opportunities do
     invariant(:only_a_deleted_opportunity, "Only an opportunity in the trash is restored")
 
     command :create_opportunity, "Create an opportunity",
-      by: :member,
+      by: [:member, :workflow],
       creates: true,
       emits: :created do
       field(:name, :string, optional: true)
@@ -45,7 +45,7 @@ defmodule Crm.Contracts.Opportunities do
     end
 
     command :edit_opportunity, "Change an opportunity's details",
-      by: :member,
+      by: [:member, :workflow],
       emits: :details_changed,
       rejects: :only_an_active_opportunity,
       from: :active,
@@ -58,7 +58,7 @@ defmodule Crm.Contracts.Opportunities do
     end
 
     command :move_opportunity, "Move an opportunity to a stage",
-      by: :member,
+      by: [:member, :workflow],
       emits: :stage_changed,
       rejects: [:only_an_active_opportunity, :another_stage],
       from: :active,
@@ -77,7 +77,7 @@ defmodule Crm.Contracts.Opportunities do
     end
 
     command(:delete_opportunity, "Delete an opportunity to the trash",
-      by: :member,
+      by: [:member, :workflow],
       emits: :deleted,
       rejects: :only_an_active_opportunity,
       from: :active,
@@ -162,7 +162,7 @@ defmodule Crm.Contracts.Opportunities do
 
   query :list_opportunities, "Opportunities, by name",
     reads: :opportunities,
-    by: :member do
+    by: [:member, :workflow] do
     param(:stage, :opportunity_stage, optional: true, label: "Only the ones in this stage")
     param(:company_id, {:id, :company}, optional: true, label: "Only this company's")
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
@@ -170,7 +170,7 @@ defmodule Crm.Contracts.Opportunities do
 
   query :find_opportunity, "An opportunity",
     reads: :opportunities,
-    by: :member,
+    by: [:member, :workflow],
     returns: :one do
     param(:opportunity_id, {:id, :opportunity})
   end
@@ -333,5 +333,32 @@ defmodule Crm.Contracts.Opportunities do
     given(:person_destroyed, %{person_id: "person-1"})
     query(:list_opportunities)
     answers([%{opportunity_id: "opportunity-1", company_id: nil, point_of_contact_id: nil}])
+  end
+
+  scenario "a workflow's step: create opportunity" do
+    actor(:workflow)
+    command(:create_opportunity, %{name: "Renewal"})
+    expect(:created)
+  end
+
+  scenario "a workflow's step: edit opportunity" do
+    actor(:workflow)
+    given(:created, %{name: "Renewal", stage: :new})
+    command(:edit_opportunity, %{name: "Renewal 2027"})
+    expect(:details_changed)
+  end
+
+  scenario "a workflow's step: move opportunity" do
+    actor(:workflow)
+    given(:created, %{name: "Renewal", stage: :new})
+    command(:move_opportunity, %{stage: :meeting})
+    expect(:stage_changed)
+  end
+
+  scenario "a workflow's step: delete opportunity" do
+    actor(:workflow)
+    given(:created, %{name: "Renewal", stage: :new})
+    command(:delete_opportunity)
+    expect(:deleted)
   end
 end

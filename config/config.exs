@@ -20,12 +20,13 @@ config :eh_os_contract,
 config :crm, Oban,
   engine: Oban.Engines.Basic,
   notifier: Oban.Notifiers.Postgres,
-  queues: [default: 10, import: 5, campaigns: 1],
+  queues: [default: 10, import: 5, campaigns: 1, workflows: 5],
   plugins: [
     {Oban.Plugins.Cron,
      crontab: [
        {"*/5 * * * *", Crm.Import.Scheduler},
-       {"* * * * *", Crm.Campaigns.Sender}
+       {"* * * * *", Crm.Campaigns.Sender},
+       {"* * * * *", Crm.Workflows.Triggers}
      ]}
   ],
   lifeline: [rescue_after: {2, :hours}],

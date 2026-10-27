@@ -911,5 +911,175 @@
       person_id: [type: :id, optional: true],
       task_id: [type: :id]
     ]
+  },
+  "crm.workflows.activated" => %{
+    1 => [
+      previous_version_id: [type: :id, optional: true],
+      version_id: [type: :id]
+    ]
+  },
+  "crm.workflows.archived" => %{
+    1 => [
+      version_id: [type: :id]
+    ]
+  },
+  "crm.workflows.completed" => %{
+    1 => [
+      run_id: [type: :id]
+    ]
+  },
+  "crm.workflows.created" => %{
+    1 => [
+      name: [type: :string],
+      workflow_id: [type: :id]
+    ]
+  },
+  "crm.workflows.deactivated" => %{
+    1 => [
+      version_id: [type: :id]
+    ]
+  },
+  "crm.workflows.drafted" => %{
+    1 => [
+      steps: [
+        type:
+          {:list,
+           {:fields,
+            [
+              capability: [type: :string, optional: true],
+              condition: [type: :string, optional: true],
+              event: [type: :string, optional: true],
+              input: [type: :string, optional: true],
+              kind: [
+                type:
+                  {:enum,
+                   [
+                     :create_record,
+                     :delay,
+                     :delete_record,
+                     :find_records,
+                     :if_else,
+                     :iterator,
+                     :send_email,
+                     :update_record,
+                     :wait_for_event
+                   ]}
+              ],
+              minutes: [type: :integer, optional: true],
+              skip: [type: :integer, optional: true],
+              subject: [type: :string, optional: true],
+              text: [type: :string, optional: true],
+              to: [type: :string, optional: true]
+            ]}}
+      ],
+      trigger: [
+        type:
+          {:fields,
+           [
+             cron: [type: :string, optional: true],
+             event: [type: :string, optional: true],
+             kind: [type: {:enum, [:cron, :manual, :record_event, :webhook]}]
+           ]}
+      ],
+      version_id: [type: :id],
+      workflow_id: [type: :id]
+    ]
+  },
+  "crm.workflows.edited" => %{
+    1 => [
+      steps: [
+        type:
+          {:list,
+           {:fields,
+            [
+              capability: [type: :string, optional: true],
+              condition: [type: :string, optional: true],
+              event: [type: :string, optional: true],
+              input: [type: :string, optional: true],
+              kind: [
+                type:
+                  {:enum,
+                   [
+                     :create_record,
+                     :delay,
+                     :delete_record,
+                     :find_records,
+                     :if_else,
+                     :iterator,
+                     :send_email,
+                     :update_record,
+                     :wait_for_event
+                   ]}
+              ],
+              minutes: [type: :integer, optional: true],
+              skip: [type: :integer, optional: true],
+              subject: [type: :string, optional: true],
+              text: [type: :string, optional: true],
+              to: [type: :string, optional: true]
+            ]}}
+      ],
+      trigger: [
+        type:
+          {:fields,
+           [
+             cron: [type: :string, optional: true],
+             event: [type: :string, optional: true],
+             kind: [type: {:enum, [:cron, :manual, :record_event, :webhook]}]
+           ]}
+      ],
+      version_id: [type: :id]
+    ]
+  },
+  "crm.workflows.halted" => %{
+    1 => [
+      index: [type: :integer],
+      reason: [type: :string],
+      run_id: [type: :id]
+    ]
+  },
+  "crm.workflows.renamed" => %{
+    1 => [
+      name: [type: :string],
+      workflow_id: [type: :id]
+    ]
+  },
+  "crm.workflows.started" => %{
+    1 => [
+      record_id: [type: :id, optional: true],
+      run_id: [type: :id],
+      trigger: [type: {:enum, [:cron, :manual, :record_event, :webhook]}],
+      version_id: [type: :id],
+      workflow_id: [type: :id]
+    ]
+  },
+  "crm.workflows.step_completed" => %{
+    1 => [
+      index: [type: :integer],
+      kind: [
+        type:
+          {:enum,
+           [
+             :create_record,
+             :delay,
+             :delete_record,
+             :find_records,
+             :if_else,
+             :iterator,
+             :send_email,
+             :update_record,
+             :wait_for_event
+           ]}
+      ],
+      outcome: [type: :string, optional: true],
+      run_id: [type: :id]
+    ]
+  },
+  "crm.workflows.triggered" => %{
+    1 => [
+      payload: [type: :string, optional: true],
+      record_id: [type: :id, optional: true],
+      version_id: [type: :id],
+      workflow_id: [type: :id]
+    ]
   }
 }

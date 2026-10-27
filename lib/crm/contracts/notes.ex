@@ -35,7 +35,7 @@ defmodule Crm.Contracts.Notes do
     invariant(:only_a_linked_record, "A note is unlinked only from a record it is linked to")
 
     command :create_note, "Write a note",
-      by: :member,
+      by: [:member, :workflow],
       creates: true,
       emits: :created do
       field(:title, :string, optional: true)
@@ -43,7 +43,7 @@ defmodule Crm.Contracts.Notes do
     end
 
     command :edit_note, "Change a note",
-      by: :member,
+      by: [:member, :workflow],
       emits: :edited,
       rejects: :only_an_active_note,
       from: :active,
@@ -53,7 +53,7 @@ defmodule Crm.Contracts.Notes do
     end
 
     command :link_note, "Link a note to a record",
-      by: :member,
+      by: [:member, :workflow],
       emits: :linked,
       rejects: [:only_an_active_note, :linked_once, :one_record],
       from: :active,
@@ -77,7 +77,7 @@ defmodule Crm.Contracts.Notes do
     end
 
     command(:delete_note, "Delete a note to the trash",
-      by: :member,
+      by: [:member, :workflow],
       emits: :deleted,
       rejects: :only_an_active_note,
       from: :active,
@@ -158,11 +158,11 @@ defmodule Crm.Contracts.Notes do
     param(:record_id, :id, label: "A company, a person or an opportunity")
   end
 
-  query :list_notes, "Notes, newest first", reads: :notes, by: :member do
+  query :list_notes, "Notes, newest first", reads: :notes, by: [:member, :workflow] do
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end
 
-  query :find_note, "A note", reads: :notes, by: :member, returns: :one do
+  query :find_note, "A note", reads: :notes, by: [:member, :workflow], returns: :one do
     param(:note_id, {:id, :note})
   end
 
@@ -332,5 +332,32 @@ defmodule Crm.Contracts.Notes do
     given(:company_destroyed, %{company_id: "company-airbnb"})
     query(:notes_of_record, %{record_id: "company-airbnb"})
     answers([])
+  end
+
+  scenario "a workflow's step: create note" do
+    actor(:workflow)
+    command(:create_note, %{title: "Kick-off"})
+    expect(:created)
+  end
+
+  scenario "a workflow's step: edit note" do
+    actor(:workflow)
+    given(:created, %{title: "Kick-off"})
+    command(:edit_note, %{title: "Kick-off call"})
+    expect(:edited)
+  end
+
+  scenario "a workflow's step: delete note" do
+    actor(:workflow)
+    given(:created, %{title: "Kick-off"})
+    command(:delete_note)
+    expect(:deleted)
+  end
+
+  scenario "a workflow's step: link note" do
+    actor(:workflow)
+    given(:created, %{title: "Kick-off"})
+    command(:link_note, %{company_id: "company-1"})
+    expect(:linked)
   end
 end

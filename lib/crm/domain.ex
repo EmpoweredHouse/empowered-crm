@@ -141,6 +141,22 @@ defmodule Crm.Domain do
     term("Body", definition: "The text of a campaign's message, in markdown")
   end
 
+  context :automation, "Workflows", subdomain: :collaboration do
+    term("Workflow", definition: "Steps the CRM runs by itself when its trigger fires")
+
+    term("Version",
+      definition: "A workflow's trigger and steps as written once: a draft, active, or put aside"
+    )
+
+    term("Trigger",
+      definition: "What starts a run: a record's event, a member, a schedule, or a call"
+    )
+
+    term("Step", definition: "One thing a run does: a command, a query, a test, a wait, an email")
+    term("Run", definition: "One time a workflow's active version went through its steps")
+    term("Record", definition: "The company, person, opportunity, note or task a run is for")
+  end
+
   relation(:customer_supplier, upstream: :directory, downstream: :campaigns)
   relation(:anticorruption_layer, upstream: :mail_relay, downstream: :campaigns)
   relation(:customer_supplier, upstream: :directory, downstream: :pipeline)
@@ -163,6 +179,10 @@ defmodule Crm.Domain do
   actor(:recipient, :system, "A campaign's recipient, through the links in its message",
     context: :campaigns
   )
+
+  # A workflow's steps are dispatched as the workflow itself, not as the member who activated it:
+  # EHOS gives no lasting credential for a person (docs/data-model.md, "Decisions").
+  actor(:workflow, :system, "Workflow runner")
 
   subject(:person, "Person")
   subject(:workspace_member, "Workspace member")
@@ -339,6 +359,74 @@ defmodule Crm.Domain do
        cancelled: "Campaign cancelled"
      ]},
     label: "Why a delivery was skipped"
+  )
+
+  value(
+    :trigger_kind,
+    {:enum,
+     [
+       record_event: "A record's event",
+       manual: "By hand",
+       cron: "On a schedule",
+       webhook: "A call"
+     ]},
+    label: "Kind of trigger"
+  )
+
+  value :workflow_trigger, label: "Trigger" do
+    field(:kind, :trigger_kind)
+    field(:event, :string, optional: true, label: "The timeline's event, as company.added")
+    field(:cron, :string, optional: true, label: "When, as a crontab line, in UTC")
+  end
+
+  value(
+    :step_kind,
+    {:enum,
+     [
+       create_record: "Create a record",
+       update_record: "Update a record",
+       delete_record: "Delete a record",
+       find_records: "Find records",
+       if_else: "If",
+       iterator: "For each",
+       delay: "Wait a while",
+       wait_for_event: "Wait for an event",
+       send_email: "Send an email"
+     ]},
+    label: "Kind of step"
+  )
+
+  value :workflow_step, label: "Step" do
+    field(:kind, :step_kind)
+
+    field(:capability, :string,
+      optional: true,
+      label: "The command or query it calls, crm.<name>"
+    )
+
+    field(:input, :string, optional: true, label: "Its input, as JSON with {{…}} placeholders")
+    field(:condition, :string, optional: true, label: "A test, as {{steps.0.count}} > 0")
+    field(:skip, :integer, optional: true, label: "How many steps a failed test skips")
+    field(:minutes, :integer, optional: true, label: "How long it waits")
+
+    field(:event, :string,
+      optional: true,
+      label: "The event it waits for, as task.status_changed"
+    )
+
+    field(:to, :string,
+      optional: true,
+      label: "Who an email goes to, an address or a placeholder"
+    )
+
+    field(:subject, :string, optional: true)
+    field(:text, :string, optional: true)
+  end
+
+  value(
+    :run_status,
+    {:enum, [running: "Running", completed: "Completed", failed: "Failed"]},
+    label: "Status of a run"
   )
 
   value(:task_status, {:enum, [todo: "To do", in_progress: "In progress", done: "Done"]},

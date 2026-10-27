@@ -32,7 +32,7 @@ defmodule Crm.Contracts.People do
     invariant(:one_person_per_email, "Two people never share a primary email")
 
     command :add_person, "Add a person",
-      by: [:member, :mail_sync, :calendar_sync],
+      by: [:member, :mail_sync, :calendar_sync, :workflow],
       creates: true,
       emits: :added,
       rejects: :one_person_per_email do
@@ -46,7 +46,7 @@ defmodule Crm.Contracts.People do
     end
 
     command :edit_person, "Change a person's details",
-      by: :member,
+      by: [:member, :workflow],
       emits: :details_changed,
       rejects: [:only_an_active_person, :one_person_per_email],
       from: :active,
@@ -69,7 +69,7 @@ defmodule Crm.Contracts.People do
     end
 
     command(:delete_person, "Delete a person to the trash",
-      by: :member,
+      by: [:member, :workflow],
       emits: :deleted,
       rejects: :only_an_active_person,
       from: :active,
@@ -142,12 +142,12 @@ defmodule Crm.Contracts.People do
     field(:deleted_at, :timestamp, optional: true)
   end
 
-  query :list_people, "People, by name", reads: :people, by: :member do
+  query :list_people, "People, by name", reads: :people, by: [:member, :workflow] do
     param(:company_id, {:id, :company}, optional: true, label: "Only the people of this company")
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end
 
-  query :find_person, "A person", reads: :people, by: :member, returns: :one do
+  query :find_person, "A person", reads: :people, by: [:member, :workflow], returns: :one do
     param(:person_id, :id)
   end
 
@@ -346,5 +346,25 @@ defmodule Crm.Contracts.People do
     given(:added, %{subject_id: "person-1", emails: %{primary_email: "brian@airbnb.com"}})
     command(:move_person_to_company, %{company_id: "company-airbnb"})
     expect(:company_changed, %{company_id: "company-airbnb"})
+  end
+
+  scenario "a workflow's step: add person" do
+    actor(:workflow)
+    command(:add_person, %{name: %{first_name: "Brian"}, email_in_use: false})
+    expect(:added)
+  end
+
+  scenario "a workflow's step: edit person" do
+    actor(:workflow)
+    given(:added, %{subject_id: "person-1", name: %{first_name: "Brian"}})
+    command(:edit_person, %{job_title: "CEO", email_in_use: false})
+    expect(:details_changed)
+  end
+
+  scenario "a workflow's step: delete person" do
+    actor(:workflow)
+    given(:added, %{subject_id: "person-1", name: %{first_name: "Brian"}})
+    command(:delete_person)
+    expect(:deleted)
   end
 end

@@ -1,0 +1,179 @@
+defmodule Crm.Workflows.RunnerTest do
+  use CrmWeb.ConnCase, async: false
+  use Oban.Testing, repo: Crm.Repo
+  use EhOsContract.Auth.Testing
+
+  alias CrmWeb.ContractCall
+  alias EhOsContract.Actor
+
+  @tim Actor.credential("member-tim", CrmWeb.LiveCase.member_capabilities())
+
+  defp cmd(name, input) do
+    {:ok, receipt} = ContractCall.command(@tim, name, input)
+    receipt.identity
+  end
+
+  defp workflow(trigger, steps) do
+    %{workflow_id: w} = cmd("crm.create_workflow", %{name: "Follow up"})
+    %{version_id: v} = cmd("crm.draft_version", %{workflow_id: w, trigger: trigger, steps: steps})
+    cmd("crm.activate_workflow", %{version_id: v})
+    {w, v}
+  end
+
+  defp runs(w), do: ContractCall.rows(@tim, "crm.runs_of_workflow", %{workflow_id: w})
+  defp tasks, do: ContractCall.rows(@tim, "crm.list_tasks")
+
+  defp run_jobs do
+    EhOsContract.Testing.drain()
+    Oban.drain_queue(queue: :workflows, with_scheduled: true, with_recursion: true)
+  end
+
+  test "a company added starts a run that creates a task linked to it" do
+    {w, _v} =
+      workflow(%{kind: :record_event, event: "company.added"}, [
+        %{
+          kind: :create_record,
+          capability: "crm.create_task",
+          input: ~s({"title": "Call {{trigger.record_id}}"})
+        },
+        %{
+          kind: :create_record,
+          capability: "crm.link_task",
+          input: ~s({"task_id": "{{steps.0.id}}", "company_id": "{{trigger.record_id}}"})
+        }
+      ])
+
+    perform_job(Crm.Workflows.Triggers, %{})
+
+    Crm.Repo.update_all("workflow_cursors",
+      set: [position: DateTime.add(DateTime.utc_now(), -60)]
+    )
+
+    %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
+    EhOsContract.Testing.drain()
+    perform_job(Crm.Workflows.Triggers, %{})
+    run_jobs()
+
+    assert [
+             %{
+               status: :completed,
+               trigger: :record_event,
+               steps: ["0 create_record: ran", "1 create_record: ran"]
+             }
+           ] = runs(w)
+
+    assert [%{title: "Call " <> ^company, company_ids: [^company]}] = tasks()
+
+    # The same minute read again starts nothing more.
+    Crm.Repo.update_all("workflow_cursors",
+      set: [position: DateTime.add(DateTime.utc_now(), -60)]
+    )
+
+    perform_job(Crm.Workflows.Triggers, %{})
+    run_jobs()
+    assert [_one] = runs(w)
+  end
+
+  test "a step a rule refuses fails the run with the rule's name" do
+    cmd("crm.add_company", %{name: "Airbnb", domain_name: %{primary_link_url: "airbnb.com"}})
+
+    {w, _v} =
+      workflow(%{kind: :manual}, [
+        %{
+          kind: :create_record,
+          capability: "crm.add_company",
+          input: ~s({"name": "Again", "domain_name": {"primary_link_url": "airbnb.com"}})
+        }
+      ])
+
+    cmd("crm.trigger_workflow", %{workflow_id: w})
+    run_jobs()
+
+    assert [%{status: :failed, failure: "step 0: one_company_per_domain"}] = runs(w)
+  end
+
+  test "a delay resumes, a test skips, and a search feeds what follows" do
+    {w, _v} =
+      workflow(%{kind: :manual}, [
+        %{kind: :find_records, capability: "crm.list_tasks", input: "{}"},
+        %{kind: :if_else, condition: "{{steps.0.count}} > 5", skip: 1},
+        %{kind: :create_record, capability: "crm.create_task", input: ~s({"title": "Never"})},
+        %{kind: :delay, minutes: 10},
+        %{
+          kind: :create_record,
+          capability: "crm.create_task",
+          input: ~s({"title": "After {{steps.0.count}} tasks"})
+        }
+      ])
+
+    cmd("crm.trigger_workflow", %{workflow_id: w})
+    EhOsContract.Testing.drain()
+    Oban.drain_queue(queue: :workflows)
+    assert [%{status: :running}] = runs(w)
+    assert [] = tasks()
+
+    Oban.drain_queue(queue: :workflows, with_scheduled: true)
+    assert [%{status: :completed}] = runs(w)
+    assert [%{title: "After 0 tasks"}] = tasks()
+  end
+
+  test "a workflow without an active version is not triggered; activating another puts one aside" do
+    %{workflow_id: w} = cmd("crm.create_workflow", %{name: "Follow up"})
+
+    assert {:error, "A workflow runs only with an active version"} =
+             ContractCall.command(@tim, "crm.trigger_workflow", %{workflow_id: w})
+
+    %{version_id: v1} =
+      cmd("crm.draft_version", %{workflow_id: w, trigger: %{kind: :manual}, steps: []})
+
+    cmd("crm.activate_workflow", %{version_id: v1})
+
+    %{version_id: v2} =
+      cmd("crm.draft_version", %{workflow_id: w, trigger: %{kind: :manual}, steps: []})
+
+    cmd("crm.activate_workflow", %{version_id: v2})
+
+    statuses =
+      Map.new(
+        ContractCall.rows(@tim, "crm.versions_of_workflow", %{workflow_id: w}),
+        &{&1.version_id, &1.status}
+      )
+
+    assert statuses == %{v1 => "deactivated", v2 => "active"}
+
+    assert {:error,
+            "Only a draft is activated, or, once put aside, the last version that was active"} =
+             ContractCall.command(@tim, "crm.activate_workflow", %{version_id: v1})
+  end
+
+  test "a webhook with a credential triggers the workflow with its body", %{conn: conn} do
+    {w, _v} =
+      workflow(%{kind: :webhook}, [
+        %{
+          kind: :create_record,
+          capability: "crm.create_task",
+          input: ~s({"title": "Order {{trigger.payload.order}}"})
+        }
+      ])
+
+    token = credential("app-shop", ["crm.trigger_workflow"])
+
+    conn =
+      conn
+      |> put_req_header("authorization", "Bearer " <> token)
+      |> post("/hooks/workflows/#{w}", %{order: "42"})
+
+    assert %{"triggered" => ^w} = json_response(conn, 202)
+
+    run_jobs()
+    assert [%{title: "Order 42"}] = tasks()
+
+    refused =
+      build_conn()
+      |> put_req_header("authorization", "Bearer " <> credential("app-shop", []))
+      |> post("/hooks/workflows/#{w}", %{})
+
+    assert refused.status in [403, 422]
+    assert build_conn() |> post("/hooks/workflows/#{w}", %{}) |> Map.fetch!(:status) == 401
+  end
+end

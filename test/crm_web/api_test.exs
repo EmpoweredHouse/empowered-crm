@@ -110,7 +110,27 @@ defmodule CrmWeb.ApiTest do
         entry("crm.list_campaigns", :query, %{}),
         entry("crm.find_campaign", :query, %{campaign_id: "c-1"}),
         entry("crm.deliveries_of_campaign", :query, %{campaign_id: "c-1"}),
-        entry("crm.suppressed_people", :query, %{})
+        entry("crm.suppressed_people", :query, %{}),
+        entry("crm.create_workflow", :command, %{name: "Follow up"}),
+        entry("crm.rename_workflow", :command, %{workflow_id: "w-1", name: "x"}),
+        entry("crm.trigger_workflow", :command, %{workflow_id: "w-1"}),
+        entry("crm.draft_version", :command, %{
+          workflow_id: "w-1",
+          trigger: %{kind: "manual"},
+          steps: []
+        }),
+        entry("crm.edit_version", :command, %{
+          version_id: "v-1",
+          trigger: %{kind: "manual"},
+          steps: []
+        }),
+        entry("crm.activate_workflow", :command, %{version_id: "v-1"}),
+        entry("crm.deactivate_workflow", :command, %{version_id: "v-1"}),
+        entry("crm.archive_version", :command, %{version_id: "v-1"}),
+        entry("crm.list_workflows", :query, %{}),
+        entry("crm.find_workflow", :query, %{workflow_id: "w-1"}),
+        entry("crm.versions_of_workflow", :query, %{workflow_id: "w-1"}),
+        entry("crm.runs_of_workflow", :query, %{workflow_id: "w-1"})
       ])
 
     assert_every_entry_refuses(contracts(), entries)

@@ -24,6 +24,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 | A call recording or transcript | An attachment on its meeting, of category audio, video or text document |
 | Dashboard, with its widgets | The aggregate `dashboard` of `crm.dashboards`: a title and a layout, each widget a chart over one of the CRM's lists |
 | Favorite | A row of the table `favorites`, the member's own, with no contract |
+| Workflow, WorkflowVersion, WorkflowRun | `crm.workflows`: the aggregates `workflow`, `version` (draft, active, put aside, archived) and `run`, recorded by `:workflow` |
 | Email campaign, its list, its recipients' messages | `crm.campaigns`: the aggregates `list`, `campaign`, `delivery` (one per person) and `suppression` (one per person who unsubscribed) |
 
 ## Rules worth knowing
@@ -94,9 +95,19 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   a member brings them back. A sent or cancelled campaign is never changed again. Delivered,
   bounced and complained are not known: the relay does not say.
 
+- **A workflow runs as itself.** Its steps (`Crm.Workflows.Runner`) dispatch commands and ask
+  queries as the system actor `:workflow`, which the `by:` of every command and query a step may
+  call names (`Crm.Workflows.Steps` reads them from the contracts). Triggers: a record's event from
+  the timeline, by hand, a crontab line in UTC, and a webhook (`POST /hooks/workflows/:id`) with a
+  credential holding `crm.trigger_workflow`. Steps: create, update and delete a record, find
+  records, if, for each, delay, wait for an event, send an email; a step refused fails the run with
+  the rule's name. Only a draft is activated, or the version last active once put aside, and
+  activating one puts the previous active version aside.
+
 ## What is not here yet
 
-- **Workflows**, Twenty's last object here: a change of its own.
+- **Workflow steps that run code, call any URL or ask an AI**, and a drag-and-drop canvas: the
+  steps are an ordered list in a form.
 
 ## Decisions
 
@@ -131,6 +142,9 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **One call per recipient, not batches of 50**: a message shared by 50 people cannot carry each
   one's links. Rejected: an external sending provider, a new vendor and mail around EHOS's
   agreement and record, and a provider seam with states nothing reports.
+- **A workflow's steps act as `:workflow`, not as the member who activated it**: EHOS gives no
+  lasting credential for a person. Rejected: no user workflows, and steps outside any boundary
+  (code, any HTTP, AI), since egress names fixed hosts.
 - **The trash is emptied by a process manager per record contract, not by a daily job**, so the
   rule is the contract's, in its report. Rejected: a job outside the contracts, and destroying by
   hand only, which would keep personal data in the trash for ever.

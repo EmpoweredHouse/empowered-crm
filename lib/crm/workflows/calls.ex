@@ -1,0 +1,82 @@
+defmodule Crm.Workflows.Calls do
+  @moduledoc """
+  A step's command or query, called as `:workflow`: its JSON input decoded against the
+  declaration as `/api` decodes a caller's, the fields the host supplies answered by
+  `Crm.Supplier`, since a system actor's command asks no supplier, then dispatched or asked. Only
+  what `Crm.Workflows.Steps.allowed/0` lists is called.
+  """
+
+  alias Crm.Workflows.Steps
+  alias EhOsContract.{Actor, Codec, Model, Supplier}
+
+  @actor Actor.system(:workflow)
+
+  @doc "Sends the command `capability` with `input`; answers the identity it went to."
+  @spec command(String.t(), map(), String.t()) :: {:ok, map()} | {:error, String.t()}
+  def command(capability, input, key) do
+    with true <- capability in Steps.allowed().command || {:error, "not_allowed"},
+         {contract, declaration, :command} <- Steps.find(capability),
+         model = Model.fetch(contract),
+         {:ok, decoded} <- decode(model, declaration.fields, input),
+         {:ok, supplied} <- supply(declaration, decoded) do
+      struct =
+        struct!(Model.module_for(model, :command, declaration.name), Map.merge(decoded, supplied))
+
+      case EhOsContract.dispatch(contract, struct, actor: @actor, idempotency_key: key) do
+        {:ok, receipt} ->
+          {:ok, Map.new(receipt.identity, fn {k, v} -> {Atom.to_string(k), v} end)}
+
+        {:error, %EhOsContract.Rejection{invariant: rule}} ->
+          {:error, Atom.to_string(rule)}
+
+        {:error, reason} ->
+          {:error, reason(reason)}
+      end
+    end
+  end
+
+  @doc "Asks the query `capability` with `params`; answers its rows as plain maps."
+  @spec query(String.t(), map()) :: {:ok, [map()]} | {:error, String.t()}
+  def query(capability, params) do
+    with true <- capability in Steps.allowed().query || {:error, "not_allowed"},
+         {contract, declaration, :query} <- Steps.find(capability),
+         model = Model.fetch(contract),
+         {:ok, decoded} <- decode(model, declaration.params, params),
+         struct = struct!(Model.module_for(model, :query, declaration.name), decoded),
+         {:ok, answer} <- EhOsContract.query(contract, struct, actor: @actor) do
+      {:ok, answer |> List.wrap() |> Enum.reject(&is_nil/1) |> Enum.map(&plain/1)}
+    else
+      {:error, reason} -> {:error, reason(reason)}
+      true -> {:error, "not_allowed"}
+      nil -> {:error, "not_allowed"}
+    end
+  end
+
+  # A row as its step keeps it: string keys, enums and times as text, as JSON would carry it.
+  defp plain(%DateTime{} = at), do: DateTime.to_iso8601(at)
+  defp plain(%Decimal{} = d), do: Decimal.to_string(d)
+  defp plain(%{__struct__: _} = s), do: s |> Map.from_struct() |> Map.drop([:__meta__]) |> plain()
+  defp plain(map) when is_map(map), do: Map.new(map, fn {k, v} -> {to_string(k), plain(v)} end)
+  defp plain(list) when is_list(list), do: Enum.map(list, &plain/1)
+  defp plain(atom) when is_atom(atom) and atom not in [nil, true, false], do: Atom.to_string(atom)
+  defp plain(value), do: value
+
+  defp decode(model, fields, input) do
+    case Codec.decode(fields -- Supplier.fields(fields), input, Codec.values(model.domain)) do
+      {:ok, decoded} -> {:ok, decoded}
+      {:error, _problems} -> {:error, "invalid_input"}
+    end
+  end
+
+  defp supply(declaration, decoded) do
+    case Supplier.fields(declaration.fields) do
+      [] -> {:ok, %{}}
+      _some -> Crm.Supplier.supply(@actor, %{name: declaration.name, given: decoded})
+    end
+  end
+
+  defp reason(reason) when is_binary(reason), do: reason
+  defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp reason({kind, _detail}) when is_atom(kind), do: Atom.to_string(kind)
+  defp reason(_other), do: "refused"
+end

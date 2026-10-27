@@ -36,7 +36,7 @@ defmodule Crm.Contracts.Tasks do
     invariant(:only_a_linked_record, "A task is unlinked only from a record it is linked to")
 
     command :create_task, "Create a task",
-      by: :member,
+      by: [:member, :workflow],
       creates: true,
       emits: :created do
       field(:title, :string, optional: true)
@@ -47,7 +47,7 @@ defmodule Crm.Contracts.Tasks do
     end
 
     command :edit_task, "Change a task",
-      by: :member,
+      by: [:member, :workflow],
       emits: :edited,
       rejects: :only_an_active_task,
       from: :active,
@@ -58,7 +58,7 @@ defmodule Crm.Contracts.Tasks do
     end
 
     command :change_task_status, "Move a task to to do, in progress or done",
-      by: :member,
+      by: [:member, :workflow],
       emits: :status_changed,
       rejects: [:only_an_active_task, :another_status],
       from: :active,
@@ -68,7 +68,7 @@ defmodule Crm.Contracts.Tasks do
     end
 
     command :assign_task, "Give a task to a member, or take it back",
-      by: :member,
+      by: [:member, :workflow],
       emits: :assigned,
       rejects: :only_an_active_task,
       from: :active,
@@ -77,7 +77,7 @@ defmodule Crm.Contracts.Tasks do
     end
 
     command :link_task, "Link a task to a record",
-      by: :member,
+      by: [:member, :workflow],
       emits: :linked,
       rejects: [:only_an_active_task, :linked_once, :one_record],
       from: :active,
@@ -101,7 +101,7 @@ defmodule Crm.Contracts.Tasks do
     end
 
     command(:delete_task, "Delete a task to the trash",
-      by: :member,
+      by: [:member, :workflow],
       emits: :deleted,
       rejects: :only_an_active_task,
       from: :active,
@@ -206,12 +206,12 @@ defmodule Crm.Contracts.Tasks do
     param(:status, :task_status, optional: true, label: "Only the ones in this status")
   end
 
-  query :list_tasks, "Tasks, soonest due first", reads: :tasks, by: :member do
+  query :list_tasks, "Tasks, soonest due first", reads: :tasks, by: [:member, :workflow] do
     param(:status, :task_status, optional: true, label: "Only the ones in this status")
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end
 
-  query :find_task, "A task", reads: :tasks, by: :member, returns: :one do
+  query :find_task, "A task", reads: :tasks, by: [:member, :workflow], returns: :one do
     param(:task_id, {:id, :task})
   end
 
@@ -405,5 +405,46 @@ defmodule Crm.Contracts.Tasks do
     given(:person_destroyed, %{person_id: "person-brian"})
     query(:tasks_of_record, %{record_id: "person-brian"})
     answers([])
+  end
+
+  scenario "a workflow's step: create task" do
+    actor(:workflow)
+    command(:create_task, %{title: "Call Brian"})
+    expect(:created)
+  end
+
+  scenario "a workflow's step: edit task" do
+    actor(:workflow)
+    given(:created, %{title: "Call", status: :todo})
+    command(:edit_task, %{title: "Call Brian"})
+    expect(:edited)
+  end
+
+  scenario "a workflow's step: change task status" do
+    actor(:workflow)
+    given(:created, %{title: "Call", status: :todo})
+    command(:change_task_status, %{status: :done})
+    expect(:status_changed)
+  end
+
+  scenario "a workflow's step: assign task" do
+    actor(:workflow)
+    given(:created, %{title: "Call", status: :todo})
+    command(:assign_task, %{assignee_id: "member-tim"})
+    expect(:assigned)
+  end
+
+  scenario "a workflow's step: delete task" do
+    actor(:workflow)
+    given(:created, %{title: "Call", status: :todo})
+    command(:delete_task)
+    expect(:deleted)
+  end
+
+  scenario "a workflow's step: link task" do
+    actor(:workflow)
+    given(:created, %{title: "Call", status: :todo})
+    command(:link_task, %{person_id: "person-1"})
+    expect(:linked)
   end
 end
