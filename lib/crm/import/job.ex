@@ -52,10 +52,11 @@ defmodule Crm.Import.Job do
       {:ok, next} ->
         Sync.done(id, kind, next)
 
+      # Started over in this run: a job queued from here would be the same as this one, which
+      # still runs, and Oban would drop it.
       {:error, :expired_cursor} when cursor != nil ->
         Sync.done(id, kind, nil)
-        enqueue(id, Atom.to_string(kind))
-        :ok
+        run(account, kind)
 
       {:error, reason} ->
         Logger.warning("import #{kind} of account #{id} failed: #{Sync.kind_of(reason)}")

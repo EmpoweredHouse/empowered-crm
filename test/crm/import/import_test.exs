@@ -114,6 +114,32 @@ defmodule Crm.Import.ImportTest do
     assert length(emails(brian)) == 2
   end
 
+  test "a mailbox whose history is too old to go on from is imported again at once", _ do
+    brian = person("brian@airbnb.com")
+    id = account(:google)
+    Crm.Import.Sync.done(id, :mail, "1")
+
+    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+      case conn.request_path do
+        "/gmail/v1/users/me/history" ->
+          Plug.Conn.send_resp(conn, 404, "")
+
+        "/gmail/v1/users/me/profile" ->
+          Req.Test.json(conn, %{"historyId" => "100"})
+
+        "/gmail/v1/users/me/messages" ->
+          Req.Test.json(conn, %{"messages" => [%{"id" => "m1"}]})
+
+        "/gmail/v1/users/me/messages/m1" ->
+          Req.Test.json(conn, gmail_message("m1", "brian@airbnb.com", "tim@apple.dev"))
+      end
+    end)
+
+    assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
+    assert [_email] = emails(brian)
+    assert Crm.Import.Sync.cursor(id, :mail) == "100"
+  end
+
   test "drafts, blocked senders and group addresses are not imported", _ do
     brian = person("brian@airbnb.com")
     id = account(:google)
