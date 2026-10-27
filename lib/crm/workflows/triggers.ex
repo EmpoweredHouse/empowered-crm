@@ -109,9 +109,10 @@ defmodule Crm.Workflows.Triggers do
     :ok
   end
 
-  # Every minute since the last one this job looked at, at most an hour back: a job that runs
-  # late, behind a busy queue, still fires the schedules due meanwhile. A run's id names its
-  # minute, so a minute looked at twice fires once.
+  # The minutes since the last one this job looked at, at most an hour back: a job that runs late,
+  # behind a busy queue or a restart, still fires a schedule due meanwhile, once, at its latest
+  # minute due, as a cron daemon does once it is back; not once for each minute missed. A run's
+  # id names its minute, so a minute looked at twice fires once.
   defp schedules(versions) do
     now = DateTime.utc_now() |> DateTime.truncate(:second) |> Map.put(:second, 0)
     earliest = DateTime.add(now, -@catch_up)
@@ -122,10 +123,12 @@ defmodule Crm.Workflows.Triggers do
         last -> Enum.max([DateTime.add(last, 60), earliest], DateTime)
       end
 
-    for minute <- minutes(first, now),
-        version <- versions,
+    minutes = minutes(first, now)
+
+    for version <- versions,
         {:ok, expression} <- [Oban.Cron.Expression.parse(version.trigger.cron || "")],
-        Oban.Cron.Expression.now?(expression, minute) do
+        minute = minutes |> Enum.filter(&Oban.Cron.Expression.now?(expression, &1)) |> List.last(),
+        minute != nil do
       Runner.start(%{
         run_id: Runner.run_id("cron", "#{version.version_id}:#{DateTime.to_iso8601(minute)}"),
         workflow_id: version.workflow_id,

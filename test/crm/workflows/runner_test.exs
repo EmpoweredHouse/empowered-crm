@@ -170,7 +170,7 @@ defmodule Crm.Workflows.RunnerTest do
     assert [] = runs(w)
   end
 
-  test "a schedule fires for every minute it was due, though the trigger ran late" do
+  test "a schedule missed while the trigger ran late fires once, not once a minute missed" do
     {w, _v} = workflow(%{kind: :cron, cron: "* * * * *"}, [])
 
     minute = DateTime.utc_now() |> DateTime.truncate(:second) |> Map.put(:second, 0)
@@ -181,11 +181,11 @@ defmodule Crm.Workflows.RunnerTest do
 
     perform_job(Crm.Workflows.Triggers, %{})
     run_jobs()
-    assert length(runs(w)) == 3
+    assert length(runs(w)) == 1
 
     perform_job(Crm.Workflows.Triggers, %{})
     run_jobs()
-    assert length(runs(w)) == 3
+    assert length(runs(w)) == 1
   end
 
   test "what a run found is not kept once it ends" do
