@@ -2,8 +2,9 @@ defmodule Crm.Supplier do
   @moduledoc """
   What a decision depends on that the caller does not get to say (`supplied_by: :host` in the
   contracts): whether a domain or an email is already another record's, who the member is that
-  connects an account or blocks a handle, and what a stored file is. It answers from the read
-  models, which dispatch writes in the transaction of the command that changes them.
+  connects an account or blocks a handle, what a stored file is, and what a campaign's draft
+  says. It answers from the read models, which dispatch writes in the transaction of the command
+  that changes them.
   """
 
   @behaviour EhOsContract.Supplier
@@ -23,6 +24,18 @@ defmodule Crm.Supplier do
   def supply(_actor, %{name: name, given: given}) when name in [:add_person, :edit_person] do
     email = Crm.People.PeopleTable.primary_email(given[:emails])
     {:ok, %{email_in_use: email_in_use?(email, given[:person_id])}}
+  end
+
+  # A campaign is scheduled as its draft stands, not as the caller says it does.
+  def supply(_actor, %{name: :schedule_campaign, given: given}) do
+    case ReadModels.get(Crm.Campaigns.Tables.campaigns(), given[:campaign_id]) do
+      nil ->
+        {:ok, %{subject: nil, text: nil, list_id: nil}}
+
+      campaign ->
+        text = campaign.body && Map.get(campaign.body, :markdown)
+        {:ok, %{subject: campaign.subject, text: text, list_id: campaign.list_id}}
+    end
   end
 
   # What the command says of the file it claims is the stored file's, never the caller's.

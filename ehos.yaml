@@ -27,6 +27,10 @@ needs:
     # The key that encrypts the providers' refresh tokens in `provider_tokens`: 32 random bytes,
     # base64. Losing it disconnects every account in effect, as no token can be read.
     - name: provider_token_key
+  # Campaigns are sent to people's addresses, outside EHOS's directory, so at `external`; each
+  # environment sends only once someone holding `ehos.mail.manage` agrees.
+  mail:
+    level: external
   # The mail and calendar imports call Google's and Microsoft's APIs, and the OAuth flow their
   # token endpoints (`Crm.Accounts.Providers`).
   egress:

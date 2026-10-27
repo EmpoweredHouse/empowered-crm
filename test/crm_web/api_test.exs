@@ -91,7 +91,26 @@ defmodule CrmWeb.ApiTest do
         entry("crm.restore_dashboard", :command, %{dashboard_id: "d-1"}),
         entry("crm.destroy_dashboard", :command, %{dashboard_id: "d-1"}),
         entry("crm.list_dashboards", :query, %{}),
-        entry("crm.find_dashboard", :query, %{dashboard_id: "d-1"})
+        entry("crm.find_dashboard", :query, %{dashboard_id: "d-1"}),
+        entry("crm.create_list", :command, %{name: "Customers"}),
+        entry("crm.rename_list", :command, %{list_id: "l-1", name: "x"}),
+        entry("crm.add_to_list", :command, %{list_id: "l-1", person_id: "p-1"}),
+        entry("crm.remove_from_list", :command, %{list_id: "l-1", person_id: "p-1"}),
+        entry("crm.create_campaign", :command, %{name: "Launch"}),
+        entry("crm.edit_campaign", :command, %{campaign_id: "c-1", name: "Launch"}),
+        entry("crm.schedule_campaign", :command, %{
+          campaign_id: "c-1",
+          send_at: "2026-11-01T09:00:00Z"
+        }),
+        entry("crm.unschedule_campaign", :command, %{campaign_id: "c-1"}),
+        entry("crm.cancel_campaign", :command, %{campaign_id: "c-1"}),
+        entry("crm.resubscribe_person", :command, %{person_id: "p-1"}),
+        entry("crm.list_lists", :query, %{}),
+        entry("crm.find_list", :query, %{list_id: "l-1"}),
+        entry("crm.list_campaigns", :query, %{}),
+        entry("crm.find_campaign", :query, %{campaign_id: "c-1"}),
+        entry("crm.deliveries_of_campaign", :query, %{campaign_id: "c-1"}),
+        entry("crm.suppressed_people", :query, %{})
       ])
 
     assert_every_entry_refuses(contracts(), entries)

@@ -24,6 +24,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 | A call recording or transcript | An attachment on its meeting, of category audio, video or text document |
 | Dashboard, with its widgets | The aggregate `dashboard` of `crm.dashboards`: a title and a layout, each widget a chart over one of the CRM's lists |
 | Favorite | A row of the table `favorites`, the member's own, with no contract |
+| Email campaign, its list, its recipients' messages | `crm.campaigns`: the aggregates `list`, `campaign`, `delivery` (one per person) and `suppression` (one per person who unsubscribed) |
 
 ## Rules worth knowing
 
@@ -84,9 +85,18 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   emails and meetings are still found from their participants when asked, so an email recorded
   before its person existed is found once they do.
 
+- **A campaign goes through EHOS's mail API alone** (`needs.mail`, `external`), from the
+  installation's address, once someone holding `ehos.mail.manage` agrees for the environment. The
+  sender (`Crm.Campaigns.Sender`, `:mailer`) makes one call per recipient, so that each message's
+  open image, links and unsubscribe page are its own: at most 60 a minute and 1000 a day. A
+  delivery is queued, sending, sent, failed or skipped; opened and clicked are recorded once per
+  delivery by its signed links (`:recipient`), and a person who unsubscribes gets no campaign until
+  a member brings them back. A sent or cancelled campaign is never changed again. Delivered,
+  bounced and complained are not known: the relay does not say.
+
 ## What is not here yet
 
-- **Email campaigns and workflows**, Twenty's last objects here: each a change of its own.
+- **Workflows**, Twenty's last object here: a change of its own.
 
 ## Decisions
 
@@ -118,6 +128,9 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **The imports' own code creates contacts, not a policy of `crm.people`**: who to create depends
   on the account's settings and on who exists, a lookup no policy may make. Rejected as well: a
   queue of suggested contacts, which is not Twenty's behaviour and which nobody would clear.
+- **One call per recipient, not batches of 50**: a message shared by 50 people cannot carry each
+  one's links. Rejected: an external sending provider, a new vendor and mail around EHOS's
+  agreement and record, and a provider seam with states nothing reports.
 - **The trash is emptied by a process manager per record contract, not by a daily job**, so the
   rule is the contract's, in its report. Rejected: a job outside the contracts, and destroying by
   hand only, which would keep personal data in the trash for ever.

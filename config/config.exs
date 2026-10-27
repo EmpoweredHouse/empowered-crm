@@ -20,11 +20,12 @@ config :eh_os_contract,
 config :crm, Oban,
   engine: Oban.Engines.Basic,
   notifier: Oban.Notifiers.Postgres,
-  queues: [default: 10, import: 5],
+  queues: [default: 10, import: 5, campaigns: 1],
   plugins: [
     {Oban.Plugins.Cron,
      crontab: [
-       {"*/5 * * * *", Crm.Import.Scheduler}
+       {"*/5 * * * *", Crm.Import.Scheduler},
+       {"* * * * *", Crm.Campaigns.Sender}
      ]}
   ],
   lifeline: [rescue_after: {2, :hours}],
@@ -90,6 +91,9 @@ config :logger, :default_formatter,
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
+
+# Campaigns send through EHOS's mail API; the tests give a stand-in.
+config :crm, Crm.Campaigns.Sender, mailer: EhOsContract.Auth.Mail, links: CrmWeb.CampaignLinks
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.

@@ -74,4 +74,6 @@ The rules:
   communication and create contacts in the directory, through the commands whose `by:` names them.
   A system actor's command asks no supplier, so its code fills `supplied_by: :host` fields from
   `Crm.Supplier`'s functions.
+- **A recorded event's name is a capability, `crm.<event>`, unique in the domain**: name it for
+  what happened in its own words (`relayed`, `message_opened`), never after its unit.
 - **Nothing is published yet.** A publication is a decision with whoever consumes it.

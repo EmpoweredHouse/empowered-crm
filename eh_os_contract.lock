@@ -198,6 +198,147 @@
       person_id: [type: :id, optional: true]
     ]
   },
+  "crm.campaigns.cancelled" => %{
+    1 => [
+      campaign_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.created" => %{
+    1 => [
+      list_id: [type: :id],
+      name: [type: :string]
+    ]
+  },
+  "crm.campaigns.edited" => %{
+    1 => [
+      body: [
+        type:
+          {:fields,
+           [markdown: [type: :string, optional: true], tiptap: [type: :string, optional: true]]},
+        optional: true
+      ],
+      campaign_id: [type: :id],
+      list_id: [type: :id, optional: true],
+      name: [type: :string],
+      subject: [type: :string, optional: true]
+    ]
+  },
+  "crm.campaigns.failed" => %{
+    1 => [
+      campaign_id: [type: :id],
+      delivery_id: [type: :id],
+      failure: [type: :string]
+    ]
+  },
+  "crm.campaigns.handed_over" => %{
+    1 => [
+      campaign_id: [type: :id],
+      delivery_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.link_clicked" => %{
+    1 => [
+      campaign_id: [type: :id],
+      delivery_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.member_added" => %{
+    1 => [
+      list_id: [type: :id],
+      person_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.member_removed" => %{
+    1 => [
+      list_id: [type: :id],
+      person_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.message_opened" => %{
+    1 => [
+      campaign_id: [type: :id],
+      delivery_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.queued" => %{
+    1 => [
+      campaign_id: [type: :id],
+      delivery_id: [type: :id],
+      person_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.relayed" => %{
+    1 => [
+      campaign_id: [type: :id],
+      delivery_id: [type: :id],
+      message_id: [type: :string, optional: true]
+    ]
+  },
+  "crm.campaigns.renamed" => %{
+    1 => [
+      list_id: [type: :id],
+      name: [type: :string]
+    ]
+  },
+  "crm.campaigns.resubscribed" => %{
+    1 => [
+      person_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.scheduled" => %{
+    1 => [
+      campaign_id: [type: :id],
+      send_at: [type: :timestamp]
+    ]
+  },
+  "crm.campaigns.sending_started" => %{
+    1 => [
+      campaign_id: [type: :id],
+      recipients: [type: :integer]
+    ]
+  },
+  "crm.campaigns.sent" => %{
+    1 => [
+      campaign_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.sent_with_errors" => %{
+    1 => [
+      campaign_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.skipped" => %{
+    1 => [
+      campaign_id: [type: :id],
+      delivery_id: [type: :id],
+      reason: [type: {:enum, [:cancelled, :no_email, :person_gone, :unsubscribed]}]
+    ]
+  },
+  "crm.campaigns.unscheduled" => %{
+    1 => [
+      campaign_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.unsubscribed" => %{
+    1 => [
+      campaign_id: [type: :id, optional: true],
+      person_id: [type: :id]
+    ]
+  },
+  "crm.campaigns.written" => %{
+    1 => [
+      body: [
+        type:
+          {:fields,
+           [markdown: [type: :string, optional: true], tiptap: [type: :string, optional: true]]},
+        optional: true
+      ],
+      campaign_id: [type: :id],
+      list_id: [type: :id, optional: true],
+      name: [type: :string],
+      subject: [type: :string, optional: true]
+    ]
+  },
   "crm.companies.account_owner_assigned" => %{
     1 => [
       account_owner_id: [type: :id, optional: true],

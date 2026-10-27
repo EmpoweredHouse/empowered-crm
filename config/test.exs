@@ -55,3 +55,5 @@ config :crm, Crm.Accounts.Providers,
   microsoft: [client_id: "microsoft-client", client_secret: "microsoft-secret"]
 
 config :crm, Crm.Accounts.Tokens, key: "nTyf8KczWAxZQ4gn9xPXC5tY8WTAo8m2o6T0OWwOVeQ="
+
+config :crm, Crm.Campaigns.Sender, mailer: Crm.Campaigns.TestMailer

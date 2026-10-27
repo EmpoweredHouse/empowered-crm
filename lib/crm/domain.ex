@@ -18,6 +18,7 @@ defmodule Crm.Domain do
   subdomain(:sales, "Sales", type: :core)
   subdomain(:collaboration, "Collaboration", type: :supporting)
   subdomain(:communication, "Communication", type: :supporting)
+  subdomain(:marketing, "Marketing", type: :supporting)
 
   context :directory, "Companies and people", subdomain: :relationships do
     term("Company", definition: "An organisation the business has or wants a relationship with")
@@ -119,6 +120,29 @@ defmodule Crm.Domain do
     )
   end
 
+  context :campaigns, "Email campaigns", subdomain: :marketing do
+    term("Campaign",
+      definition: "An email sent to the people of a list, written once, sent at a time"
+    )
+
+    term("List", definition: "People a campaign is sent to, each on it once")
+    term("Member", definition: "A person on a list")
+
+    term("Delivery",
+      definition: "One person's message of a campaign: queued, sent, failed, skipped"
+    )
+
+    term("Suppression",
+      definition: "A person who unsubscribed, to whom no campaign is sent until they come back"
+    )
+
+    term("Recipient", definition: "The person a delivery is for, as the links in it say")
+    term("Person", definition: "A person of the directory, as a list's member")
+    term("Body", definition: "The text of a campaign's message, in markdown")
+  end
+
+  relation(:customer_supplier, upstream: :directory, downstream: :campaigns)
+  relation(:anticorruption_layer, upstream: :mail_relay, downstream: :campaigns)
   relation(:customer_supplier, upstream: :directory, downstream: :pipeline)
   relation(:customer_supplier, upstream: :directory, downstream: :activities)
   relation(:customer_supplier, upstream: :pipeline, downstream: :activities)
@@ -133,6 +157,12 @@ defmodule Crm.Domain do
   # directory (Twenty's contact auto-creation), so neither is bound to one context.
   actor(:mail_sync, :system, "Mailbox import", backed_by: :mailbox)
   actor(:calendar_sync, :system, "Calendar import", backed_by: :calendar_provider)
+
+  actor(:mailer, :system, "Campaign sender", backed_by: :mail_relay, context: :campaigns)
+
+  actor(:recipient, :system, "A campaign's recipient, through the links in its message",
+    context: :campaigns
+  )
 
   subject(:person, "Person")
   subject(:workspace_member, "Workspace member")
@@ -152,6 +182,12 @@ defmodule Crm.Domain do
     direction: :inbound,
     unavailable_looks_like: "New and changed meetings stop appearing on records"
   )
+
+  external :mail_relay, "EHOS's mail API, over the company's relay",
+    direction: :bidirectional,
+    unavailable_looks_like: "A campaign's deliveries stay queued, and none is sent" do
+    operation(:send_message, "Send one recipient a campaign's message")
+  end
 
   # Twenty's composite field types.
 
@@ -271,6 +307,39 @@ defmodule Crm.Domain do
   value :layout, label: "Layout" do
     field(:widgets, {:list, :widget})
   end
+
+  value(
+    :campaign_status,
+    {:enum,
+     [
+       draft: "Draft",
+       scheduled: "Scheduled",
+       sending: "Sending",
+       sent: "Sent",
+       sent_with_errors: "Sent with errors",
+       cancelled: "Cancelled"
+     ]},
+    label: "Status of a campaign"
+  )
+
+  value(
+    :delivery_state,
+    {:enum,
+     [queued: "Queued", sending: "Sending", sent: "Sent", failed: "Failed", skipped: "Skipped"]},
+    label: "State of a delivery"
+  )
+
+  value(
+    :skip_reason,
+    {:enum,
+     [
+       unsubscribed: "Unsubscribed",
+       no_email: "No email",
+       person_gone: "No longer in the directory",
+       cancelled: "Campaign cancelled"
+     ]},
+    label: "Why a delivery was skipped"
+  )
 
   value(:task_status, {:enum, [todo: "To do", in_progress: "In progress", done: "Done"]},
     label: "Status"

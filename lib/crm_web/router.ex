@@ -52,6 +52,8 @@ defmodule CrmWeb.Router do
       live "/dashboards", DashboardsLive
       live "/dashboards/:id", DashboardLive
       live "/settings/accounts", AccountsSettingsLive
+      live "/campaigns", CampaignsLive
+      live "/campaigns/:id", CampaignLive
     end
   end
 
@@ -70,8 +72,19 @@ defmodule CrmWeb.Router do
         Crm.Contracts.Messages,
         Crm.Contracts.Calendar,
         Crm.Contracts.Attachments,
-        Crm.Contracts.Dashboards
+        Crm.Contracts.Dashboards,
+        Crm.Contracts.Campaigns
       ]
+  end
+
+  # The links in a campaign's message: public, no credential, each token signed for its delivery.
+  scope "/c", CrmWeb do
+    pipe_through :browser
+
+    get "/o/:token", CampaignLinkController, :open
+    get "/l/:token", CampaignLinkController, :click
+    get "/u/:token", CampaignLinkController, :unsubscribe
+    post "/u/:token", CampaignLinkController, :confirm
   end
 
   scope "/auth" do

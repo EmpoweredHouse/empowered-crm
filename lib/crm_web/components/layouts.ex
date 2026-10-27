@@ -93,7 +93,8 @@ defmodule CrmWeb.Layouts do
         {:opportunities, "Opportunities", ~p"/opportunities", "hero-currency-dollar"},
         {:notes, "Notes", ~p"/notes", "hero-document-text"},
         {:tasks, "Tasks", ~p"/tasks", "hero-check-circle"},
-        {:dashboards, "Dashboards", ~p"/dashboards", "hero-chart-bar"}
+        {:dashboards, "Dashboards", ~p"/dashboards", "hero-chart-bar"},
+        {:campaigns, "Campaigns", ~p"/campaigns", "hero-envelope"}
       ])
 
     ~H"""

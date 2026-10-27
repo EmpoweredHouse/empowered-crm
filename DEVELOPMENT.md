@@ -370,5 +370,8 @@ contracts.
   `offline_access` and the redirect `…/callback/microsoft`. In development, give them as
   `GOOGLE_CLIENT_ID` and the rest in the environment (`config/dev.exs`); without them, the settings
   page offers no connect button.
+- **Campaigns send nothing until someone holding `ehos.mail.manage` agrees**, per environment, at
+  `external` (`ehosctl mail agree`, or the console's Installation page); try one on a preview with
+  two test addresses before production.
 - **The egress hosts** in `ehos.yaml` are part of the application's authority: the deployment that
   first names them needs `ehos.application.register`.

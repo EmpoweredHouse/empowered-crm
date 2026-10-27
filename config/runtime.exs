@@ -143,6 +143,19 @@ if config_env() == :prod do
     end
   end
 
+  # The workload's own key at EHOS, which campaigns send mail through EHOS's mail API with.
+  if System.get_env("EHOS_CLIENT_ID") do
+    config :eh_os_contract_auth,
+      workload: [
+        client_id: System.fetch_env!("EHOS_CLIENT_ID"),
+        client_key_file: System.fetch_env!("EHOS_CLIENT_KEY_FILE")
+      ]
+
+    if ehos_ca_file = System.get_env("EHOS_CA_FILE") do
+      config :crm, EhOsContract.Auth.Workload, cacertfile: ehos_ca_file
+    end
+  end
+
   # The OAuth clients members connect their accounts through, and the key that seals the
   # providers' tokens: EHOS secrets (`ehos.yaml`), which the server alone is given.
   if provider_token_key = System.get_env("PROVIDER_TOKEN_KEY") do

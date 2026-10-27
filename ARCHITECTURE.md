@@ -280,10 +280,15 @@ kept in `import_syncs` and records it (`Crm.Import.Recorder`). Every call leaves
 egress proxy to the five hosts `ehos.yaml` names. A provider that is down means new email and
 meetings stop appearing, the settings page says the run failed, and nothing recorded changes.
 
+EHOS's mail API (`external :mail_relay`) sends the campaigns, as the workload itself
+(`EhOsContract.Auth.Workload`, started where EHOS gives it a key). While no agreement holds, or the
+day's messages are sent, a campaign's deliveries wait and nothing is lost. The links in a message
+are public routes under `/c`, signed per delivery (`CrmWeb.CampaignLinks`).
+
 ### Jobs
 
 Oban runs the application's own work, each on its queue (`config/config.exs`): the imports
-(`import`, every five minutes).
+(`import`, every five minutes) and the campaign sender (`campaigns`, every minute).
 
 ### Decisions
 

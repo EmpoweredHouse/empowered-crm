@@ -21,6 +21,9 @@ defmodule Crm.Application do
       EhOsContract,
       {EhOsContract.Auth, Application.get_env(:crm, EhOsContract.Auth, [])},
       {Crm.SignIn, Application.get_env(:crm, EhOsContract.Auth.SignIn, [])},
+      # The application's own credential at EHOS, which campaigns send mail with; only where
+      # EHOS gives the workload a key, since it refuses to start without one.
+      workload(),
       CrmWeb.Health,
       {DNSCluster, query: Application.get_env(:crm, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Crm.PubSub},
@@ -30,10 +33,17 @@ defmodule Crm.Application do
       CrmWeb.Endpoint
     ]
 
+    children = Enum.reject(children, &is_nil/1)
+
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Crm.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  defp workload do
+    if Application.get_env(:eh_os_contract_auth, :workload),
+      do: {EhOsContract.Auth.Workload, Application.get_env(:crm, EhOsContract.Auth.Workload, [])}
   end
 
   # Tell Phoenix to update the endpoint configuration
