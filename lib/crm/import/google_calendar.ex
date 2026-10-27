@@ -18,11 +18,15 @@ defmodule Crm.Import.GoogleCalendar do
     pages(token, %{"singleEvents" => true, "timeMin" => since, "maxResults" => 250}, @pages, [])
   end
 
-  # A run that ran out of pages kept where it stopped: the request and its next page.
+  # A run that ran out of pages kept where it stopped: the request and its next page. A page
+  # Google no longer takes (it answers 400) is read again from the request's first.
   def fetch(token, "page:" <> saved) do
-    case Jason.decode(saved) do
-      {:ok, params} -> pages(token, params, @pages, [])
-      {:error, _} -> fetch(token, nil)
+    with {:ok, params} <- Jason.decode(saved),
+         {:error, {:http, 400}} <- pages(token, params, @pages, []) do
+      pages(token, Map.delete(params, "pageToken"), @pages, [])
+    else
+      {:error, %Jason.DecodeError{}} -> fetch(token, nil)
+      result -> result
     end
   end
 

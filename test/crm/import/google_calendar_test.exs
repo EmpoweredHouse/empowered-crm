@@ -25,4 +25,18 @@ defmodule Crm.Import.GoogleCalendarTest do
 
     assert {:ok, [%{provider_id: "e6"}], "sync-1"} = GoogleCalendar.fetch("token", cursor)
   end
+
+  test "a page Google no longer takes starts the calendar over" do
+    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+      conn = Plug.Conn.fetch_query_params(conn)
+
+      case conn.query_params["pageToken"] do
+        "stale" -> Plug.Conn.send_resp(conn, 400, "")
+        nil -> Req.Test.json(conn, %{"items" => [], "nextSyncToken" => "sync-2"})
+      end
+    end)
+
+    cursor = "page:" <> Jason.encode!(%{"syncToken" => "sync-1", "pageToken" => "stale"})
+    assert {:ok, [], "sync-2"} = GoogleCalendar.fetch("token", cursor)
+  end
 end
