@@ -135,6 +135,17 @@ defmodule Crm.Campaigns.SenderTest do
     assert [%{state: :failed, failure: "outcome_unknown"}] = deliveries(id)
   end
 
+  test "a cancelled campaign's delivery left waiting is not left sending" do
+    id = campaign([person("brian@airbnb.com")])
+    TestMailer.answer(fn _ -> {:error, :not_agreed} end)
+    assert :ok = perform_job(Sender, %{})
+    assert [%{state: :sending}] = deliveries(id)
+
+    cmd("crm.cancel_campaign", %{campaign_id: id})
+    assert :ok = perform_job(Sender, %{})
+    assert [%{state: :failed, failure: "cancelled"}] = deliveries(id)
+  end
+
   test "a cancelled campaign's queued deliveries are skipped" do
     people = for i <- 1..61, do: person("p#{i}@x.org")
     id = campaign(people)

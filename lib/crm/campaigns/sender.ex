@@ -7,7 +7,8 @@ defmodule Crm.Campaigns.Sender do
   2. **Sends within EHOS's caps**: at most 60 calls a minute, one per run of this job, and 1000
      messages a day, counted from the deliveries sent since midnight UTC. Each delivery is its own
      call, to its one recipient, so its links are its own. A person who unsubscribed, is gone or has
-     no email is skipped; a cancelled campaign's queued deliveries are skipped too.
+     no email is skipped; a cancelled campaign's queued deliveries are skipped too, and one
+     left waiting, sending, failed.
   3. **Finishes** a campaign with nothing left to send: sent, or sent with errors.
 
   A delivery is recorded sending before the call, then sent with the relay's message id, or failed
@@ -78,15 +79,24 @@ defmodule Crm.Campaigns.Sender do
     end)
   end
 
+  # A cancelled campaign's queued deliveries are skipped; one a run left waiting, sending, may not
+  # be skipped, and is failed.
   defp skip_cancelled do
     from(d in "campaign_deliveries",
       join: c in "campaigns",
       on: c.campaign_id == d.campaign_id,
-      where: d.state == "queued" and c.status == "cancelled",
-      select: {d.delivery_id, d.campaign_id}
+      where: d.state in ["queued", "sending"] and c.status == "cancelled",
+      select: {d.delivery_id, d.campaign_id, d.state}
     )
     |> ReadModels.repo().all()
-    |> Enum.each(fn {id, campaign} -> skip(id, campaign, :cancelled) end)
+    |> Enum.each(fn
+      {id, campaign, "queued"} ->
+        skip(id, campaign, :cancelled)
+
+      {id, campaign, "sending"} ->
+        fail(id, campaign, if(in_flight?(id), do: "outcome_unknown", else: "cancelled"))
+        landed(id)
+    end)
   end
 
   defp send_queued do
