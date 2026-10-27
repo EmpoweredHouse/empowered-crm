@@ -13,7 +13,9 @@ defmodule Crm.Campaigns.Sender do
   A delivery is recorded sending before the call, then sent with the relay's message id, or failed
   with the failure's kind. When EHOS sends nothing for a reason that holds for every message (no
   agreement, the day's messages sent, the limit a minute, EHOS unreachable), the run stops and the
-  delivery waits, sending, for the next. After `:outcome_unknown` it is failed, never sent twice.
+  delivery waits, sending, for the next. After `:outcome_unknown` it is failed, never sent twice;
+  so is one whose call began and whose outcome no run recorded (`campaign_sends_in_flight`), the
+  run cut off on the way: the relay may have taken it.
   """
 
   use Oban.Worker, queue: :campaigns, max_attempts: 1, unique: [period: 50]
@@ -116,14 +118,27 @@ defmodule Crm.Campaigns.Sender do
   defp send_one(delivery) do
     %{delivery_id: id, campaign_id: campaign_id, person_id: person, state: state} = delivery
 
-    if suppressed?(person) do
-      skip_and_go_on(id, campaign_id, :unsubscribed, state)
-    else
-      case email(person) do
-        :gone -> skip_and_go_on(id, campaign_id, :person_gone, state)
-        nil -> skip_and_go_on(id, campaign_id, :no_email, state)
-        email -> deliver(delivery, email)
-      end
+    cond do
+      in_flight?(id) ->
+        fail(id, campaign_id, "outcome_unknown")
+        landed(id)
+        {:cont, :ok}
+
+      suppressed?(person) ->
+        skip_and_go_on(id, campaign_id, :unsubscribed, state)
+
+      true ->
+        send_to(delivery)
+    end
+  end
+
+  defp send_to(delivery) do
+    %{delivery_id: id, campaign_id: campaign_id, person_id: person, state: state} = delivery
+
+    case email(person) do
+      :gone -> skip_and_go_on(id, campaign_id, :person_gone, state)
+      nil -> skip_and_go_on(id, campaign_id, :no_email, state)
+      email -> deliver(delivery, email)
     end
   end
 
@@ -149,6 +164,7 @@ defmodule Crm.Campaigns.Sender do
         )
 
     message = Message.build(campaign, id, config(:links))
+    take_off(id)
 
     case config(:mailer).deliver([to: [{:address, email}]] ++ message) do
       {:ok, [%{sent?: true} = result]} ->
@@ -162,21 +178,45 @@ defmodule Crm.Campaigns.Sender do
           "sent:" <> id
         )
 
+        landed(id)
         {:cont, :ok}
 
       {:ok, [_refused]} ->
         fail(id, campaign_id, "refused")
+        landed(id)
         {:cont, :ok}
 
       {:error, reason} when reason in @stop ->
         Logger.warning("campaigns stopped sending: #{reason}")
+        landed(id)
         {:halt, :ok}
 
       {:error, reason} ->
         fail(id, campaign_id, kind(reason))
+        landed(id)
         {:cont, :ok}
     end
   end
+
+  # A call begun: until its outcome is recorded, a run that finds it here does not call again.
+  defp take_off(id) do
+    ReadModels.repo().insert_all(
+      "campaign_sends_in_flight",
+      [%{delivery_id: id, started_at: DateTime.utc_now()}],
+      on_conflict: :nothing
+    )
+  end
+
+  defp landed(id),
+    do:
+      ReadModels.repo().delete_all(
+        from(f in "campaign_sends_in_flight", where: f.delivery_id == ^id)
+      )
+
+  defp in_flight?(id),
+    do:
+      from(f in "campaign_sends_in_flight", where: f.delivery_id == ^id)
+      |> ReadModels.repo().exists?()
 
   defp finish do
     pending =

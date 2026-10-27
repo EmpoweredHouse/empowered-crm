@@ -123,6 +123,18 @@ defmodule Crm.Campaigns.SenderTest do
     assert [%{state: :failed, failure: "outcome_unknown"}] = deliveries(id)
   end
 
+  test "a message cut off on its way is failed, never sent again" do
+    id = campaign([person("brian@airbnb.com")])
+    TestMailer.answer(fn _ -> raise "the node went down" end)
+    assert_raise RuntimeError, fn -> perform_job(Sender, %{}) end
+    assert_received {:delivered, _message}
+
+    TestMailer.answer(fn _ -> {:ok, [%{sent?: true, message_id: "<1@relay>"}]} end)
+    assert :ok = perform_job(Sender, %{})
+    refute_received {:delivered, _message}
+    assert [%{state: :failed, failure: "outcome_unknown"}] = deliveries(id)
+  end
+
   test "a cancelled campaign's queued deliveries are skipped" do
     people = for i <- 1..61, do: person("p#{i}@x.org")
     id = campaign(people)
