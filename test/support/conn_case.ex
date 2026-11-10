@@ -17,6 +17,8 @@ defmodule CrmWeb.ConnCase do
 
   use ExUnit.CaseTemplate
 
+  setup {Crm.Mocks, :setup_mocks}
+
   using do
     quote do
       # The default endpoint for testing
@@ -28,6 +30,7 @@ defmodule CrmWeb.ConnCase do
       import Plug.Conn
       import Phoenix.ConnTest
       import CrmWeb.ConnCase
+      import Crm.Factories
     end
   end
 

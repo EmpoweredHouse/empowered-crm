@@ -17,17 +17,36 @@ the code that implements it.
 1 understand  →  2 change the contract  →  3 check it  →  4 implement  →  5 gate and PR  →  6 deploy
 ```
 
+A step with a skill below is done with it: invoke it through the Skill tool, never from what you
+remember of it. A model invokes these, `/ehos-app:plan` beyond a small fix, and
+`/ehos-app:elixir-anti-patterns-review` when a review asks for it; `/ehos-app:ship` and
+`/ehos-app:review` are the user's to start. One of these your harness does not know means its
+plugin did not load: tell the user, and in a run with no user, stop and report it.
+
+| Step | When | Skill |
+| --- | --- | --- |
+| 1 | a new process, from its workshop's material | `/eh-os-contract:contract-distillation` |
+| 1 | a new entity or action | `/eh-os-contract:module-boundary-check` |
+| 2 | a new event | `/eh-os-contract:add-event` |
+| 2 | any change to a deployed contract | `/eh-os-contract:change-contract` |
+| 2 | a command, event or field added or changed | `/ehos-app:sample-data` |
+| 4 | a unit's decider | `/eh-os-contract:write-decider` |
+| 4 | a policy, a process manager, an effect or a read model | `/eh-os-contract:write-reaction` |
+| 4 | any other Elixir, and every test | `/ehos-app:elixir` |
+| 5 | before the pull request | `/ehos-app:pre-pr-review` |
+| 5 | to write or rewrite a pull request's description alone | `/ehos-app:pull-request` |
+| 5 | after the pull request, or a workaround | `/ehos-app:retro` |
+
 ### 1. Find what the change does to the contract
 
 - Read [VISION.md](VISION.md), then the contract the change touches.
   `mix eh_os_contract.view --details` prints the domain and every contract as a tree, and
   `mix eh_os_contract.glossary` the words they use.
-- Decide whether the change belongs in a contract at all. A new business fact, rule, actor,
-  command, query, publication or promise does. Distil a process that is new from its workshop's
-  material first (`/eh-os-contract:contract-distillation`); for a new entity or action, decide
-  where it lives and as which declaration with `/eh-os-contract:module-boundary-check`. A page's
-  layout, a refactor that keeps every command's behaviour, or a performance fix does not: go to
-  step 4.
+- Decide whether the change belongs in a contract at all. A new business fact, rule, actor, command,
+  query, publication or promise does. Distil a process that is new from its workshop's material
+  first (`/eh-os-contract:contract-distillation`); for a new entity or action, decide where it lives
+  and as which declaration with `/eh-os-contract:module-boundary-check`. A page's layout, a refactor
+  that keeps every command's behaviour, or a performance fix does not: go to step 4.
 - Name what changes: the commands and who may issue them, the events, the invariants, the read
   models and queries, what other applications read, the promises and their deadlines.
 
@@ -73,16 +92,17 @@ is the next step's list.
 ### 5. Gate and pull request
 
 ```sh
-mix precommit     # compiles with warnings as errors, checks the contracts, formats, runs the tests
+mix precommit     # audits the dependencies, compiles, checks the contracts, formats, runs the tests
 ehosctl verify    # what CI runs; signed in to EHOS, it also has EHOS check ehos.yaml and the manifest
 ```
 
 Review the change with `/ehos-app:pre-pr-review`, which records the reviewed commit
-(`MIX_ENV=dev mix ehos_app.review record`, since `ehos_app` is a dependency in `:dev`): the hook
-in `.claude/settings.json` refuses to open a pull request from any other. Open it with what the
-change does to the contract: commands, events, capabilities, publications, and stored events,
-and with what the review found under `## Review`. CI runs `ehosctl verify` on every pull
-request, and the `review` workflow checks that section.
+(`MIX_ENV=dev mix ehos_app.review record`, since `ehos_app` is a dependency in `:dev`): the hook in
+`.claude/settings.json` refuses to open a pull request from any other. Its last step,
+`/ehos-app:pull-request`, opens it with what the change does to the contract (commands, events,
+capabilities, publications, stored events) and what the review found under `## Review`. CI runs
+`ehosctl verify` on every pull request, and the `review` workflow checks that section. After the
+pull request, `/ehos-app:retro` files what got in the way where the platform can fix it.
 
 ## Running it locally
 
@@ -111,12 +131,19 @@ port 4000 and its health checks on 4001.
 
 On every push to `main`, CI (`.github/workflows/ci.yml`) runs `ehosctl verify`, builds the release
 image for amd64 and arm64, pushes it to `ghcr.io` as one index named by its digest, and publishes
-the artifact `ehos-deployment`: `image`, the image's name with its digest,
-`ehos.manifest.json`, the manifest of the same commit, and, once the project has a contract,
-`ehos.graph/`, its graph documents: its domain's, which EHOS draws in the environment's landscape
-of applications, and each contract's and process module's, which the console shows inside the
-application. A pull request of this repository does the same, and gets a preview of its own
-(below); a fork's builds the image and publishes nothing.
+the artifact `ehos-deployment`: `image`, the image's name with its digest, and `ehos.bundle/`, the
+bundle of the same commit: `ehos.manifest.json`, the manifest; `graph/`, its graph documents, its
+domain's, which EHOS draws in the environment's landscape of applications, and each contract's and
+process module's, which the console shows inside the application; and `bundle.json`, which names
+each by its SHA-256. Once the repository names its EHOS installation and EHOS trusts it on `main`
+(below), CI also registers the image and the bundle there as a **build**, with the commit it came
+from, its title, author and the commits before it, so EHOS knows each version before anyone deploys
+it (eh-os D-146). A pull request of this repository is registered once the installation is named;
+a fork's builds the image and publishes nothing. CI deploys no build: a person deploys the one they
+want to try ("Deploying", below), unless the repository turns on previews of pull requests (below).
+
+A team whose flow builds another branch than `main` changes the workflow's `push` branches and the
+refs the trust accepts (below) alike; nothing else names `main`.
 
 CI reads the private `eh_os_contract` and `ehos_design`, and installs `ehosctl` from ehos-tools,
 with tokens of the GitHub App *ehos-tools CI*, installed on eh-os-contract and ehos-tools: the
@@ -132,20 +159,11 @@ docker build --secret id=github_token,env=GITHUB_TOKEN .
 every dependency's `mix.exs` runs where it is. Set it from where you keep it, a password manager's
 command line for one, rather than typing it, which leaves it in the shell's history.
 
-## Previews of pull requests
+## Registering builds with EHOS
 
-A pull request of this repository is deployed, as a candidate, to an ephemeral environment of its
-own on EHOS: `crm-pr-<number>`, made on its first push and deployed again on each
-later one. A comment on the pull request links to it, and says what became of it once the pull
-request closes. A person closing a pull request without merging it removes its preview, when EHOS
-lets them; the comment says when it did not. A bot's close runs nothing, and leaves the comment as
-it was. CI removes no merged pull request's preview: EHOS gives the merge's closing run, on the base
-branch, no credential for it (eh-os#672). Such a preview, like any CI did not remove, expires by
-itself eight hours after the last push, or a person removes it sooner with `ehosctl env remove`.
-Nothing in the repository holds a key to EHOS: the `preview` job exchanges its own GitHub Actions
-token for a credential that reaches the application's ephemeral environments, and from EHOS 0.11.0
-only that pull request's, on behalf of whoever pushed (eh-os D-110, D-121). A fork's pull request
-and a bot's get no preview.
+CI registers each build with the installation that the repository variable `EHOSCTL_URL` names,
+with no key to EHOS: `publish` exchanges its own GitHub Actions token, for whoever pushed (eh-os
+D-110). Without the variable, `publish` registers nothing and its summary says how to set it.
 
 Once per repository and installation, by someone who holds `ehos.application.register` on the
 whole platform, the administrator most often:
@@ -155,46 +173,60 @@ ehosctl login https://<installation>        # once per installation; opens the b
 run=$(gh run list -w ci.yml -e push -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
 rm -rf _build/deploy
 gh run download "$run" -n ehos-deployment -D _build/deploy
-ehosctl apps register _build/deploy/ehos.manifest.json
+ehosctl apps register _build/deploy/ehos.bundle/ehos.manifest.json
 ehosctl trust add --app crm --repo <owner>/<repository> --ref 'refs/pull/*/merge'
 gh variable set EHOSCTL_URL --body https://<installation>
 gh variable set EHOSCTL_CA_PEM < <the installation's ca.crt>   # only if it has its own CA
 ```
 
-A push to `main` publishes `ehos-deployment` whether or not an installation is named. Only CI's
-run of a push is read: a fork's pull request from a branch it calls `main` runs on `main` too.
-`apps register` keeps its manifest as the application's first version: until then EHOS knows no
-application of that name, `trust add` is refused, and a preview's credential cannot register it.
-Registering a new application needs the capability on the platform, since nothing can be bound on
-an application that does not exist yet. `trust add` needs `ehos.role_binding.manage` and
-`ehos.application.deploy` on the application. The variables come last: without them a pull request
-publishes nothing, and `preview` passes and says how to set them.
+Only CI's run of a push is read: a fork's pull request from a branch it calls `main` runs on `main`
+too. `apps register` keeps its manifest as the application's first version; until then `trust add`
+is refused. `trust add` needs `ehos.role_binding.manage` and `ehos.application.deploy` on the
+application. The variables come last.
 
-Once per developer: they need `ehos.application.deploy` and `ehos.application.register` on the
-application, since each pull request's environment is new and its first deployment registers the
-application there. Without `deploy` the job's token is refused (`actor_not_permitted` in EHOS's
-record); without `register` the environment is made and the deployment refused. Their first preview
-is refused `actor_unknown`, since EHOS does not know their GitHub account yet. They claim it from
-that run with `ehosctl github claim`, and a people manager who is not them confirms it, in the
-console's **GitHub accounts** or with `ehosctl people github confirm`. The next push is previewed.
-A preview reaches production only by promotion, which the application's process owner approves.
+That trust registers pull requests' builds. `main`'s run publishes `ehos-deployment` without one,
+and its summary says how to add `refs/heads/main`, keeping all the trust has. A run on that ref
+reaches every preview of the application (eh-os D-121), and the trust cannot require the ref to be
+protected, since `--protected` holds for each of its refs and GitHub protects no pull request's: so
+first protect `main` with a ruleset that lets nothing onto it but a merged pull request and that no
+one may bypass. EHOS's warning, when the ref is added, is answered by that ruleset.
 
-The environment is removed for whoever closes the pull request: when a bot closes it, or a person
-EHOS does not know, it is left to expire. Its name, `crm-pr-<number>`, is at most 54
-characters, and with a database counts towards the 51 EHOS allows an application's and an
-environment's names together in a schema's name, so a long application name leaves less room.
+Once per developer: they need `ehos.application.deploy` on the application, or the job's token is
+refused (`actor_not_permitted`). Their first build is refused `actor_unknown` until they claim their
+GitHub account from that run with `ehosctl github claim`, and another people manager confirms it
+(`ehosctl people github confirm`, or the console's **GitHub accounts**) after asking them; an
+installation's only people manager confirms their own.
+
+## Previews of pull requests
+
+With previews on, CI deploys each pull request's build, as a candidate, to an ephemeral environment
+of its own, `crm-pr-<number>`. `gh variable set EHOS_PREVIEWS --body true` turns them on, and
+`gh variable delete EHOS_PREVIEWS` off, `preview-remove` with them: open pull requests' previews
+then expire by themselves. The variable changes nothing in EHOS: its trust and its count of
+ephemeral environments apply either way. Each open pull request holds one of the application's
+ephemeral environments, three by default; a merged one holds it until it expires, 8 hours after
+the last push, since its closing run gets no credential to remove it (eh-os#672). In each new
+environment, a person binds the application's roles and gives the people agreement again
+(eh-os#1048). Each developer also needs `ehos.application.register` on the application: the first
+deployment in each new environment registers the application there.
+
+Each push deploys again and extends the environment by 8 hours. A comment on the pull request links
+to it, and says what became of it at the close. At the count, the job passes with a warning, and the
+comment says how to deploy the build from the console. A person who closes a pull request without a
+merge removes its preview, when EHOS lets them; a bot's close leaves it to expire. A fork's or a
+bot's pull request gets no preview. The name is at most 54 characters, and with a database counts
+towards the 51 EHOS allows an application's and an environment's names together in a schema's name.
 
 ### Data to try a preview on
 
 EHOS runs the seed `ehos.yaml` names in an ephemeral environment only, never in production: after
-the migration, at every start, as the schema's owner. Here it is `Crm.Seed.run/0`, which
-runs `priv/repo/seeds.exs` with the repo started, and nothing else of the application: so the
-script writes the rows the application owns, never the engine's tables, and seeds no business
-fact, which only a contract's command records. Whatever it adds it adds once, with an upsert or
-`on_conflict: :nothing`, and quickly, since it runs again on every start. It changes data, never
-the schema. It ships in every image, production's included, so it holds no real data, credentials
-or secrets. `EHOS_SEED_PROFILE` names the seed profile of the environment's template, when it names
-one, for the script to choose what to add by.
+the migration, at every start, as the schema's owner. Here it is `Crm.Seed.run/0`, which,
+as the template writes it, runs `priv/repo/seeds.exs` with the repo and an Oban that runs no queue;
+`mix ecto.setup` runs the script too. Its `add/2` records the sample facts `EHOS_SEED_PROFILE`
+chooses through the contracts' commands, as `:sample_data`, each once, never in a production
+environment: `/ehos-app:sample-data` writes its steps, and moves a seed an earlier version wrote.
+A row the application owns the script adds once (an upsert), never into the engine's tables. The
+seed ships in every image, so it holds no real data, credentials or secrets.
 
 ## Deploying
 
@@ -204,52 +236,53 @@ migrations, then starts the new release. The application's name in EHOS is its d
 `crm` as the template wrote it.
 
 Production is reached only by **promotion** (eh-os D-105): a version is first deployed as a
-**candidate** to an ephemeral environment of the application, where it is tried, and then its
-promotion is approved by the application's process owner, who is not whoever deployed it or asked.
-A pull request's preview is such a candidate (above). By hand, from a run of CI on `main`:
+**candidate** to an ephemeral environment of the application, where it is tried, and then the
+application's process owner approves its promotion, as a self-approval if they deployed it or
+asked, unless four eyes is on (eh-os D-128): an administrator's `ehosctl installation` says.
+To try a pull request, deploy its build from the application's **Builds** in EHOS's console, or
+with `--build latest --ref refs/pull/<number>/merge` below. A preview (above) is such a candidate
+too. By hand, from a run of CI on `main`:
 
 ```sh
 ehosctl login https://<installation>        # once per installation; opens the browser
 rm -rf _build/deploy
 gh run download <run> -n ehos-deployment -D _build/deploy
-ehosctl apps register _build/deploy/ehos.manifest.json   # the first time
+ehosctl apps register _build/deploy/ehos.bundle/ehos.manifest.json   # the first time
 ehosctl env create crm-try --app crm   # once, while it lives
-ehosctl deploy crm --env crm-try --manifest _build/deploy/ehos.manifest.json --preview
-ehosctl deploy crm --env crm-try \
-  --image "$(cat _build/deploy/image)" --manifest _build/deploy/ehos.manifest.json \
-  $(find _build/deploy/ehos.graph -name '*.json' -exec echo --graph {} \; 2> /dev/null)
+ehosctl deploy crm --env crm-try --manifest _build/deploy/ehos.bundle/ehos.manifest.json --preview
+ehosctl deploy crm --env crm-try --build latest --ref refs/heads/main
 ```
 
 The download goes under `_build/`, which git ignores, and `gh run download` refuses to write over
-an earlier one, hence the `rm`. Each `--graph` sends one graph document with the manifest, and
-`ehosctl` says how many it sends before it does. EHOS takes a domain's from 0.14.0 and a
-contract's or a process module's from 0.18.0, and an older one refuses the deployment: before
-0.18.0, `-name 'domain.*.json'` sends the domains' alone, and before 0.14.0, leave the line out.
-A project with no contract yet has no documents, and `find` gives none, in bash as in zsh.
+an earlier one, hence the `rm`. `--preview` shows what the manifest would change, and deploys
+nothing. `--build latest --ref refs/heads/main` deploys the newest build CI registered from `main`:
+its image, its manifest and its graph documents together, named by its commit. `ehosctl builds
+list crm --ref refs/heads/main` lists them, and `--build <id>` deploys another. EHOS
+takes a build from 0.22.0, and has `main`'s once the trust accepts it (above). Otherwise deploy the
+download's files: `--image "$(cat _build/deploy/image)" --bundle _build/deploy/ehos.bundle`.
 `apps register` keeps the manifest as the application's first version, which EHOS needs before it
 makes the application an environment. `env create` makes the environment from the installation's
 default template, once: a later version is deployed to the same one while it lives, and replaces
 the candidate there, withdrawing any promotion asked for it. It expires in a day unless
-`ehosctl env extend crm-try --app crm` gives it longer, and
-an application has three by default, its pull requests' previews among them. The first
-deployment in each new environment registers the application there, so it needs
-`ehos.application.register` besides `ehos.application.deploy`.
+`ehosctl env extend crm-try --ttl 3d` gives it longer, from now, up to the
+installation's maximum, and an application has three by default, any previews of pull requests
+among them. The first deployment to a new environment also needs `ehos.application.register`.
 
 Then, in EHOS's console, the application's **Candidates and promotions** lists the candidate:
-**Promote to production**. The process owner, someone the administrator bound
-`ehos.process_owner` on the application, finds it under **Promotions**, reviews what the approval
-binds to, and approves it. The application's first promotion, and any later one that changes its
-roles or capabilities, puts them in force in production, so its approver also holds
+**Promote to production**. The process owner, someone the administrator bound `ehos.process_owner`
+on the application, finds it under **Approvals** (**Promotions** before EHOS 0.24.0; from 0.24.0
+they are mailed a link if they have signed in before, did not ask for the promotion and, with four
+eyes on, did not deploy it), reviews what it binds to, and approves it. A first promotion, or one
+that changes roles or capabilities, puts them in force in production, so its approver also holds
 `ehos.application.register` there ([eh-os D-119](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/adr/0119-approving-a-promotion-that-puts-another-authority-in-force-needs-the-right-to-register-it-and-it-waits-only-for-whoever-holds-both.md)).
 So before it, the administrator binds the process owner `ehos.registrar` in production too, a role
 EHOS has from 0.11.0 that holds that capability alone, as "Who deploys, and joining the team" says:
 `ehosctl role-bindings bind ehos.registrar --to <email> --app crm --env production --installation <installation>`.
-Without it **Promotions** does not list the promotion for them, though the application's own
-promotions page still shows it and its review says what is missing. Keep the environment alive
-until the promotion is approved: a candidate whose environment expires is no longer one, and its
-promotion is withdrawn.
-Production's deployment is decided from the same image and manifest, against production's own data
-and secrets. `ehosctl promote` and `approve` come with
+Without it **Approvals** does not list the promotion for them, though the application's own
+promotions page still shows it and its review says what is missing. Keep the environment alive until
+the promotion is approved: a candidate whose environment expires is no longer one, and its promotion
+is withdrawn. Production's deployment is decided from the same image and manifest, against
+production's own data and secrets. `ehosctl promote` and `approve` come with
 [EmpoweredHouse/ehos-tools#246](https://github.com/EmpoweredHouse/ehos-tools/issues/246);
 `ehosctl deploy --env production` is refused, `promotion_required`.
 
@@ -318,10 +351,9 @@ records it, and deploys through its own operator. The operator's keys stay with 
    it does see the installation's environments and resources, read-only. The administrator binds
    the application's process owner, who approves its promotions, `ehos.process_owner`, and
    `ehos.registrar` as well in production, which its first promotion and any that changes its
-   roles or capabilities need. With `ehos.registrar` they may also activate in production, alone,
-   any version EHOS has recorded of `crm`, from any of its environments, which changes
-   what its roles may do there, as its administrator may; they register no new version and bind no
-   one:
+   roles or capabilities need. With `ehos.process_owner`, `ehos.registrar` lets them approve such
+   a promotion; it registers no new version, binds no one, and puts no version in force by hand,
+   since only a deployment does:
 
    ```sh
    ehosctl role-bindings bind ehos.process_owner --to <email> --app crm --installation <installation>
@@ -355,23 +387,12 @@ the commit the release's tag names, and its requirement at the version (`"== X.Y
 it owns, like this one, moves `eh_os_contract` and both plugins with it, and leaves
 everything else in the project as it is. `mix precommit` then shows what a newer engine asks of the
 contracts.
+
+A package in `mix.lock` that is retired or has a security advisory fails `mix precommit` and CI
+until it is updated or acknowledged ([TESTING.md](TESTING.md), "Dependency advisories").
 <!-- /ehos_app:development -->
 
 ## This application's notes
 
-- **Secrets per environment**, beside `vault_master_key`: `google_client_id`,
-  `google_client_secret`, `microsoft_client_id`, `microsoft_client_secret` and
-  `provider_token_key` (32 random bytes, base64: `openssl rand -base64 32`). Losing the token key
-  leaves every connected account unable to sync until its member connects it again.
-- **The OAuth clients** are registered once per environment's host: at Google, a web client with
-  the Gmail and Calendar read-only scopes and the redirect
-  `https://<web host>/settings/accounts/callback/google`; at Microsoft (Entra), an app for any
-  organization's and personal accounts, with `Mail.Read`, `Calendars.Read`, `User.Read`,
-  `offline_access` and the redirect `…/callback/microsoft`. In development, give them as
-  `GOOGLE_CLIENT_ID` and the rest in the environment (`config/dev.exs`); without them, the settings
-  page offers no connect button.
-- **Campaigns send nothing until someone holding `ehos.mail.manage` agrees**, per environment, at
-  `external` (`ehosctl mail agree`, or the console's Installation page); try one on a preview with
-  two test addresses before production.
-- **The egress hosts** in `ehos.yaml` are part of the application's authority: the deployment that
-  first names them needs `ehos.application.register`.
+What running this application takes beyond the template's cycle above (its secrets, its OAuth
+clients, its mail and egress) is in [docs/operations.md](docs/operations.md).

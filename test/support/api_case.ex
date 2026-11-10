@@ -49,14 +49,18 @@ defmodule CrmWeb.ApiCase do
     EhOsContract.Auth.Testing.credential(subject, capabilities)
   end
 
-  @doc "Sends the command `capability` with `params`, and answers the response."
+  @doc """
+  Sends the command `capability` with `params`, as JSON, and answers the response. `/api` refuses a
+  command whose body is not `application/json` with 415.
+  """
   def command(token, capability, params, idempotency_key \\ nil) do
     build_conn()
     |> put_req_header("authorization", "Bearer " <> token)
+    |> put_req_header("content-type", "application/json")
     |> then(
       &if idempotency_key, do: put_req_header(&1, "idempotency-key", idempotency_key), else: &1
     )
-    |> post("/api/commands/#{capability}", params)
+    |> post("/api/commands/#{capability}", Jason.encode!(params))
   end
 
   @doc "Sends a command that creates its unit, and answers the identity the library gave it."

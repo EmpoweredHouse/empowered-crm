@@ -11,6 +11,7 @@ defmodule Crm.Import.Recorder do
 
   alias Crm.Contracts.Calendar.Events.{MeetingCanceled, MeetingChanged, MeetingImported}
   alias Crm.Contracts.Messages.Events.EmailImported
+  alias Crm.Domain.Values.{Links, MeetingParticipant, MessageParticipant}
   alias Crm.Import.{Filters, Ids, Matching}
   alias Crm.ReadModels
   alias EhOsContract.Actor
@@ -103,7 +104,7 @@ defmodule Crm.Import.Recorder do
   end
 
   defp participant(address, role, own, owner, people) do
-    %{
+    %MessageParticipant{
       correspondent_id: Ids.correspondent(address.handle),
       role: role,
       handle: address.handle,
@@ -244,10 +245,11 @@ defmodule Crm.Import.Recorder do
       full_day: event.full_day == true,
       ical_uid: event.ical_uid,
       conference_solution: event.conference_solution,
-      conference_link: if(event.conference_link, do: %{primary_link_url: event.conference_link}),
+      conference_link:
+        if(event.conference_link, do: %Links{primary_link_url: event.conference_link}),
       participants:
         for a <- attendees do
-          %{
+          %MeetingParticipant{
             correspondent_id: Ids.correspondent(a.handle),
             handle: a.handle,
             display_name: a.display_name,

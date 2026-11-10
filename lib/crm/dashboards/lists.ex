@@ -50,8 +50,8 @@ defmodule Crm.Dashboards.Lists do
     name = widget.query
 
     Map.has_key?(@lists, name) and
-      parameters_known?(name, widget[:parameters]) and
-      (widget[:group_by] in [nil, ""] or widget.group_by in groupable(name))
+      parameters_known?(name, Map.get(widget, :parameters)) and
+      (Map.get(widget, :group_by) in [nil, ""] or widget.group_by in groupable(name))
   end
 
   @doc "A widget's parameters, decoded, or `:error` when they are no JSON object."

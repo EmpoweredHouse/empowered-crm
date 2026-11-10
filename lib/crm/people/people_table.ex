@@ -39,7 +39,7 @@ defmodule Crm.People.PeopleTable do
 
   defp sort_name(%{} = name),
     do:
-      [name[:first_name], name[:last_name]]
+      [Map.get(name, :first_name), Map.get(name, :last_name)]
       |> Enum.reject(&is_nil/1)
       |> Enum.join(" ")
       |> String.downcase()

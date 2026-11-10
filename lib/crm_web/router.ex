@@ -97,6 +97,17 @@ defmodule CrmWeb.Router do
     post "/u/:token", CampaignLinkController, :confirm
   end
 
+  # In development there is no EHOS to sign in with: these take the place of its routes below,
+  # and sign a browser in as `dev-member` (`CrmWeb.DevSignInController`).
+  if Application.compile_env(:crm, :dev_routes) do
+    scope "/auth/ehos", CrmWeb do
+      pipe_through :browser
+
+      get "/sign-in", DevSignInController, :create
+      post "/sign-out", DevSignInController, :delete
+    end
+  end
+
   scope "/auth" do
     pipe_through :browser
 

@@ -8,10 +8,11 @@ defmodule Crm.Dashboards.Dashboard do
   use Crm.Contracts.Dashboards, aggregate: :dashboard
 
   alias Crm.Dashboards.Lists
+  alias Crm.Domain.Values.Layout
 
   @impl true
   def create_dashboard(%CreateDashboard{} = command, _state) do
-    layout = command.layout || %{widgets: []}
+    layout = command.layout || %Layout{widgets: []}
 
     if known?(layout),
       do:

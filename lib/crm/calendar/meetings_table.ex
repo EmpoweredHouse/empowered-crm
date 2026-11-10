@@ -43,7 +43,8 @@ defmodule Crm.Calendar.MeetingsTable do
       starts_at: row.starts_at,
       canceled: row.canceled,
       record_ids: Links.ids(row),
-      person_ids: row.participants |> Enum.map(& &1[:person_id]) |> Enum.reject(&is_nil/1),
+      person_ids:
+        row.participants |> Enum.map(&Map.get(&1, :person_id)) |> Enum.reject(&is_nil/1),
       correspondent_ids:
         Enum.uniq([row.organizer_id | Enum.map(row.participants, & &1.correspondent_id)])
     }

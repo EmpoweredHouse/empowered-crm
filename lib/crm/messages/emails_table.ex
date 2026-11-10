@@ -37,7 +37,8 @@ defmodule Crm.Messages.EmailsTable do
       message_thread_id: row.message_thread_id,
       connected_account_id: row.connected_account_id,
       received_at: row.received_at,
-      person_ids: row.participants |> Enum.map(& &1[:person_id]) |> Enum.reject(&is_nil/1),
+      person_ids:
+        row.participants |> Enum.map(&Map.get(&1, :person_id)) |> Enum.reject(&is_nil/1),
       correspondent_ids:
         Enum.uniq([row.sender_id | Enum.map(row.participants, & &1.correspondent_id)])
     }

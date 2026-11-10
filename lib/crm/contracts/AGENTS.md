@@ -11,17 +11,15 @@ rewrites it. Write this application's own rules below it.
 
 A change starts here, before the code that implements it: find what it does to the contract,
 change the contract and its scenarios, check it, then implement
-([DEVELOPMENT.md](../../../DEVELOPMENT.md), "The cycle: contract first"). The `eh-os-contract`
-plugin's skills help with the first and the second, among them
-`/eh-os-contract:module-boundary-check`, which decides where a new feature lives, and
-`/eh-os-contract:change-contract`, which says what a change to a deployed contract does.
+([DEVELOPMENT.md](../../../DEVELOPMENT.md), "The cycle: contract first"). Each of those steps
+that has an `eh-os-contract` skill is done with it, as the table there says.
 
 Before writing or changing one, read, at the version this application pins:
 
 - `deps/eh_os_contract/packages/eh_os_contract/docs/getting-started.md`: the whole loop, from a contract to a command
   dispatched through it;
-- `deps/eh_os_contract/packages/eh_os_contract/docs/contract.md`: how to write a domain and a contract, and what will not
-  compile;
+- `deps/eh_os_contract/packages/eh_os_contract/docs/contract.md`: how to write a domain and a contract;
+- `deps/eh_os_contract/packages/eh_os_contract/docs/refusals.md`: what will not compile, each refusal by its code;
 - `deps/eh_os_contract/packages/eh_os_contract/docs/rules.md`: what `mix eh_os_contract.check` reports, each finding by name;
 - `deps/eh_os_contract/packages/eh_os_contract/docs/authorization.md`: how `by:` becomes the capabilities EHOS grants;
 - `deps/eh_os_contract/packages/eh_os_contract/docs/dsl/contract-dsl.md` and `dsl/domain-dsl.md` beside it: every key of both

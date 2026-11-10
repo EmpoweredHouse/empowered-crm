@@ -6,8 +6,16 @@ one question: does the deployed software still do what the company agreed it sho
 agreement is the application's contracts, and the engine checks what runs against them.
 [VISION.md](VISION.md) says what that means here.
 
-`ehos_app`, the template the application was generated from, writes this section, and an upgrade
-of the template rewrites it. Change the rest of the file, not this part.
+`ehos_app`, the template, writes this section and an upgrade rewrites it: change the rest instead.
+
+## Essentials
+
+- **The toolchain** is the Erlang and Elixir `.tool-versions` pins (`mise install`), and
+  PostgreSQL. `mix setup` once; `mix phx.server` serves it (DEVELOPMENT.md, "Running it locally").
+- **While working**, `mix test <file>:<line>`; **before every commit**, `mix precommit`;
+  `ehosctl verify` runs what CI runs.
+- **Skills** come from the `ehos-app` and `eh-os-contract` plugins, invoked through the Skill tool,
+  never recalled; DEVELOPMENT.md's table names the one for each step.
 
 ## Before you change anything
 
@@ -17,103 +25,105 @@ of the template rewrites it. Change the rest of the file, not this part.
    principles it may not contradict. A change that is correct locally can still work against the
    vision: name the conflict, don't work around it.
 2. Read the nested `AGENTS.md` of every directory you touch, and the topic doc for the area (both
-   are listed below this section).
-3. For work beyond a small fix, state the approach in the conversation before implementing, or
-   plan it with `/ehos-app:plan`. Plans go in `.plans/`, which is gitignored; never commit them.
+   are listed below this section). [ARCHITECTURE.md](ARCHITECTURE.md), "Where the platform
+   documents itself", lists the engine's, the verifier's, the template's and EHOS's own.
 
 ## How a change is made: contract first
 
-[DEVELOPMENT.md](DEVELOPMENT.md) has the cycle step by step. In short:
+[DEVELOPMENT.md](DEVELOPMENT.md) has the cycle step by step, and the skill each step is done with.
+In short:
 
 1. **Find what the change does to the contract** (`mix eh_os_contract.view --details`). Not every
    change touches one; one that adds a business fact, rule, actor, command, query or promise does.
-2. **Change the contract first**, with a scenario for every new command and a `rejected` one for
-   every new invariant. A deployed contract has history: never rename or remove an event or a
-   field without saying what it does to stored events. A change to a command's name, fields or
-   `by:`, to a publication, or to a promise, waits for the process owner's agreement.
+2. **Change the contract first** (`/eh-os-contract:add-event`, `/eh-os-contract:change-contract`),
+   with a scenario for every new command and a `rejected` one for every new invariant. A deployed
+   contract has history: never rename or remove an event or a field without saying what it does to
+   stored events. A change to a command's name, fields or `by:`, to a publication, or to a promise,
+   waits for the process owner's agreement.
 3. **Check it before writing code**: `mix compile --warnings-as-errors`,
    `mix eh_os_contract.check`, and the scenarios.
-4. **Then implement**, test each command through `/api` with a credential, and build what serves
+4. **Then implement** (`/eh-os-contract:write-decider`, `/eh-os-contract:write-reaction`,
+   `/ehos-app:elixir`), test each command through `/api` with a credential, and build what serves
    it.
 5. **`mix precommit`, then `ehosctl verify`**, then the review (`/ehos-app:pre-pr-review`), then
    the pull request, which says what changed in the contract.
 
-## EHOS's rules
-
-They matter more than anything else in this file.
+## EHOS's rules come first
 
 - **A business fact is an event declared in a contract.** The domain is `lib/*/domain.ex`, and the
   contracts that use it live in `lib/*/contracts/`, whose `AGENTS.md` has the rules for writing
-  one. `emit` refuses anything a contract does not declare.
-- **Every command arrives with a credential EHOS issued.** `EhOsContract.Auth.Plug` verifies it in
-  front of `EhOsContract.Plug`, and a command whose capability the credential lacks is refused and
-  recorded. Never add a route to a command that skips the plug.
+  one; the engine's reference is `deps/eh_os_contract/packages/eh_os_contract/docs/contract.md`. `emit` refuses anything a contract
+  does not declare.
 - **`ehos.yaml` states what the application needs, never how it is provided:** a database, the
   ports it listens on, where it is probed. EHOS defines the format, and the comment at the top of
   the file names its schema; the application's name and capabilities come from the contracts.
-  Never write a host, a connection string or a secret into it. The endpoints listen on the ports
-  it declares.
+  The endpoints listen on the ports it declares.
+
+## Safety
+
+What a mistake here costs someone outside this repository.
+
+- **A deployed contract is production.** Other applications read its publications, and its log
+  holds every event it recorded: never rename or remove an event or a field without saying what
+  it does to stored events, and change a publication only as a new version.
+- **Every command arrives with a credential EHOS issued.** `EhOsContract.Auth.Plug` verifies it in
+  front of `EhOsContract.Plug`, and a page issues a command with `EhOsContract.call/3` and the
+  actor `EhOsContract.Auth.Session.actor/2` gives; never add a way to a command that skips both.
+- **No secret in the code, `ehos.yaml`, a log or a chat.** EHOS gives the application its secrets
+  as variables, which `config/runtime.exs` reads. Log ids and kinds, never content: an event's or
+  a request's id, never its payload, a person's details or a parameter's value
+  (`LogRedaction` keeps a crashed process's state out of its report).
 - **Never read another application's data.** A fact another application needs leaves this one as
   an event a contract publishes.
-- **No DDL while the application runs.** Its role at run time may read and write; only the
-  migrations, run before the new release starts, change a table. So a column is dropped in two
-  deploys: one that stops reading it, then one that drops it.
-- **Log ids and kinds, never content.** Whoever may read the application's logs in EHOS may not
-  see its data: log an event's or a request's id, never its payload, a person's details or a
-  parameter's value. A crashed process's report already keeps its state and arguments out
-  (`LogRedaction`).
+- **No DDL while the application runs, and no hand on an environment's data.** Only the
+  migrations, run before the new release starts, change a table, so a column is dropped in two
+  deploys; data changes through a command or a migration, never a console.
 
-## Where the platform documents itself
+## How Elixir is written
 
-At the versions `mix.lock` holds, under `deps/` once `mix deps.get` has run:
+Load `/ehos-app:elixir` and read [docs/elixir.md](docs/elixir.md) before writing Elixir or a test.
+In short: a collaborator a test replaces is a behaviour, mocked with Hammox, and a contract's part
+gets none; a page or controller makes one context call and renders
+(`lib/crm_web/AGENTS.md`); no `case` or `with` inside another.
 
-| Part | Its docs |
-| --- | --- |
-| `eh_os_contract`, the contract engine | `deps/eh_os_contract/packages/eh_os_contract/docs/contract.md`, and `getting-started.md`, `rules.md`, `authorization.md` and `dsl/` beside it |
-| `eh_os_contract_auth`, the credential verifier | `deps/eh_os_contract_auth/packages/eh_os_contract_auth/README.md` |
-| `ehos_app`, the template this application came from | `deps/ehos_app/packages/ehos_app/README.md`, in `:dev` only |
-| `ehosctl`, the command-line tool | `ehosctl help <command>`, and its [README](https://github.com/EmpoweredHouse/ehos-tools/blob/main/packages/ehosctl/README.md) |
-| EHOS | its [vision](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/VISION.md) and [architecture](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/ARCHITECTURE.md), on `main` |
+## Execution discipline
+
+- **Beyond a small fix, a plan in phases** before any code (`/ehos-app:plan`, in gitignored
+  `.plans/`, never committed), and a stop after each phase for the user's go or no-go.
+- **A commit after every finished step**, each green under `mix precommit`, each small enough to
+  review on its own.
+- **Before changing an established pattern, read the `git log` of the files it lives in.** The
+  design is often deliberate, and the commits say why.
 
 ## Docs rules
 
-Docs are present-tense contracts. They hold only what the code cannot tell you: intent, contracts
-between apps, invariants, gotchas, and decisions with the alternative we rejected. No lists you
-could regenerate from the code (modules, endpoints, directory trees, tools): name the file that is
-the source instead. One fact lives in one place; everything else links to it.
+Docs are present-tense contracts: intent, contracts between apps, invariants, gotchas, decisions
+with the alternative rejected. No lists you could regenerate from the code (modules, endpoints,
+trees): name the file that is the source. One fact lives in one place; the rest links to it.
 
-- A change that alters how an area behaves updates its topic doc in the same PR.
+- A change in behaviour, or a shipped plan (history), updates the area's topic doc in its PR.
 - There are no ADRs. A decision is a short entry under **Decisions** in the doc it governs: what
   we chose, why, what we rejected. The long argument belongs in the PR description.
-- Working plans live in gitignored `.plans/` and are history, not current truth. When a plan
-  ships, the knowledge that outlives it moves into the topic doc in the same PR.
 - A rule that can be a check becomes a check, and the doc names the check.
 
-## The gate, pull requests and skills
+## The gate and pull requests
 
-- **`mix precommit` before every commit.** It compiles with warnings as errors, runs
-  `mix eh_os_contract.check` and `mix eh_os_contract.schema --check`, formats, and runs the tests. `test/harness_test.exs` among them
-  keeps these docs honest: their links resolve, they stay within their line budgets, and they
-  cite no ADR.
+- **`mix precommit` before every commit.** It audits `mix.lock` (TESTING.md, "Dependency
+  advisories"), compiles with warnings as errors, runs the contract's checks, formats, and runs
+  the tests, warnings as errors; `test/harness_test.exs` among them keeps these docs honest.
 - **Review before every pull request.** `/ehos-app:pre-pr-review` reviews the change, settles
   what it finds and records the commit with `MIX_ENV=dev mix ehos_app.review record`; a hook in
   `.claude/settings.json` refuses `gh pr create` from a commit it has not recorded, and the
-  `review` workflow fails a pull request whose description has no `## Review` section saying what
-  the review found. A pull request is opened as a draft, and made ready by `/ehos-app:ship` once a
-  human has tested the change.
-- **Skills** come from the `ehos-app` plugin, which `.claude/settings.json` enables at the
-  version this template pins, and which an upgrade of the template moves: `/ehos-app:plan`
-  develops a plan in conversation and saves it in `.plans/`; `/ehos-app:ship` takes a plan to a
-  ready PR; `/ehos-app:pre-pr-review` reviews your own change and records it before its PR;
-  `/ehos-app:review` reviews a branch through this application's lenses;
-  `/ehos-app:elixir-anti-patterns-review` reviews Elixir through code, design, process and macro
-  patterns. The `eh-os-contract` plugin, enabled beside it, has the skills for writing contracts:
-  `/eh-os-contract:module-boundary-check`, `:contract-distillation`, `:add-event`,
-  `:change-contract`, `:write-decider` and `:write-reaction`. A skill of the application's own
-  goes in `.claude/skills/`.
+  `review` workflow fails a pull request whose description has no `## Review` section.
+  Its last step opens a draft (`/ehos-app:pull-request`); a human makes it ready after a test, or a read for documentation alone.
 - **The UI follows the EmpoweredHouse design system** by default, from the `ehos_design`
   dependency (`deps/ehos_design/packages/ehos_design/README.md`). It is the application's to change.
 
+## The platform is ours
+
+The engine, the template, EHOS and the design system are EmpoweredHouse's: when one gets in the
+way, fix it at its source, and have any workaround here name its issue, which `/ehos-app:retro`
+drafts after a pull request and lists in [docs/platform-issues.md](docs/platform-issues.md).
 <!-- /ehos_app:agents -->
 
 # Crm
@@ -140,19 +150,20 @@ This part of the file is the application's own. The installer wrote it once and 
 | Area | Doc |
 | --- | --- |
 | What EHOS is, and what this application is for | [VISION.md](VISION.md) |
-| The development cycle, running, building, deploying, upgrading | [DEVELOPMENT.md](DEVELOPMENT.md) |
+| The development cycle, running, building, deploying, upgrading | [DEVELOPMENT.md](DEVELOPMENT.md), and this application's secrets, OAuth clients and mail in [docs/operations.md](docs/operations.md) |
 | How a request flows, supervision, configuration, the image, decisions | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Running and writing tests | [TESTING.md](TESTING.md) |
 | Writing a domain or a contract | [lib/crm/contracts/AGENTS.md](lib/crm/contracts/AGENTS.md) |
 | The data model, and how Twenty's became it | [docs/data-model.md](docs/data-model.md) |
 | The web layer | [lib/crm_web/AGENTS.md](lib/crm_web/AGENTS.md), and Phoenix's rules in [docs/phoenix.md](docs/phoenix.md) |
+| Writing Elixir and its tests | [docs/elixir.md](docs/elixir.md) |
+| What this application asked of the platform, and what changes here once it is fixed | [docs/platform-issues.md](docs/platform-issues.md) |
 
 A new topic doc goes in `docs/`, and gets a row here.
 
 ## Nested AGENTS.md files
 
-- [lib/crm/contracts/AGENTS.md](lib/crm/contracts/AGENTS.md): the rules for
-  writing a contract.
+- [lib/crm/contracts/AGENTS.md](lib/crm/contracts/AGENTS.md): the rules for writing a contract.
 - [lib/crm_web/AGENTS.md](lib/crm_web/AGENTS.md): the web layer.
 
 Each has a `CLAUDE.md` beside it that loads it: with a `CLAUDE.md` at the root, Claude Code reads
@@ -161,8 +172,7 @@ here.
 
 ## Boundaries
 
-<!-- What holds across the whole application, beyond EHOS's rules above, so that breaking it is a
-design change rather than an implementation detail. -->
+<!-- What holds across the whole application, beyond EHOS's rules above: breaking it is a design change. -->
 
 ## Key patterns
 

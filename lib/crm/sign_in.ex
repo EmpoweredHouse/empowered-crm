@@ -5,9 +5,9 @@ defmodule Crm.SignIn do
   does in a release from what EHOS gives the application.
 
   There is no EHOS to sign in with in development or in tests, so nothing is started
-  there: `/auth/ehos/sign-in` answers 503, as it does while EHOS cannot be reached, and a
-  page behind the router's `:signed_in` pipeline sends the browser to it. A callback or a
-  sign-out there raises, since no client holds what they need. A release EHOS gives no
+  there. In tests, `/auth/ehos/sign-in` answers 503, as it does while EHOS cannot be reached,
+  and a callback or a sign-out there raises, since no client holds what they need. In
+  development the router serves `CrmWeb.DevSignInController` there instead. A release EHOS gives no
   client, because its `ehos.yaml` declares no `sign_in`, starts nothing either, and signs
   nobody in.
   """

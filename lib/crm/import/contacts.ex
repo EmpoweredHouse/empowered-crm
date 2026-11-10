@@ -26,6 +26,7 @@ defmodule Crm.Import.Contacts do
   alias Crm.Contracts.People.Commands.{AddPerson, MovePersonToCompany, RestorePerson}
   alias Crm.Import.{Filters, Matching}
   alias Crm.Companies.DomainName
+  alias Crm.Domain.Values.{Emails, FullName, Links}
   alias Crm.ReadModels
   alias EhOsContract.Actor
 
@@ -138,7 +139,7 @@ defmodule Crm.Import.Contacts do
             Crm.Contracts.People,
             %AddPerson{
               name: name(address),
-              emails: %{primary_email: address.handle},
+              emails: %Emails{primary_email: address.handle},
               company_id: company,
               email_in_use: Crm.Supplier.email_in_use?(address.handle, nil)
             },
@@ -174,7 +175,7 @@ defmodule Crm.Import.Contacts do
                Crm.Contracts.Companies,
                %AddCompany{
                  name: company_name(domain),
-                 domain_name: %{primary_link_url: "https://" <> domain},
+                 domain_name: %Links{primary_link_url: "https://" <> domain},
                  domain_in_use: Crm.Supplier.domain_in_use?(DomainName.normalize(domain), nil)
                },
                actor,
@@ -238,8 +239,8 @@ defmodule Crm.Import.Contacts do
 
   defp split(name) do
     case String.split(String.trim(name), ~r/\s+/, parts: 2) do
-      [first, last] -> %{first_name: first, last_name: last}
-      [first] -> %{first_name: first, last_name: nil}
+      [first, last] -> %FullName{first_name: first, last_name: last}
+      [first] -> %FullName{first_name: first, last_name: nil}
     end
   end
 

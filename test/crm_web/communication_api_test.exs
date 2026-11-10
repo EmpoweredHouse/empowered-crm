@@ -2,6 +2,7 @@ defmodule CrmWeb.CommunicationApiTest do
   use CrmWeb.ApiCase
 
   alias Crm.Contracts.{Calendar, Messages}
+  alias Crm.Domain.Values.{MeetingParticipant, MessageParticipant}
   alias EhOsContract.Actor
 
   setup do
@@ -43,7 +44,7 @@ defmodule CrmWeb.CommunicationApiTest do
           text: "Shall we renew?",
           received_at: ~U[2026-10-01 09:00:00Z],
           participants: [
-            %{
+            %MessageParticipant{
               correspondent_id: "correspondent-brian",
               role: :from,
               handle: "brian@airbnb.com",
@@ -69,7 +70,7 @@ defmodule CrmWeb.CommunicationApiTest do
           ends_at: ~U[2026-10-05 15:30:00Z],
           full_day: false,
           participants: [
-            %{
+            %MeetingParticipant{
               correspondent_id: "correspondent-brian",
               handle: "brian@airbnb.com",
               organizer: false,

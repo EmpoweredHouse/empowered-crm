@@ -1,5 +1,8 @@
 import Config
-config :eh_os_contract_auth, issuer: "https://ehos.localhost", audience: "crm/dev"
+
+# `pin_keys` lets `CrmWeb.DevSignInController` sign a browser in with a key of this VM's own, since
+# there is no EHOS here to sign in with. Only this file and `config/test.exs` set it.
+config :eh_os_contract_auth, issuer: "https://ehos.localhost", audience: "crm/dev", pin_keys: true
 
 # The master key that wraps each person's data key here, on a developer's machine alone; in
 # production it is the secret `vault_master_key` (`config/runtime.exs`).

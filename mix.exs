@@ -41,6 +41,8 @@ defmodule Crm.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
+      {:hammox, "~> 1.0", only: :test},
+      {:ex_machina, "~> 2.8", only: :test},
       {:ehos_design, "~> 0.4.1",
        github: "EmpoweredHouse/ehos-tools",
        sparse: "packages/ehos_design",
@@ -52,20 +54,20 @@ defmodule Crm.MixProject do
       {:opentelemetry_phoenix, "~> 2.0"},
       {:opentelemetry_ecto, "~> 1.2"},
       {:logger_json, "~> 7.0"},
-      {:eh_os_contract_auth, "~> 0.8.0",
+      {:eh_os_contract_auth, "~> 0.12.0",
        github: "EmpoweredHouse/eh-os-contract",
        sparse: "packages/eh_os_contract_auth",
-       ref: "5c0073de4cf6bd1e0c3aff844f6918b1d7ef65de"},
-      {:eh_os_contract, "~> 0.11.0",
+       ref: "412f0cfac338a417c6868cd842d4e0d70adbe16b"},
+      {:eh_os_contract, "~> 0.14.0",
        github: "EmpoweredHouse/eh-os-contract",
        sparse: "packages/eh_os_contract",
-       ref: "5c0073de4cf6bd1e0c3aff844f6918b1d7ef65de",
+       ref: "412f0cfac338a417c6868cd842d4e0d70adbe16b",
        override: true},
       {:oban, "~> 2.20"},
-      {:ehos_app, "== 0.21.0",
+      {:ehos_app, "== 0.33.0",
        github: "EmpoweredHouse/ehos-tools",
        sparse: "packages/ehos_app",
-       ref: "77fefa5c0f9b308f61759bb58d7e70b59b4733b0",
+       ref: "7d7d3925d271c7069fcf50c07b205385d59f628d",
        only: :dev,
        runtime: false},
       {:igniter, "~> 0.6", only: [:dev, :test]},
@@ -125,13 +127,40 @@ defmodule Crm.MixProject do
         "phx.digest"
       ],
       precommit: [
+        &hex_audit/1,
         "compile --warnings-as-errors",
         "deps.unlock --unused",
         "format",
-        "test",
+        "test --warnings-as-errors",
         "eh_os_contract.check",
         "eh_os_contract.schema --check"
       ]
     ]
+  end
+
+  # `mix hex.audit`, first in `precommit`, as a process of its own: run as a task of the alias,
+  # it is not found after `compile`, and a finding does not stop the steps after it. Hex before
+  # 2.6 passed an audit whose registry fetch failed, without checking the package, and before 2.5
+  # audited retirements alone. The environment is passed on, since `preferred_envs` sets the
+  # alias's but does not export it.
+  defp hex_audit(_args) do
+    Application.load(:hex)
+    hex = to_string(Application.spec(:hex, :vsn) || "0.0.0")
+
+    if Version.match?(hex, "< 2.6.0") do
+      Mix.raise(
+        "mix hex.audit needs Hex 2.6.0 or later, and this is #{hex}: run mix local.hex --force"
+      )
+    end
+
+    case Mix.shell().cmd("mix hex.audit", env: [{"MIX_ENV", to_string(Mix.env())}]) do
+      0 ->
+        :ok
+
+      status ->
+        Mix.raise("mix hex.audit exited with #{status}: see TESTING.md, Dependency advisories",
+          exit_status: status
+        )
+    end
   end
 end

@@ -20,7 +20,7 @@ config :eh_os_contract,
 config :crm, Oban,
   engine: Oban.Engines.Basic,
   notifier: Oban.Notifiers.Postgres,
-  queues: [default: 10, import: 5, campaigns: 1, workflows: 5],
+  queues: [default: 10, import: 5, campaigns: 1, workflows: 5, events: 10],
   plugins: [
     {Oban.Plugins.Cron,
      crontab: [

@@ -16,6 +16,8 @@ defmodule Crm.DataCase do
 
   use ExUnit.CaseTemplate
 
+  setup {Crm.Mocks, :setup_mocks}
+
   using do
     quote do
       alias Crm.Repo
@@ -24,6 +26,7 @@ defmodule Crm.DataCase do
       import Ecto.Changeset
       import Ecto.Query
       import Crm.DataCase
+      import Crm.Factories
     end
   end
 

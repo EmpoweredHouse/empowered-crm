@@ -27,6 +27,7 @@ everything it needs at start.
 
   a person's browser ── /auth/ehos ── EhOsContract.Auth.SignIn.Router ── signs in at EHOS
           │ pages that need a person, /access: pipeline :signed_in ── EhOsContract.Auth.Session
+          │ a page's command: a context ── EhOsContract.call/3, as the person ── dispatch
 
   EHOS ── probes ──▶ CrmWeb.Health, port 4001: /health/live, /health/ready
 ```
@@ -40,7 +41,10 @@ everything it needs at start.
 - **A command** arrives at `/api/commands/<domain>.<command>` with a credential, which
   `EhOsContract.Auth.Plug` verifies against EHOS's keys, held in the application's own database.
   The engine refuses an actor the contract does not name, has the implementation decide, and
-  appends the events it emits to the event log, in one transaction.
+  appends the events it emits to the event log, in one transaction. A page issues a command as the
+  person signed in: a context function calls `EhOsContract.call/3` with the actor
+  `EhOsContract.Auth.Session.actor/2` gives, and the engine checks it as it checks a request to
+  `/api`.
 - **A person** signs in through EHOS, never here: `/auth/ehos/sign-in` sends the browser to EHOS,
   which returns it to `/auth/ehos/callback`. The session is a row of the application's database,
   with EHOS's tokens encrypted, and the cookie names it. A page behind the `:signed_in` pipeline
@@ -62,7 +66,7 @@ The order in `lib/crm/application.ex` is a contract, not a preference:
 4. **`CrmWeb.Health`**, ready once the application holds a key, since without one it refuses
    every credential.
 5. **`Crm.SignIn`**, the client people sign in with. It starts only where sign-in is
-   configured, which is in a release on EHOS.
+   configured, which is in a release whose `ehos.yaml` declares `sign_in`.
 6. **The endpoint**, last, so nothing is served before the rest is up.
 
 ## What EHOS gives it
@@ -76,7 +80,8 @@ In production the application is configured by what EHOS gives it at start, read
 | `EHOS_CA_FILE` | The authority that certifies EHOS's address, when the installation has its own |
 | `DATABASE_URL`, `DATABASE_SCHEMA`, `DATABASE_CA_CERT_FILE` | The database: the connection, the schema that is its `search_path` and Oban's prefix, and the authority its certificate is checked against |
 | `EHOS_CLIENT_ID`, `EHOS_CLIENT_KEY_FILE` | The workload's own key at EHOS, given when `ehos.yaml` declares `sign_in` or asks for the people or for mail |
-| `EHOS_SIGN_IN_APPLICATIONS`, `EHOS_SIGN_IN_ABSOLUTE` | Signing people in, given because `ehos.yaml` declares `sign_in` |
+| `EHOS_SIGN_IN_APPLICATIONS` | The other applications the pages call as the person, given only when `ehos.yaml` declares `sign_in`, so `config/runtime.exs` signs people in where it is given and nowhere else |
+| `EHOS_SIGN_IN_ABSOLUTE` | How long a sign-in lasts on the installation, given to every workload |
 | `PHX_HOST`, `PHX_SERVER`, `SECRET_KEY_BASE` | As Phoenix reads them |
 | `EHOS_EGRESS_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | The application's proxy to the hosts outside the installation it names, and the names it reaches directly; given only when `ehos.yaml` names such a host |
 
@@ -87,15 +92,23 @@ the schema's owner before the release starts, change a table.
 
 ## Reaching a host outside the installation
 
-The application reaches nothing outside the installation but the hosts its `ehos.yaml` names,
-and those only through a proxy of its own, which EHOS gives it as `EHOS_EGRESS_PROXY`, from EHOS
-0.19.0. A host is named under `needs.egress`, with its port, 443 unless said, in `schema:
-ehos.yaml/v5`, whose schema comment then points at
-`deps/eh_os_contract_auth/packages/eh_os_contract_auth/priv/schemas/ehos.yaml/v5.json`. The proxy
-admits TLS alone, to those names alone, checked in the request and in the TLS handshake; every
-other connection out is refused. Naming a host is part of what the application may do: a
-deployment or a promotion that adds, removes or changes one needs the right to register the
-application, and only a deployment changes the hosts in force.
+The application reaches nothing outside the installation but the hosts its `ehos.yaml` names, and
+those only through a proxy of its own, which EHOS gives it as `EHOS_EGRESS_PROXY`, from EHOS 0.19.0.
+A host is named under `needs.egress`, with its port, 443 unless said, which `ehos.yaml` takes from
+`schema: ehos.yaml/v5`. The proxy admits TLS alone, to those names alone, checked in the request and
+in the TLS handshake; every other connection out is refused. Naming a host is part of what the
+application may do: a deployment or a promotion that adds, removes or changes one needs the right to
+register the application, `ehos.application.register`, and only a deployment changes the hosts in
+force. `ehos.application_administrator` and `ehos.administrator` hold that right;
+`ehos.platform_operator` does not. In production, the approval of a promotion decides the deployment
+that puts the hosts in force, so the approver holds the right ("Who deploys, and joining the team").
+
+A platform operator may have to deploy such a change to an environment that is not production.
+The role binding they then need also lets them deploy any other change to the authority of the
+application there, its roles and capabilities included. The application administrator binds
+them `ehos.registrar` in that environment:
+`ehosctl role-bindings bind ehos.registrar --to <email> --app crm --env <environment> --installation <installation>`.
+Remove the role binding after the deployment: `ehosctl role-bindings list`, then `unbind`.
 
 Req reads none of these variables. The client that calls such a host is given the proxy with
 `EhOsContract.Auth.Egress.attach/1`, from `eh_os_contract_auth`, which leaves a host `NO_PROXY`
@@ -117,8 +130,7 @@ and never for a host `NO_PROXY` names; a client that ignores them gets a refused
 ## Sending mail
 
 The application sends mail through EHOS, as itself, over the company's own relay, from EHOS 0.20.0.
-It asks under `needs.mail` in `schema: ehos.yaml/v6`, whose schema comment then points at
-`deps/eh_os_contract_auth/packages/eh_os_contract_auth/priv/schemas/ehos.yaml/v6.json`:
+It asks under `needs.mail` in `ehos.yaml`, which takes it from `schema: ehos.yaml/v6`:
 
 ```yaml
 needs:
@@ -143,8 +155,10 @@ application's name.
 The workload sends with `EhOsContract.Auth.Mail.deliver/1`, from `eh_os_contract_auth`, with the
 key EHOS gives it as `EHOS_CLIENT_ID` and `EHOS_CLIENT_KEY_FILE`. The installer does not set this
 up, since an application that asks for no mail has no use for it; asking for mail is the
-developer's step. `config/runtime.exs` names the key where EHOS gives one, and the authority EHOS's
-certificate is checked against where the installation has its own:
+developer's step. The key alone signs nobody in: `config/runtime.exs` signs people in only where
+EHOS gives `EHOS_SIGN_IN_APPLICATIONS`, which it gives only with `sign_in`. The same file names
+the key where EHOS gives one, and the authority EHOS's certificate is checked against where the
+installation has its own:
 
 ```elixir
 if System.get_env("EHOS_CLIENT_ID") do
@@ -214,6 +228,18 @@ named by its digest, and publishes beside it the manifest `mix eh_os_contract.ma
 application's capabilities, roles and needs from the manifest. The release writes under `/tmp`
 alone and starts no distribution (`rel/env.sh.eex`), since EHOS runs it with a read-only
 filesystem.
+
+## Where the platform documents itself
+
+At the versions `mix.lock` holds, under `deps/` once `mix deps.get` has run:
+
+| Part | Its docs |
+| --- | --- |
+| `eh_os_contract`, the contract engine | `deps/eh_os_contract/packages/eh_os_contract/docs/contract.md`, and `getting-started.md`, `rules.md`, `authorization.md` and `dsl/` beside it |
+| `eh_os_contract_auth`, the credential verifier | `deps/eh_os_contract_auth/packages/eh_os_contract_auth/README.md` |
+| `ehos_app`, the template this application came from | `deps/ehos_app/packages/ehos_app/README.md`, in `:dev` only |
+| `ehosctl`, the command-line tool | `ehosctl help <command>`, and its [README](https://github.com/EmpoweredHouse/ehos-tools/blob/main/packages/ehosctl/README.md) |
+| EHOS | its [vision](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/VISION.md) and [architecture](https://github.com/EmpoweredHouse/eh-os/blob/main/docs/ARCHITECTURE.md), on `main` |
 
 ## EHOS's decisions it is built on
 
