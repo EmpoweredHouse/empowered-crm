@@ -117,81 +117,93 @@ defmodule CrmWeb.NoteLive do
     assigns = assign(assigns, :deleted, assigns.note.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:notes} favorites={@favorites}>
-      <.record_title
-        eyebrow="Note"
-        title={Records.name(@note.title, "Untitled note")}
+    <Layouts.crm flash={@flash} current={:notes} favorites={@favorites} flush>
+      <:title back={~p"/notes"} parent="Notes">{Records.name(@note.title, "Untitled note")}</:title>
+      <:actions>
+        <.favorite_button kind="note" id={@note_id} favorites={@favorite_keys} />
+        <.button
+          :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_note")}
+          id="edit-note"
+          phx-click="edit"
+        >
+          <.icon name="hero-pencil-square" /> Edit
+        </.button>
+        <.button
+          :if={!@deleted && ContractCall.can?(@actor, "crm.delete_note")}
+          id="delete-note"
+          phx-click="delete"
+          data-confirm="Delete this note to the trash?"
+          class="btn btn-ghost"
+        >
+          <.icon name="hero-trash" /> Delete
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.restore_note")}
+          id="restore-note"
+          phx-click="restore"
+          variant="primary"
+        >
+          Restore
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.destroy_note")}
+          id="destroy-note"
+          phx-click="destroy"
+          data-confirm="Delete this for good? It cannot be restored."
+          class="btn btn-error btn-soft"
+        >
+          Delete for good
+        </.button>
+      </:actions>
+
+      <.record_page
+        name={Records.name(@note.title, "Untitled note")}
+        meta={Records.added_and_changed(@note)}
         deleted={@deleted}
       >
-        <:actions>
-          <.favorite_button kind="note" id={@note_id} favorites={@favorite_keys} />
-          <.button
-            :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_note")}
-            id="edit-note"
-            phx-click="edit"
-          >
-            Edit
-          </.button>
-          <.button
-            :if={!@deleted && ContractCall.can?(@actor, "crm.delete_note")}
-            id="delete-note"
-            phx-click="delete"
-            data-confirm="Delete this note to the trash?"
-          >
-            Delete
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.restore_note")}
-            id="restore-note"
-            phx-click="restore"
-            variant="primary"
-          >
-            Restore
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.destroy_note")}
-            id="destroy-note"
-            phx-click="destroy"
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:actions>
-      </.record_title>
+        <:aside>
+          <LinkTargets.linked
+            links={LinkTargets.of(@note)}
+            names={@target_names}
+            options={@target_options}
+            can_link={!@deleted && ContractCall.can?(@actor, "crm.link_note")}
+            can_unlink={!@deleted && ContractCall.can?(@actor, "crm.unlink_note")}
+          />
+        </:aside>
 
-      <.form :if={@editing} for={@form} id="note-form" phx-submit="save" class="space-y-3">
-        <.input field={@form[:title]} label="Title" />
-        <.input field={@form[:body]} type="textarea" label="Note" rows="10" />
-        <div class="flex gap-2">
-          <.button id="note-form-submit" variant="primary">Save</.button>
-          <.button type="button" phx-click="cancel">Cancel</.button>
+        <div class="flex flex-col gap-6 p-4 md:p-6">
+          <.panel :if={@editing} class="p-4">
+            <.form for={@form} id="note-form" phx-submit="save">
+              <.input field={@form[:title]} label="Title" />
+              <.input field={@form[:body]} type="textarea" label="Note" rows="10" />
+              <div class="flex gap-2 pt-2">
+                <.button id="note-form-submit" variant="primary">Save</.button>
+                <.button type="button" phx-click="cancel">Cancel</.button>
+              </div>
+            </.form>
+          </.panel>
+
+          <.panel :if={!@editing} class="p-5">
+            <article
+              id="note-body"
+              class="max-w-[70ch] whitespace-pre-wrap leading-relaxed"
+              phx-no-format
+            >{Records.get(@note.body, :markdown) || "Nothing written yet."}</article>
+          </.panel>
+
+          <CrmWeb.Live.Files.files
+            files={@files}
+            uploads={@uploads}
+            trash={@files_trash}
+            actor={@actor}
+          />
+
+          <section class="flex flex-col gap-3">
+            <h2 class="text-[14px] font-medium">Timeline</h2>
+            <RecordTabs.activities rows={@timeline} links={false} />
+          </section>
         </div>
-      </.form>
-
-      <article :if={!@editing} id="note-body" class="eh-body whitespace-pre-wrap">
-        {Records.get(@note.body, :markdown) || "Nothing written yet."}
-      </article>
-
-      <LinkTargets.linked
-        links={LinkTargets.of(@note)}
-        names={@target_names}
-        options={@target_options}
-        can_link={!@deleted && ContractCall.can?(@actor, "crm.link_note")}
-        can_unlink={!@deleted && ContractCall.can?(@actor, "crm.unlink_note")}
-      />
-
-      <CrmWeb.Live.Files.files files={@files} uploads={@uploads} trash={@files_trash} actor={@actor} />
-
-      <section class="space-y-2">
-        <h2 class="eh-h3">Timeline</h2>
-        <ol id="timeline" class="space-y-2">
-          <li :for={row <- @timeline} id={"activity-#{row.activity_id}"} class="flex gap-3">
-            <span class="eh-caption text-fg-tertiary w-36 shrink-0">{Records.at(row.happened_at)}</span>
-            <span class="eh-body">{RecordTabs.activity_label(row.name)}</span>
-          </li>
-        </ol>
-      </section>
+      </.record_page>
     </Layouts.crm>
     """
   end

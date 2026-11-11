@@ -143,127 +143,149 @@ defmodule CrmWeb.TaskLive do
     assigns = assign(assigns, :deleted, assigns.task.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:tasks} favorites={@favorites}>
-      <.record_title
-        eyebrow="Task"
-        title={Records.name(@task.title, "Untitled task")}
+    <Layouts.crm flash={@flash} current={:tasks} favorites={@favorites} flush>
+      <:title back={~p"/tasks"} parent="Tasks">{Records.name(@task.title, "Untitled task")}</:title>
+      <:actions>
+        <.favorite_button kind="task" id={@task_id} favorites={@favorite_keys} />
+        <.button
+          :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_task")}
+          id="edit-task"
+          phx-click="edit"
+        >
+          <.icon name="hero-pencil-square" /> Edit
+        </.button>
+        <.button
+          :if={!@deleted && ContractCall.can?(@actor, "crm.delete_task")}
+          id="delete-task"
+          phx-click="delete"
+          data-confirm="Delete this task to the trash?"
+          class="btn btn-ghost"
+        >
+          <.icon name="hero-trash" /> Delete
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.restore_task")}
+          id="restore-task"
+          phx-click="restore"
+          variant="primary"
+        >
+          Restore
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.destroy_task")}
+          id="destroy-task"
+          phx-click="destroy"
+          data-confirm="Delete this for good? It cannot be restored."
+          class="btn btn-error btn-soft"
+        >
+          Delete for good
+        </.button>
+      </:actions>
+
+      <.record_page
+        name={Records.name(@task.title, "Untitled task")}
+        meta={Records.added_and_changed(@task)}
         deleted={@deleted}
       >
-        <:actions>
-          <.favorite_button kind="task" id={@task_id} favorites={@favorite_keys} />
-          <.button
-            :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_task")}
-            id="edit-task"
-            phx-click="edit"
-          >
-            Edit
-          </.button>
-          <.button
-            :if={!@deleted && ContractCall.can?(@actor, "crm.delete_task")}
-            id="delete-task"
-            phx-click="delete"
-            data-confirm="Delete this task to the trash?"
-          >
-            Delete
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.restore_task")}
-            id="restore-task"
-            phx-click="restore"
-            variant="primary"
-          >
-            Restore
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.destroy_task")}
-            id="destroy-task"
-            phx-click="destroy"
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:actions>
-      </.record_title>
+        <:aside>
+          <.fields>
+            <:field label="Status" icon="hero-check-circle">
+              <.chip id="task-status">{Labels.status(@task.status)}</.chip>
+              <.form
+                :if={!@deleted && ContractCall.can?(@actor, "crm.change_task_status")}
+                for={%{}}
+                id="task-status-form"
+                phx-change="status"
+                class="mt-1.5 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+              >
+                <.input
+                  type="select"
+                  name="status"
+                  value={Atom.to_string(@task.status)}
+                  options={Labels.options(:task_status)}
+                  aria-label="Change the status"
+                  class="select select-sm w-full"
+                />
+              </.form>
+            </:field>
+            <:field label="Due" icon="hero-calendar">
+              <span class="font-mono text-[12px]">{Records.day(@task.due_at)}</span>
+            </:field>
+            <:field label="Assignee" icon="hero-user-circle">
+              <span id="task-assignee" class="eh-record text-fg-secondary">
+                {@task.assignee_id || "Nobody"}
+              </span>
+              <span
+                :if={!@deleted && ContractCall.can?(@actor, "crm.assign_task")}
+                class="mt-1 flex flex-wrap gap-1"
+              >
+                <button
+                  :if={@task.assignee_id != @actor.subject}
+                  id="assign-me"
+                  type="button"
+                  phx-click="assign"
+                  phx-value-to="me"
+                  class="btn btn-ghost btn-xs"
+                >
+                  Give it to me
+                </button>
+                <button
+                  :if={@task.assignee_id}
+                  id="assign-none"
+                  type="button"
+                  phx-click="assign"
+                  phx-value-to="nobody"
+                  class="btn btn-ghost btn-xs"
+                >
+                  Take it back
+                </button>
+              </span>
+            </:field>
+          </.fields>
+          <LinkTargets.linked
+            links={LinkTargets.of(@task)}
+            names={@target_names}
+            options={@target_options}
+            can_link={!@deleted && ContractCall.can?(@actor, "crm.link_task")}
+            can_unlink={!@deleted && ContractCall.can?(@actor, "crm.unlink_task")}
+          />
+        </:aside>
 
-      <.form :if={@editing} for={@form} id="task-form" phx-submit="save" class="space-y-3">
-        <.input field={@form[:title]} label="Task" />
-        <.input field={@form[:due]} type="date" label="Due" />
-        <.input field={@form[:body]} type="textarea" label="Details" rows="6" />
-        <div class="flex gap-2">
-          <.button id="task-form-submit" variant="primary">Save</.button>
-          <.button type="button" phx-click="cancel">Cancel</.button>
+        <div class="flex flex-col gap-6 p-4 md:p-6">
+          <.panel :if={@editing} class="p-4">
+            <.form for={@form} id="task-form" phx-submit="save">
+              <.input field={@form[:title]} label="Task" />
+              <.input field={@form[:due]} type="date" label="Due" />
+              <.input field={@form[:body]} type="textarea" label="Details" rows="6" />
+              <div class="flex gap-2 pt-2">
+                <.button id="task-form-submit" variant="primary">Save</.button>
+                <.button type="button" phx-click="cancel">Cancel</.button>
+              </div>
+            </.form>
+          </.panel>
+
+          <.panel :if={!@editing} class="flex flex-col gap-2 p-5">
+            <.mono_label>Details</.mono_label>
+            <p
+              id="task-body"
+              class="max-w-[70ch] whitespace-pre-wrap leading-relaxed"
+              phx-no-format
+            >{Records.get(@task.body, :markdown) || "No details yet."}</p>
+          </.panel>
+
+          <CrmWeb.Live.Files.files
+            files={@files}
+            uploads={@uploads}
+            trash={@files_trash}
+            actor={@actor}
+          />
+
+          <section class="flex flex-col gap-3">
+            <h2 class="text-[14px] font-medium">Timeline</h2>
+            <RecordTabs.activities rows={@timeline} links={false} />
+          </section>
         </div>
-      </.form>
-
-      <.list :if={!@editing}>
-        <:item title="Status">
-          <span id="task-status" class="badge">{Labels.status(@task.status)}</span>
-          <.form
-            :if={!@deleted && ContractCall.can?(@actor, "crm.change_task_status")}
-            for={%{}}
-            id="task-status-form"
-            phx-change="status"
-            class="mt-2 w-48"
-          >
-            <.input
-              type="select"
-              name="status"
-              value={Atom.to_string(@task.status)}
-              options={Labels.options(:task_status)}
-            />
-          </.form>
-        </:item>
-        <:item title="Due">{Records.day(@task.due_at)}</:item>
-        <:item title="Assignee">
-          <span id="task-assignee" class="eh-record">{@task.assignee_id || "Nobody"}</span>
-          <span :if={!@deleted && ContractCall.can?(@actor, "crm.assign_task")}>
-            <button
-              :if={@task.assignee_id != @actor.subject}
-              id="assign-me"
-              type="button"
-              phx-click="assign"
-              phx-value-to="me"
-              class="btn btn-ghost btn-xs"
-            >
-              Give it to me
-            </button>
-            <button
-              :if={@task.assignee_id}
-              id="assign-none"
-              type="button"
-              phx-click="assign"
-              phx-value-to="nobody"
-              class="btn btn-ghost btn-xs"
-            >
-              Take it back
-            </button>
-          </span>
-        </:item>
-        <:item title="Details">
-          <span class="whitespace-pre-wrap">{Records.get(@task.body, :markdown)}</span>
-        </:item>
-      </.list>
-
-      <LinkTargets.linked
-        links={LinkTargets.of(@task)}
-        names={@target_names}
-        options={@target_options}
-        can_link={!@deleted && ContractCall.can?(@actor, "crm.link_task")}
-        can_unlink={!@deleted && ContractCall.can?(@actor, "crm.unlink_task")}
-      />
-
-      <CrmWeb.Live.Files.files files={@files} uploads={@uploads} trash={@files_trash} actor={@actor} />
-
-      <section class="space-y-2">
-        <h2 class="eh-h3">Timeline</h2>
-        <ol id="timeline" class="space-y-2">
-          <li :for={row <- @timeline} id={"activity-#{row.activity_id}"} class="flex gap-3">
-            <span class="eh-caption text-fg-tertiary w-36 shrink-0">{Records.at(row.happened_at)}</span>
-            <span class="eh-body">{RecordTabs.activity_label(row.name)}</span>
-          </li>
-        </ol>
-      </section>
+      </.record_page>
     </Layouts.crm>
     """
   end

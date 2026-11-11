@@ -165,118 +165,138 @@ defmodule CrmWeb.PersonLive do
     assigns = assign(assigns, :deleted, assigns.person.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:people} favorites={@favorites}>
-      <.record_title eyebrow="Person" title={Records.person_name(@person)} deleted={@deleted}>
-        <:actions>
-          <.favorite_button kind="person" id={@person_id} favorites={@favorite_keys} />
-          <.button
-            :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_person")}
-            id="edit-person"
-            phx-click="edit"
-          >
-            Edit
-          </.button>
-          <.button
-            :if={!@deleted && ContractCall.can?(@actor, "crm.delete_person")}
-            id="delete-person"
-            phx-click="delete"
-            data-confirm="Delete this person to the trash?"
-          >
-            Delete
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.restore_person")}
-            id="restore-person"
-            phx-click="restore"
-            variant="primary"
-          >
-            Restore
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.destroy_person")}
-            id="destroy-person"
-            phx-click="destroy"
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:actions>
-      </.record_title>
+    <Layouts.crm flash={@flash} current={:people} favorites={@favorites} flush>
+      <:title back={~p"/people"} parent="People">{Records.person_name(@person)}</:title>
+      <:actions>
+        <.favorite_button kind="person" id={@person_id} favorites={@favorite_keys} />
+        <.button
+          :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_person")}
+          id="edit-person"
+          phx-click="edit"
+        >
+          <.icon name="hero-pencil-square" /> Edit
+        </.button>
+        <.button
+          :if={!@deleted && ContractCall.can?(@actor, "crm.delete_person")}
+          id="delete-person"
+          phx-click="delete"
+          data-confirm="Delete this person to the trash?"
+          class="btn btn-ghost"
+        >
+          <.icon name="hero-trash" /> Delete
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.restore_person")}
+          id="restore-person"
+          phx-click="restore"
+          variant="primary"
+        >
+          Restore
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.destroy_person")}
+          id="destroy-person"
+          phx-click="destroy"
+          data-confirm="Delete this for good? It cannot be restored."
+          class="btn btn-error btn-soft"
+        >
+          Delete for good
+        </.button>
+      </:actions>
 
-      <.form
-        :if={@editing}
-        for={@form}
-        id="person-form"
-        phx-submit="save"
-        class="grid gap-3 rounded border border-line-faint bg-surface-1 p-4 sm:grid-cols-2"
+      <.record_page
+        name={Records.person_name(@person)}
+        shape={:round}
+        meta={Records.added_and_changed(@person)}
+        deleted={@deleted}
       >
-        <.input field={@form[:first_name]} label="First name" />
-        <.input field={@form[:last_name]} label="Last name" />
-        <.input field={@form[:email]} type="email" label="Email" />
-        <.input field={@form[:phone]} label="Phone" />
-        <.input field={@form[:job_title]} label="Job title" />
-        <.input field={@form[:linkedin]} label="LinkedIn" />
-        <div class="flex gap-2 sm:col-span-2">
-          <.button id="person-form-submit" variant="primary">Save</.button>
-          <.button type="button" phx-click="cancel">Cancel</.button>
-        </div>
-      </.form>
-
-      <.list :if={!@editing}>
-        <:item title="Email">{Records.get(@person.emails, :primary_email)}</:item>
-        <:item title="Phone">{Records.get(@person.phones, :primary_phone_number)}</:item>
-        <:item title="Job title">{@person.job_title}</:item>
-        <:item title="LinkedIn">{Records.url(@person.linkedin_link)}</:item>
-        <:item title="Company">
-          <.link :if={@company} navigate={~p"/companies/#{@company.company_id}"} id="person-company">
-            {Records.name(@company.name, "Unnamed company")}
-          </.link>
-          <span :if={!@company} class="text-fg-tertiary">None</span>
-          <.form
-            :if={!@deleted && ContractCall.can?(@actor, "crm.move_person_to_company")}
-            for={%{}}
-            id="move-person"
-            phx-change="move"
-            class="mt-2 w-64"
-          >
-            <.input
-              type="select"
-              name="company_id"
-              value={@person.company_id || ""}
-              options={@company_options}
-            />
+        <:aside>
+          <.form :if={@editing} for={@form} id="person-form" phx-submit="save" class="px-2">
+            <.input field={@form[:first_name]} label="First name" />
+            <.input field={@form[:last_name]} label="Last name" />
+            <.input field={@form[:email]} type="email" label="Email" />
+            <.input field={@form[:phone]} label="Phone" />
+            <.input field={@form[:job_title]} label="Job title" />
+            <.input field={@form[:linkedin]} label="LinkedIn" />
+            <div class="flex gap-2 pt-2">
+              <.button id="person-form-submit" variant="primary">Save</.button>
+              <.button type="button" phx-click="cancel">Cancel</.button>
+            </div>
           </.form>
-        </:item>
-        <:item title="Added">{Records.at(@person.added_at)}</:item>
-      </.list>
 
-      <section class="space-y-2">
-        <h2 class="eh-h3">Point of contact of</h2>
-        <.empty :if={@opportunities == []} id="person-opportunities-empty">
-          No opportunities.
-        </.empty>
-        <ul id="person-opportunities" class="space-y-1">
-          <li :for={o <- @opportunities} id={"person-opportunity-#{o.opportunity_id}"}>
-            <.link navigate={~p"/opportunities/#{o.opportunity_id}"} class="eh-body">
-              {Records.name(o.name, "Unnamed opportunity")}
-            </.link>
-            <span class="badge">{CrmWeb.Live.Labels.stage(o.stage)}</span>
-          </li>
-        </ul>
-      </section>
+          <.fields :if={!@editing}>
+            <:field label="Email" icon="hero-envelope">
+              {Records.get(@person.emails, :primary_email)}
+            </:field>
+            <:field label="Phone" icon="hero-phone">
+              {Records.get(@person.phones, :primary_phone_number)}
+            </:field>
+            <:field label="Job title" icon="hero-briefcase">{@person.job_title}</:field>
+            <:field label="LinkedIn" icon="hero-link">{Records.url(@person.linkedin_link)}</:field>
+            <:field label="Company" icon="hero-building-office-2">
+              <.link
+                :if={@company}
+                navigate={~p"/companies/#{@company.company_id}"}
+                id="person-company"
+                class="inline-flex items-center gap-1.5 hover:underline"
+              >
+                <.initial label={Records.name(@company.name, "Unnamed company")} />
+                {Records.name(@company.name, "Unnamed company")}
+              </.link>
+              <span :if={!@company} class="text-fg-tertiary">None</span>
+              <.form
+                :if={!@deleted && ContractCall.can?(@actor, "crm.move_person_to_company")}
+                for={%{}}
+                id="move-person"
+                phx-change="move"
+                class="mt-1.5 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+              >
+                <.input
+                  type="select"
+                  name="company_id"
+                  value={@person.company_id || ""}
+                  options={@company_options}
+                  aria-label="Move to a company"
+                  class="select select-sm w-full"
+                />
+              </.form>
+            </:field>
+          </.fields>
 
-      <RecordTabs.tabs
-        tab={@tab}
-        rows={@tab_rows}
-        actor={@actor}
-        note_form={@note_form}
-        task_form={@task_form}
-        files={@files}
-        uploads={@uploads}
-        files_trash={@files_trash}
-        files_title={@files_title}
-      />
+          <.related
+            id="person-opportunities-section"
+            label="Point of contact of"
+            count={length(@opportunities)}
+          >
+            <.empty :if={@opportunities == []} id="person-opportunities-empty">
+              No opportunities.
+            </.empty>
+            <ul id="person-opportunities" class="flex flex-col">
+              <li :for={o <- @opportunities} id={"person-opportunity-#{o.opportunity_id}"}>
+                <.link
+                  navigate={~p"/opportunities/#{o.opportunity_id}"}
+                  class="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-surface-2"
+                >
+                  <span class="truncate">{Records.name(o.name, "Unnamed opportunity")}</span>
+                  <.chip>{CrmWeb.Live.Labels.stage(o.stage)}</.chip>
+                </.link>
+              </li>
+            </ul>
+          </.related>
+        </:aside>
+
+        <RecordTabs.tabs
+          tab={@tab}
+          rows={@tab_rows}
+          actor={@actor}
+          note_form={@note_form}
+          task_form={@task_form}
+          files={@files}
+          uploads={@uploads}
+          files_trash={@files_trash}
+          files_title={@files_title}
+        />
+      </.record_page>
     </Layouts.crm>
     """
   end

@@ -135,9 +135,11 @@ defmodule CrmWeb.Live.Files do
 
   def files(assigns) do
     ~H"""
-    <section id="files" class="space-y-3">
+    <section id="files" class="flex flex-col gap-3">
       <div class="flex items-center justify-between">
-        <h2 class="eh-h3">{if(@trash, do: "#{@title} in the trash", else: @title)}</h2>
+        <h2 class="text-[14px] font-medium">
+          {if(@trash, do: "#{@title} in the trash", else: @title)}
+        </h2>
         <button id="files-trash" type="button" phx-click="files_trash" class="btn btn-ghost btn-sm">
           {if(@trash, do: "Back to the files", else: "Trash")}
         </button>
@@ -149,7 +151,7 @@ defmodule CrmWeb.Live.Files do
         id="upload-form"
         phx-change="validate_file"
         phx-submit="attach_file"
-        class="flex flex-wrap items-center gap-2"
+        class="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line-strong px-4 py-4"
       >
         <.live_file_input upload={@uploads.file} class="file-input file-input-sm" />
         <.button id="upload-submit" variant="primary">Attach</.button>
@@ -165,16 +167,30 @@ defmodule CrmWeb.Live.Files do
       <.empty :if={@files == []} id="files-empty">
         {if(@trash, do: "The trash is empty.", else: "No files yet.")}
       </.empty>
-      <ul id="file-list" class="divide-y divide-line-faint">
+      <ul
+        id="file-list"
+        class={[
+          "rounded-xl border border-line-faint bg-surface-3",
+          @files == [] && "hidden"
+        ]}
+      >
         <li
           :for={file <- @files}
           id={"file-#{file.attachment_id}"}
-          class="flex items-center gap-3 py-2"
+          class="flex flex-wrap items-center gap-3 border-b border-line-faint px-4 py-2.5 last:border-b-0"
         >
-          <.icon name="hero-paper-clip" class="size-4 text-fg-tertiary" />
-          <a href={"/attachments/#{file.attachment_id}"} class="eh-body flex-1" download>{file.name}</a>
-          <span class="badge">{Labels.label(:file_category, file.category)}</span>
-          <span class="eh-caption text-fg-tertiary">{size(file.size)}</span>
+          <span class="grid h-9 w-8 shrink-0 place-items-center rounded border border-line-strong font-mono text-[10px] uppercase">
+            {extension(file.name)}
+          </span>
+          <a
+            href={"/attachments/#{file.attachment_id}"}
+            class="min-w-0 flex-1 truncate font-medium hover:underline"
+            download
+          >
+            {file.name}
+          </a>
+          <.chip>{Labels.label(:file_category, file.category)}</.chip>
+          <span class="font-mono text-[12px] text-fg-tertiary">{size(file.size)}</span>
           <button
             :if={!@trash && ContractCall.can?(@actor, "crm.delete_attachment")}
             id={"delete-file-#{file.attachment_id}"}
@@ -226,4 +242,11 @@ defmodule CrmWeb.Live.Files do
   defp size(bytes) when bytes >= 1_048_576, do: "#{Float.round(bytes / 1_048_576, 1)} MB"
   defp size(bytes) when bytes >= 1024, do: "#{div(bytes, 1024)} KB"
   defp size(bytes), do: "#{bytes} B"
+
+  defp extension(name) do
+    case name |> to_string() |> Path.extname() |> String.trim_leading(".") do
+      "" -> "file"
+      ext -> String.slice(ext, 0, 4)
+    end
+  end
 end

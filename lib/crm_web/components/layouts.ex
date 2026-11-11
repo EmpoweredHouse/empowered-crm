@@ -78,7 +78,9 @@ defmodule CrmWeb.Layouts do
 
   A list page gives a `title` (its icon and count as attributes), its `actions` beside the title,
   and a `toolbar` under it, each drawn as a band across the page; the page's content follows,
-  inset. A page without a `title` has none of the bands.
+  inset. A page without a `title` has none of the bands. A record's page gives its title a
+  `back` path and the `parent` it names, drawn as a breadcrumb, and is `flush`: its content (a
+  `RecordComponents.record_page/1`) draws its own columns, edge to edge.
 
       <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
         <:title icon="hero-building-office-2" count={@count}>Companies</:title>
@@ -94,10 +96,13 @@ defmodule CrmWeb.Layouts do
   slot :title, doc: "the page's title, in the band across its top" do
     attr :icon, :string, doc: "a `hero-*` icon before the title"
     attr :count, :integer, doc: "how many records the page lists"
+    attr :back, :string, doc: "the list the record belongs to, as a breadcrumb before the title"
+    attr :parent, :string, doc: "the name of that list"
   end
 
   slot :actions, doc: "the page's buttons, at the end of the title's band"
   slot :toolbar, doc: "the band under the title: search, filters, the trash"
+  attr :flush, :boolean, default: false, doc: "the content draws its own insets"
   slot :inner_block, required: true
 
   def crm(assigns) do
@@ -189,7 +194,18 @@ defmodule CrmWeb.Layouts do
           class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6"
         >
           <.icon :if={title[:icon]} name={title.icon} class="size-4 shrink-0" />
-          <h1 class="text-[16px] font-medium">{render_slot(title)}</h1>
+          <nav :if={title[:back]} aria-label="Breadcrumb" class="flex min-w-0 items-center gap-2">
+            <.link
+              id="back"
+              navigate={title.back}
+              class="btn btn-ghost btn-sm h-9 font-medium text-fg-secondary"
+            >
+              {title[:parent]}
+            </.link>
+            <span aria-hidden="true" class="text-fg-tertiary">/</span>
+            <span class="truncate font-medium" aria-current="page">{render_slot(title)}</span>
+          </nav>
+          <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
           <span :if={title[:count]} id="page-count" class="font-mono text-[12px] text-fg-tertiary">
             {title.count}
           </span>
@@ -201,9 +217,10 @@ defmodule CrmWeb.Layouts do
         >
           {render_slot(@toolbar)}
         </div>
-        <div class="flex-1 space-y-5 p-4 md:p-6">
+        <div :if={!@flush} class="flex-1 space-y-5 p-4 md:p-6">
           {render_slot(@inner_block)}
         </div>
+        <div :if={@flush} class="flex flex-1 flex-col">{render_slot(@inner_block)}</div>
       </main>
     </div>
 

@@ -109,5 +109,8 @@ rewrites it. Write this application's own rules below it.
 - **Search, sorting and filters a query does not take are the page's**, over what the query
   answers (`CrmWeb.Live.Records`); a filter that must scale becomes a query parameter, in the
   contract.
+- **A record's page is a `flush` `Layouts.crm`** whose title names its list as a breadcrumb
+  (`back`, `parent`), with its buttons in `actions`, and its content a
+  `RecordComponents.record_page/1`: a column of its fields and related records beside its tabs.
 - **A record page's tabs are `CrmWeb.Live.RecordTabs`**, which handles their events through a hook
   on the page, so the company, person and opportunity pages share them.

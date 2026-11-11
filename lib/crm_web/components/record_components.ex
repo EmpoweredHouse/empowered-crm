@@ -188,6 +188,122 @@ defmodule CrmWeb.RecordComponents do
     end
   end
 
+  @doc """
+  A record's page, inside a `flush` `Layouts.crm`: a column of its fields beside its tabs. The
+  column starts with the record's initial, its name (`#record-title`), whether it is in the
+  trash, and `meta`; `aside` follows (`fields/1`, `related/1`, a form while editing), and the
+  content beside it is the inner block. On a phone the column comes first, the content under it.
+  """
+  attr :name, :string, required: true
+  attr :shape, :atom, default: :square, values: [:square, :round]
+  attr :meta, :string, default: nil, doc: "a line under the name: when it was added, changed"
+  attr :deleted, :boolean, default: false
+  slot :aside, required: true
+  slot :inner_block, required: true
+
+  def record_page(assigns) do
+    ~H"""
+    <div class="flex flex-1 flex-wrap items-stretch">
+      <aside
+        aria-label="Fields"
+        class="flex min-w-0 flex-[1_1_380px] flex-col gap-5 border-b border-line-faint px-4 py-6 md:max-w-[400px] md:border-r md:border-b-0"
+      >
+        <div class="flex flex-col items-start gap-2.5 px-2">
+          <span
+            aria-hidden="true"
+            class={[
+              "grid size-12 place-items-center text-[20px] font-medium",
+              @shape == :square && "rounded-[10px] bg-fg text-canvas",
+              @shape == :round &&
+                "rounded-full border border-line-soft bg-surface-1 text-fg-secondary"
+            ]}
+          >
+            {first_letter(@name)}
+          </span>
+          <h1 id="record-title" class="text-[24px] font-medium leading-tight tracking-[-.01em]">
+            {@name}
+          </h1>
+          <span :if={@deleted} id="record-in-trash" class="badge badge-error">In the trash</span>
+          <span :if={@meta} class="text-[12px] text-fg-tertiary">{@meta}</span>
+        </div>
+        {render_slot(@aside)}
+      </aside>
+      <section class="flex min-w-0 flex-[999_1_520px] flex-col">{render_slot(@inner_block)}</section>
+    </div>
+    """
+  end
+
+  @doc "A record's fields, as label and value rows under a FIELDS heading."
+  slot :field, required: true do
+    attr :label, :string, required: true
+    attr :icon, :string, doc: "a `hero-*` icon before the label"
+  end
+
+  def fields(assigns) do
+    ~H"""
+    <div class="flex flex-col">
+      <.mono_label class="px-2 pb-1.5">Fields</.mono_label>
+      <dl class="flex flex-col">
+        <div
+          :for={field <- @field}
+          class="grid min-h-9 grid-cols-[9.5rem_minmax(0,1fr)] items-start gap-3 rounded-md px-2 py-2 hover:bg-surface-2"
+        >
+          <dt class="flex items-center gap-2 text-fg-tertiary">
+            <.icon :if={field[:icon]} name={field.icon} class="size-4 shrink-0" />
+            <span :if={!field[:icon]} class="w-4 shrink-0" />
+            {field.label}
+          </dt>
+          <dd class="min-w-0 break-words">{render_slot(field)}</dd>
+        </div>
+      </dl>
+    </div>
+    """
+  end
+
+  @doc "Records related to the page's, under a heading with their count."
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+  attr :count, :integer, required: true
+  slot :inner_block, required: true
+
+  def related(assigns) do
+    ~H"""
+    <section id={@id} class="flex flex-col gap-1">
+      <.mono_label class="px-2 pb-1">{@label} · {@count}</.mono_label>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  @doc "A short heading in mono capitals, as the design system's eyebrows are."
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def mono_label(assigns) do
+    ~H"""
+    <p class={[
+      "font-mono text-[11px] font-medium uppercase tracking-[.05em] text-fg-tertiary",
+      @class
+    ]}>
+      {render_slot(@inner_block)}
+    </p>
+    """
+  end
+
+  @doc "A panel on the canvas: a card for a widget, a list or a group of rows."
+  attr :id, :string, default: nil
+  attr :class, :any, default: nil
+  attr :rest, :global
+  slot :inner_block, required: true
+
+  def panel(assigns) do
+    ~H"""
+    <div id={@id} class={["rounded-xl border border-line-faint bg-surface-3", @class]} {@rest}>
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
   @doc "A record page's title, with a badge when the record is in the trash."
   attr :title, :string, required: true
   attr :eyebrow, :string, required: true
@@ -223,11 +339,14 @@ defmodule CrmWeb.RecordComponents do
       phx-click="favorite"
       phx-value-kind={@kind}
       phx-value-id={@id}
-      class="btn btn-ghost"
+      class="btn btn-ghost btn-sm btn-square h-9 w-9"
       aria-pressed={to_string(@starred)}
       aria-label={if(@starred, do: "Remove from favorites", else: "Add to favorites")}
     >
-      <.icon name={if(@starred, do: "hero-star-solid", else: "hero-star")} />
+      <.icon
+        name={if(@starred, do: "hero-star-solid", else: "hero-star")}
+        class={["size-4", @starred && "text-accent-ink"]}
+      />
     </button>
     """
   end
