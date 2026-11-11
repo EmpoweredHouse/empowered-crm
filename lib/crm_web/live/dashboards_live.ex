@@ -92,13 +92,19 @@ defmodule CrmWeb.DashboardsLive do
         <article
           :for={dashboard <- @dashboards}
           id={"dashboard-#{dashboard.dashboard_id}"}
-          class="space-y-2 rounded border border-line-faint bg-surface-1 p-4"
+          class="flex flex-col gap-3 rounded-xl border border-line-faint bg-surface-3 p-4 transition-colors hover:border-line-strong"
         >
-          <.link navigate={~p"/dashboards/#{dashboard.dashboard_id}"} class="eh-h3">
+          <.link
+            navigate={~p"/dashboards/#{dashboard.dashboard_id}"}
+            class="flex items-center gap-2.5 text-[14px] font-medium"
+          >
+            <span class="grid size-7 shrink-0 place-items-center rounded-md border border-line-soft bg-surface-2">
+              <.icon name="hero-chart-bar" class="size-4" />
+            </span>
             {Records.name(dashboard.title, "Untitled dashboard")}
           </.link>
-          <p class="eh-caption text-fg-tertiary">
-            {length(Records.get(dashboard.layout, :widgets) || [])} widgets · changed {Records.day(
+          <p class="font-mono text-[11px] font-medium tracking-[.05em] text-fg-tertiary">
+            {length(Records.get(dashboard.layout, :widgets) || [])} WIDGETS · CHANGED {Records.day(
               dashboard.changed_at
             )}
           </p>

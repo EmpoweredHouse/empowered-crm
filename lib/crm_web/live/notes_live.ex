@@ -107,19 +107,27 @@ defmodule CrmWeb.NotesLive do
       </.empty>
 
       <.table
+        :if={@count > 0}
         id="notes"
         rows={@streams.notes}
         sorting={%{sort: @sort, dir: @dir, path: ~p"/notes", params: @params}}
         row_click={fn {_id, n} -> JS.navigate(~p"/notes/#{n.note_id}") end}
       >
         <:col :let={{_id, note}} label="Title" sort="title">
-          {Records.name(note.title, "Untitled note")}
+          <span class="inline-flex items-center gap-2 font-medium">
+            <.icon name="hero-document-text" class="size-4 shrink-0 text-fg-tertiary" />
+            {Records.name(note.title, "Untitled note")}
+          </span>
         </:col>
-        <:col :let={{_id, note}} label="Linked to">
+        <:col :let={{_id, note}} label="Linked to" num>
           {length(note.company_ids ++ note.person_ids ++ note.opportunity_ids)}
         </:col>
-        <:col :let={{_id, note}} label="Written" sort="added">{Records.day(note.added_at)}</:col>
-        <:col :let={{_id, note}} label="Changed" sort="changed">{Records.day(note.changed_at)}</:col>
+        <:col :let={{_id, note}} label="Written" sort="added" num>
+          {Records.day(note.added_at)}
+        </:col>
+        <:col :let={{_id, note}} label="Changed" sort="changed" num>
+          {Records.day(note.changed_at)}
+        </:col>
         <:action :let={{_id, note}}>
           <.button
             :if={@trash && ContractCall.can?(@actor, "crm.restore_note")}

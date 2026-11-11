@@ -361,6 +361,7 @@ defmodule CrmWeb.CoreComponents do
   slot :col, required: true do
     attr :label, :string
     attr :sort, :string, doc: "the key its header sorts the table by, with `sorting`"
+    attr :num, :boolean, doc: "a number: set in mono, aligned right"
   end
 
   slot :action, doc: "the slot for showing user actions in the last table column"
@@ -376,7 +377,7 @@ defmodule CrmWeb.CoreComponents do
       <table class="w-full border-separate border-spacing-0 text-[13px] [&_tbody_tr:last-child>td]:border-b-0">
         <thead>
           <tr>
-            <th :for={col <- @col} class={th_class()}>
+            <th :for={col <- @col} class={[th_class(), col[:num] && "text-right"]}>
               <.link
                 :if={@sorting && col[:sort]}
                 id={"sort-#{col[:sort]}"}
@@ -407,7 +408,11 @@ defmodule CrmWeb.CoreComponents do
             <td
               :for={col <- @col}
               phx-click={@row_click && @row_click.(row)}
-              class={[td_class(), @row_click && "hover:cursor-pointer"]}
+              class={[
+                td_class(),
+                col[:num] && "text-right font-mono text-[12px]",
+                @row_click && "hover:cursor-pointer"
+              ]}
             >
               {render_slot(col, @row_item.(row))}
             </td>

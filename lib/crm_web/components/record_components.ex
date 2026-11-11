@@ -1,7 +1,8 @@
 defmodule CrmWeb.RecordComponents do
   @moduledoc """
   The pieces the CRM's pages are made of: a table's toolbar (search, filters, the trash), a
-  switch between views, a record page's title, an empty list.
+  switch between views, a record's name with its initial, a chip, a workspace member, a panel
+  for a form, a record page's title, an empty list.
   """
 
   use Phoenix.Component
@@ -97,6 +98,94 @@ defmodule CrmWeb.RecordComponents do
     params = if trash, do: Map.delete(params, "trash"), else: Map.put(params, "trash", "true")
     query = params |> Enum.reject(fn {_k, v} -> v in [nil, ""] end) |> URI.encode_query()
     if query == "", do: path, else: path <> "?" <> query
+  end
+
+  @doc """
+  A record's name with its initial in a tile: square for a company or a thing, round for a
+  person. With `path`, the name links to the record's page.
+  """
+  attr :name, :string, required: true
+  attr :shape, :atom, default: :square, values: [:square, :round]
+  attr :path, :string, default: nil
+
+  def record_name(assigns) do
+    ~H"""
+    <span class="inline-flex min-w-0 items-center gap-2 font-medium">
+      <.initial label={@name} shape={@shape} />
+      <.link :if={@path} navigate={@path} class="truncate hover:underline">{@name}</.link>
+      <span :if={!@path} class="truncate">{@name}</span>
+    </span>
+    """
+  end
+
+  @doc "A label's first letter in a tile: dark and square for a record, round for a person."
+  attr :label, :string, required: true
+  attr :shape, :atom, default: :square, values: [:square, :round, :outline]
+
+  def initial(assigns) do
+    ~H"""
+    <span
+      aria-hidden="true"
+      class={[
+        "inline-grid shrink-0 place-items-center font-medium",
+        @shape == :square && "size-5 rounded bg-fg text-[10px] text-canvas",
+        @shape == :round &&
+          "size-6 rounded-full border border-line-soft bg-surface-1 text-[10px] text-fg-secondary",
+        @shape == :outline &&
+          "size-[18px] rounded border border-line-soft text-[9px] text-fg-secondary"
+      ]}
+    >
+      {first_letter(@label)}
+    </span>
+    """
+  end
+
+  @doc "A value from a short list, such as a stage or a status, as a chip."
+  slot :inner_block, required: true
+  attr :rest, :global
+
+  def chip(assigns) do
+    ~H"""
+    <span
+      class="inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded border border-line-soft bg-surface-2 px-2 text-[12px] text-fg-secondary"
+      {@rest}
+    >
+      {render_slot(@inner_block)}
+    </span>
+    """
+  end
+
+  @doc "A workspace member, as EHOS names them, with their initial; nothing for nobody."
+  attr :id, :string, default: nil
+
+  def member(assigns) do
+    ~H"""
+    <span :if={@id} class="inline-flex items-center gap-1.5">
+      <.initial label={@id |> String.replace_prefix("member-", "")} shape={:outline} />
+      <span class="eh-record text-fg-secondary">{@id}</span>
+    </span>
+    """
+  end
+
+  @doc "The panel a page's form to add a record is drawn in."
+  attr :title, :string, required: true
+  slot :inner_block, required: true
+
+  def form_panel(assigns) do
+    ~H"""
+    <section class="rounded-xl border border-line-faint bg-surface-3 p-4">
+      <h2 class="mb-3 text-[14px] font-medium">{@title}</h2>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  @doc false
+  def first_letter(label) do
+    case label |> to_string() |> String.trim() |> String.first() do
+      nil -> "·"
+      letter -> String.upcase(letter)
+    end
   end
 
   @doc "A record page's title, with a badge when the record is in the trash."

@@ -139,50 +139,53 @@ defmodule CrmWeb.CompaniesLive do
         />
       </:toolbar>
 
-      <.form
-        :if={@adding}
-        for={@form}
-        id="company-form"
-        phx-submit="add"
-        class="grid gap-3 rounded border border-line-faint bg-surface-1 p-4 sm:grid-cols-2"
-      >
-        <.input field={@form[:name]} label="Name" />
-        <.input field={@form[:domain]} label="Domain" placeholder="airbnb.com" />
-        <.input field={@form[:linkedin]} label="LinkedIn" />
-        <div class="flex gap-2">
-          <.input field={@form[:revenue]} label="Annual revenue" inputmode="decimal" />
-          <.input field={@form[:currency]} label="Currency" maxlength="3" class="input w-20" />
-        </div>
-        <.input field={@form[:mine]} type="checkbox" label="I am its account owner" />
-        <div class="flex gap-2 sm:col-span-2">
-          <.button id="company-form-submit" variant="primary">Add</.button>
-          <.button type="button" phx-click="toggle_add">Cancel</.button>
-        </div>
-      </.form>
+      <.form_panel :if={@adding} title="New company">
+        <.form for={@form} id="company-form" phx-submit="add" class="grid gap-x-4 sm:grid-cols-2">
+          <.input field={@form[:name]} label="Name" />
+          <.input field={@form[:domain]} label="Domain" placeholder="airbnb.com" />
+          <.input field={@form[:linkedin]} label="LinkedIn" />
+          <div class="flex gap-2">
+            <div class="flex-1">
+              <.input field={@form[:revenue]} label="Annual revenue" inputmode="decimal" />
+            </div>
+            <div class="w-24">
+              <.input field={@form[:currency]} label="Currency" maxlength="3" />
+            </div>
+          </div>
+          <.input field={@form[:mine]} type="checkbox" label="I am its account owner" />
+          <div class="flex gap-2 pt-2 sm:col-span-2">
+            <.button id="company-form-submit" variant="primary">Add</.button>
+            <.button type="button" phx-click="toggle_add">Cancel</.button>
+          </div>
+        </.form>
+      </.form_panel>
 
       <.empty :if={@count == 0} id="companies-empty">
         {if(@trash, do: "The trash is empty.", else: "No companies match.")}
       </.empty>
 
       <.table
+        :if={@count > 0}
         id="companies"
         rows={@streams.companies}
         sorting={%{sort: @sort, dir: @dir, path: ~p"/companies", params: @params}}
         row_click={fn {_id, c} -> JS.navigate(~p"/companies/#{c.company_id}") end}
       >
         <:col :let={{_id, company}} label="Name" sort="name">
-          {Records.name(company.name, "Unnamed company")}
+          <.record_name name={Records.name(company.name, "Unnamed company")} />
         </:col>
         <:col :let={{_id, company}} label="Domain" sort="domain">
-          {Records.url(company.domain_name)}
+          <span class="text-fg-secondary">{Records.url(company.domain_name)}</span>
         </:col>
-        <:col :let={{_id, company}} label="Annual revenue">
+        <:col :let={{_id, company}} label="Annual revenue" num>
           {Records.money(company.annual_revenue)}
         </:col>
         <:col :let={{_id, company}} label="Account owner" sort="owner">
-          <span class="eh-record">{company.account_owner_id}</span>
+          <.member id={company.account_owner_id} />
         </:col>
-        <:col :let={{_id, company}} label="Added" sort="added">{Records.day(company.added_at)}</:col>
+        <:col :let={{_id, company}} label="Added" sort="added" num>
+          {Records.day(company.added_at)}
+        </:col>
         <:action :let={{_id, company}}>
           <.button
             :if={@trash && ContractCall.can?(@actor, "crm.restore_company")}

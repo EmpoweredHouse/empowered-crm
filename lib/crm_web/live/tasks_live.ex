@@ -153,38 +153,42 @@ defmodule CrmWeb.TasksLive do
         </.toolbar>
       </:toolbar>
 
-      <.form
-        :if={@adding}
-        for={@form}
-        id="task-form"
-        phx-submit="add"
-        class="flex flex-wrap items-end gap-3 rounded border border-line-faint bg-surface-1 p-4"
-      >
-        <.input field={@form[:title]} label="Task" />
-        <.input field={@form[:due]} type="date" label="Due" />
-        <.button id="task-form-submit" variant="primary">Create</.button>
-        <.button type="button" phx-click="toggle_add">Cancel</.button>
-      </.form>
+      <.form_panel :if={@adding} title="New task">
+        <.form for={@form} id="task-form" phx-submit="add" class="flex flex-wrap items-end gap-3">
+          <div class="min-w-64 flex-1"><.input field={@form[:title]} label="Task" /></div>
+          <.input field={@form[:due]} type="date" label="Due" />
+          <div class="flex gap-2 pb-3">
+            <.button id="task-form-submit" variant="primary">Create</.button>
+            <.button type="button" phx-click="toggle_add">Cancel</.button>
+          </div>
+        </.form>
+      </.form_panel>
 
       <.empty :if={@count == 0} id="tasks-empty">
         {if(@trash, do: "The trash is empty.", else: "No tasks match.")}
       </.empty>
 
       <.table
+        :if={@count > 0}
         id="tasks"
         rows={@streams.tasks}
         sorting={%{sort: @sort, dir: @dir, path: ~p"/tasks", params: @params}}
         row_click={fn {_id, t} -> JS.navigate(~p"/tasks/#{t.task_id}") end}
       >
         <:col :let={{_id, task}} label="Task" sort="title">
-          {Records.name(task.title, "Untitled task")}
+          <span class={[
+            "font-medium",
+            task.status == :done && "text-fg-tertiary line-through"
+          ]}>
+            {Records.name(task.title, "Untitled task")}
+          </span>
         </:col>
         <:col :let={{_id, task}} label="Status" sort="status">
-          <span class="badge">{Labels.status(task.status)}</span>
+          <.chip>{Labels.status(task.status)}</.chip>
         </:col>
-        <:col :let={{_id, task}} label="Due" sort="due">{Records.day(task.due_at)}</:col>
+        <:col :let={{_id, task}} label="Due" sort="due" num>{Records.day(task.due_at)}</:col>
         <:col :let={{_id, task}} label="Assignee" sort="assignee">
-          <span class="eh-record">{task.assignee_id}</span>
+          <.member id={task.assignee_id} />
         </:col>
         <:action :let={{_id, task}}>
           <.button

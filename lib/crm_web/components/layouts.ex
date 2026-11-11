@@ -150,7 +150,7 @@ defmodule CrmWeb.Layouts do
             class="flex min-h-8 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg"
           >
             <span class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium">
-              {initial(favorite.label)}
+              {CrmWeb.RecordComponents.first_letter(favorite.label)}
             </span>
             <span class="truncate">{favorite.label}</span>
           </.link>
@@ -237,9 +237,6 @@ defmodule CrmWeb.Layouts do
     </.link>
     """
   end
-
-  defp initial(label),
-    do: label |> String.trim() |> String.first() |> Kernel.||("·") |> String.upcase()
 
   @doc """
   Shows the flash group with standard titles and content.

@@ -1,8 +1,9 @@
 defmodule CrmWeb.PeopleLive do
   @moduledoc """
   The people, as a table: searched by name, email and job title, filtered by company, sorted by
-  a column, and the trash, from where a person is restored. A person is added here, and opened
-  on their own page.
+  a column, and the trash, from where a person is restored. A person is added here. A row opens
+  the person in a panel beside the table (`?preview=<id>`), from the row the list answered, and
+  the panel opens their own page.
   """
 
   use CrmWeb, :live_view
@@ -35,7 +36,8 @@ defmodule CrmWeb.PeopleLive do
      |> assign(:company, Records.blank(params["company"]))
      |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
      |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
-     |> assign(:params, Map.take(params, ~w(q sort dir trash company)))
+     |> assign(:preview, Records.blank(params["preview"]))
+     |> assign(:params, Map.take(params, ~w(q sort dir trash company preview)))
      |> load()}
   end
 
@@ -48,7 +50,12 @@ defmodule CrmWeb.PeopleLive do
       |> Records.search(q, &[Records.person_name(&1), email(&1), &1.job_title])
       |> Records.sort(key(sort, socket.assigns.companies), dir)
 
-    socket |> assign(:count, length(rows)) |> stream(:people, rows, reset: true)
+    preview = socket.assigns.preview && Enum.find(rows, &(&1.person_id == socket.assigns.preview))
+
+    socket
+    |> assign(:count, length(rows))
+    |> assign(:previewed, preview)
+    |> stream(:people, rows, reset: true)
   end
 
   defp key("name", _companies), do: &Records.person_name/1
@@ -154,6 +161,78 @@ defmodule CrmWeb.PeopleLive do
     if query == "", do: ~p"/people", else: "/people?" <> query
   end
 
+  attr :person, :map, required: true
+  attr :company, :string, default: nil
+  attr :close, :string, required: true, doc: "the page's path without the panel"
+
+  defp preview(assigns) do
+    ~H"""
+    <aside
+      id="person-preview"
+      aria-label="Person details"
+      class="flex-[1_1_360px] overflow-hidden rounded-xl border border-line-soft bg-surface-3 md:max-w-[440px]"
+    >
+      <header class="flex items-center gap-2.5 border-b border-line-faint bg-surface-2 px-5 py-3.5">
+        <.initial label={Records.person_name(@person)} shape={:round} />
+        <h2 class="min-w-0 flex-1 truncate text-[16px] font-medium">
+          {Records.person_name(@person)}
+        </h2>
+        <.link
+          id="preview-open"
+          navigate={~p"/people/#{@person.person_id}"}
+          class="btn btn-ghost btn-sm btn-square"
+          aria-label="Open their page"
+        >
+          <.icon name="hero-arrow-top-right-on-square" />
+        </.link>
+        <.link
+          id="preview-close"
+          patch={@close}
+          class="btn btn-ghost btn-sm btn-square"
+          aria-label="Close"
+        >
+          <.icon name="hero-x-mark" />
+        </.link>
+      </header>
+      <dl class="flex flex-col px-5 py-3">
+        <.field icon="hero-envelope" label="Email">{email(@person)}</.field>
+        <.field icon="hero-phone" label="Phone">
+          {Records.get(@person.phones, :primary_phone_number)}
+        </.field>
+        <.field icon="hero-briefcase" label="Job title">{@person.job_title}</.field>
+        <.field icon="hero-link" label="LinkedIn">{Records.url(@person.linkedin_link)}</.field>
+        <.field icon="hero-building-office-2" label="Company">
+          <.link
+            :if={@company}
+            navigate={~p"/companies/#{@person.company_id}"}
+            class="inline-flex items-center gap-1.5 hover:underline"
+          >
+            <.initial label={@company} />{@company}
+          </.link>
+        </.field>
+        <.field icon="hero-calendar" label="Added">
+          <span class="font-mono text-[12px]">{Records.day(@person.added_at)}</span>
+        </.field>
+      </dl>
+    </aside>
+    """
+  end
+
+  attr :icon, :string, required: true
+  attr :label, :string, required: true
+  slot :inner_block, required: true
+
+  defp field(assigns) do
+    ~H"""
+    <div class="grid min-h-9 grid-cols-[8.5rem_1fr] items-center gap-3 py-1">
+      <dt class="flex items-center gap-2 text-fg-tertiary">
+        <.icon name={@icon} class="size-4 shrink-0" />{@label}
+      </dt>
+      <dd class="min-w-0 truncate">{render_slot(@inner_block)}</dd>
+    </div>
+    """
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -185,64 +264,83 @@ defmodule CrmWeb.PeopleLive do
         </.toolbar>
       </:toolbar>
 
-      <.form
-        :if={@adding}
-        for={@form}
-        id="person-form"
-        phx-submit="add"
-        class="grid gap-3 rounded border border-line-faint bg-surface-1 p-4 sm:grid-cols-2"
-      >
-        <.input field={@form[:first_name]} label="First name" />
-        <.input field={@form[:last_name]} label="Last name" />
-        <.input field={@form[:email]} type="email" label="Email" />
-        <.input field={@form[:phone]} label="Phone" />
-        <.input field={@form[:job_title]} label="Job title" />
-        <.input field={@form[:company_id]} type="select" label="Company" options={@company_options} />
-        <div class="flex gap-2 sm:col-span-2">
-          <.button id="person-form-submit" variant="primary">Add</.button>
-          <.button type="button" phx-click="toggle_add">Cancel</.button>
-        </div>
-      </.form>
+      <.form_panel :if={@adding} title="New person">
+        <.form for={@form} id="person-form" phx-submit="add" class="grid gap-x-4 sm:grid-cols-2">
+          <.input field={@form[:first_name]} label="First name" />
+          <.input field={@form[:last_name]} label="Last name" />
+          <.input field={@form[:email]} type="email" label="Email" />
+          <.input field={@form[:phone]} label="Phone" />
+          <.input field={@form[:job_title]} label="Job title" />
+          <.input
+            field={@form[:company_id]}
+            type="select"
+            label="Company"
+            options={@company_options}
+          />
+          <div class="flex gap-2 pt-2 sm:col-span-2">
+            <.button id="person-form-submit" variant="primary">Add</.button>
+            <.button type="button" phx-click="toggle_add">Cancel</.button>
+          </div>
+        </.form>
+      </.form_panel>
 
       <.empty :if={@count == 0} id="people-empty">
         {if(@trash, do: "The trash is empty.", else: "Nobody matches.")}
       </.empty>
 
-      <.table
-        id="people"
-        rows={@streams.people}
-        sorting={%{sort: @sort, dir: @dir, path: ~p"/people", params: @params}}
-        row_click={fn {_id, p} -> JS.navigate(~p"/people/#{p.person_id}") end}
-      >
-        <:col :let={{_id, person}} label="Name" sort="name">{Records.person_name(person)}</:col>
-        <:col :let={{_id, person}} label="Email" sort="email">{email(person)}</:col>
-        <:col :let={{_id, person}} label="Company" sort="company">
-          {@companies[person.company_id]}
-        </:col>
-        <:col :let={{_id, person}} label="Job title" sort="job">{person.job_title}</:col>
-        <:col :let={{_id, person}} label="Added" sort="added">{Records.day(person.added_at)}</:col>
-        <:action :let={{_id, person}}>
-          <.button
-            :if={@trash && ContractCall.can?(@actor, "crm.restore_person")}
-            id={"restore-#{person.person_id}"}
-            phx-click="restore"
-            phx-value-id={person.person_id}
-            class="btn btn-sm"
+      <div :if={@count > 0} class="flex flex-wrap items-start gap-4">
+        <div class="min-w-0 flex-[999_1_480px]">
+          <.table
+            id="people"
+            rows={@streams.people}
+            sorting={%{sort: @sort, dir: @dir, path: ~p"/people", params: @params}}
+            row_click={fn {_id, p} -> JS.patch(path(Map.put(@params, "preview", p.person_id))) end}
           >
-            Restore
-          </.button>
-          <.button
-            :if={@trash && ContractCall.can?(@actor, "crm.destroy_person")}
-            id={"destroy-#{person.person_id}"}
-            phx-click="destroy"
-            phx-value-id={person.person_id}
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-sm btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:action>
-      </.table>
+            <:col :let={{_id, person}} label="Name" sort="name">
+              <.record_name name={Records.person_name(person)} shape={:round} />
+            </:col>
+            <:col :let={{_id, person}} label="Email" sort="email">
+              <span class="text-fg-secondary">{email(person)}</span>
+            </:col>
+            <:col :let={{_id, person}} label="Company" sort="company">
+              <span :if={@companies[person.company_id]} class="inline-flex items-center gap-1.5">
+                <.initial label={@companies[person.company_id]} />{@companies[person.company_id]}
+              </span>
+            </:col>
+            <:col :let={{_id, person}} label="Job title" sort="job">{person.job_title}</:col>
+            <:col :let={{_id, person}} label="Added" sort="added" num>
+              {Records.day(person.added_at)}
+            </:col>
+            <:action :let={{_id, person}}>
+              <.button
+                :if={@trash && ContractCall.can?(@actor, "crm.restore_person")}
+                id={"restore-#{person.person_id}"}
+                phx-click="restore"
+                phx-value-id={person.person_id}
+                class="btn btn-sm"
+              >
+                Restore
+              </.button>
+              <.button
+                :if={@trash && ContractCall.can?(@actor, "crm.destroy_person")}
+                id={"destroy-#{person.person_id}"}
+                phx-click="destroy"
+                phx-value-id={person.person_id}
+                data-confirm="Delete this for good? It cannot be restored."
+                class="btn btn-sm btn-error btn-soft"
+              >
+                Delete for good
+              </.button>
+            </:action>
+          </.table>
+        </div>
+        <.preview
+          :if={@previewed}
+          person={@previewed}
+          company={@companies[@previewed.company_id]}
+          close={path(Map.delete(@params, "preview"))}
+        />
+      </div>
     </Layouts.crm>
     """
   end
