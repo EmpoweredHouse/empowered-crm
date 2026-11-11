@@ -125,32 +125,33 @@ defmodule CrmWeb.TasksLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:tasks} favorites={@favorites}>
-      <.header>
+      <:title icon="hero-check-circle" count={@count}>
         {if(@trash, do: "Tasks in the trash", else: "Tasks")}
-        <:subtitle>{@count} {if(@count == 1, do: "task", else: "tasks")}</:subtitle>
-      </.header>
-
-      <.toolbar id="tasks-toolbar" q={@q} trash={@trash} path={~p"/tasks"} params={@params}>
-        <.form for={%{}} id="tasks-filter" phx-change="filter" class="flex items-center gap-3">
-          <.input
-            type="select"
-            name="status"
-            value={@status && Atom.to_string(@status)}
-            options={[{"Every status", ""} | Labels.options(:task_status)]}
-          />
-          <.input type="checkbox" name="mine" value={@mine} label="Mine" />
-        </.form>
-        <:actions>
-          <.button
-            :if={!@trash && ContractCall.can?(@actor, "crm.create_task")}
-            id="add-task"
-            phx-click="toggle_add"
-            variant="primary"
-          >
-            Create a task
-          </.button>
-        </:actions>
-      </.toolbar>
+      </:title>
+      <:actions>
+        <.button
+          :if={!@trash && ContractCall.can?(@actor, "crm.create_task")}
+          id="add-task"
+          phx-click="toggle_add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Create a task
+        </.button>
+      </:actions>
+      <:toolbar>
+        <.toolbar id="tasks-toolbar" q={@q} trash={@trash} path={~p"/tasks"} params={@params}>
+          <.form for={%{}} id="tasks-filter" phx-change="filter" class="flex items-center gap-3">
+            <.input
+              type="select"
+              name="status"
+              value={@status && Atom.to_string(@status)}
+              options={[{"Every status", ""} | Labels.options(:task_status)]}
+              class="select select-sm h-9"
+            />
+            <.input type="checkbox" name="mine" value={@mine} label="Mine" />
+          </.form>
+        </.toolbar>
+      </:toolbar>
 
       <.form
         :if={@adding}

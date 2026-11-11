@@ -118,10 +118,10 @@ defmodule CrmWeb.AccountsSettingsLive do
 
     ~H"""
     <Layouts.crm flash={@flash} current={:settings} favorites={@favorites}>
-      <.header>
-        Accounts
-        <:subtitle>Your mailboxes and calendars, and what the CRM imports from them.</:subtitle>
-      </.header>
+      <:title icon="hero-adjustments-horizontal">Settings · Accounts</:title>
+      <p class="eh-body text-fg-secondary">
+        Your mailboxes and calendars, and what the CRM imports from them.
+      </p>
 
       <div :if={ContractCall.can?(@actor, "crm.connect_account")} id="connect" class="flex gap-2">
         <.button

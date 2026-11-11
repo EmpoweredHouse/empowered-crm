@@ -158,31 +158,32 @@ defmodule CrmWeb.PeopleLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:people} favorites={@favorites}>
-      <.header>
+      <:title icon="hero-users" count={@count}>
         {if(@trash, do: "People in the trash", else: "People")}
-        <:subtitle>{@count} {if(@count == 1, do: "person", else: "people")}</:subtitle>
-      </.header>
-
-      <.toolbar id="people-toolbar" q={@q} trash={@trash} path={~p"/people"} params={@params}>
-        <.form for={%{}} id="people-filter" phx-change="filter">
-          <.input
-            type="select"
-            name="company"
-            value={@company || ""}
-            options={[{"Every company", ""} | tl(@company_options)]}
-          />
-        </.form>
-        <:actions>
-          <.button
-            :if={!@trash && ContractCall.can?(@actor, "crm.add_person")}
-            id="add-person"
-            phx-click="toggle_add"
-            variant="primary"
-          >
-            Add a person
-          </.button>
-        </:actions>
-      </.toolbar>
+      </:title>
+      <:actions>
+        <.button
+          :if={!@trash && ContractCall.can?(@actor, "crm.add_person")}
+          id="add-person"
+          phx-click="toggle_add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Add a person
+        </.button>
+      </:actions>
+      <:toolbar>
+        <.toolbar id="people-toolbar" q={@q} trash={@trash} path={~p"/people"} params={@params}>
+          <.form for={%{}} id="people-filter" phx-change="filter">
+            <.input
+              type="select"
+              name="company"
+              value={@company || ""}
+              options={[{"Every company", ""} | tl(@company_options)]}
+              class="select select-sm h-9"
+            />
+          </.form>
+        </.toolbar>
+      </:toolbar>
 
       <.form
         :if={@adding}

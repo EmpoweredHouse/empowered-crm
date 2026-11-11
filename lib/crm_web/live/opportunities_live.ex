@@ -202,48 +202,51 @@ defmodule CrmWeb.OpportunitiesLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites}>
-      <.header>
+      <:title icon="hero-currency-dollar" count={@count}>
         {if(@trash, do: "Opportunities in the trash", else: "Opportunities")}
-        <:subtitle>
-          {@count} {if(@count == 1, do: "opportunity", else: "opportunities")} ·
-          <.link navigate={~p"/opportunities/board"} id="to-board" class="text-accent-ink">
-            By stage
-          </.link>
-        </:subtitle>
-      </.header>
-
-      <.toolbar
-        id="opportunities-toolbar"
-        q={@q}
-        trash={@trash}
-        path={~p"/opportunities"}
-        params={@params}
-      >
-        <.form for={%{}} id="opportunities-filter" phx-change="filter" class="flex gap-2">
-          <.input
-            type="select"
-            name="stage"
-            value={@stage && Atom.to_string(@stage)}
-            options={[{"Every stage", ""} | Labels.options(:opportunity_stage)]}
-          />
-          <.input
-            type="select"
-            name="company"
-            value={@company || ""}
-            options={[{"Every company", ""} | tl(@company_options)]}
-          />
-        </.form>
-        <:actions>
-          <.button
-            :if={!@trash && ContractCall.can?(@actor, "crm.create_opportunity")}
-            id="add-opportunity"
-            phx-click="toggle_add"
-            variant="primary"
-          >
-            Create an opportunity
-          </.button>
-        </:actions>
-      </.toolbar>
+      </:title>
+      <:actions>
+        <.button
+          :if={!@trash && ContractCall.can?(@actor, "crm.create_opportunity")}
+          id="add-opportunity"
+          phx-click="toggle_add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Create an opportunity
+        </.button>
+      </:actions>
+      <:toolbar>
+        <.toolbar
+          id="opportunities-toolbar"
+          q={@q}
+          trash={@trash}
+          path={~p"/opportunities"}
+          params={@params}
+        >
+          <.form for={%{}} id="opportunities-filter" phx-change="filter" class="flex gap-2">
+            <.input
+              type="select"
+              name="stage"
+              value={@stage && Atom.to_string(@stage)}
+              options={[{"Every stage", ""} | Labels.options(:opportunity_stage)]}
+              class="select select-sm h-9"
+            />
+            <.input
+              type="select"
+              name="company"
+              value={@company || ""}
+              options={[{"Every company", ""} | tl(@company_options)]}
+              class="select select-sm h-9"
+            />
+          </.form>
+          <:trailing>
+            <.view_switch label="View">
+              <:option path={~p"/opportunities"} on>Table</:option>
+              <:option id="to-board" path={~p"/opportunities/board"}>By stage</:option>
+            </.view_switch>
+          </:trailing>
+        </.toolbar>
+      </:toolbar>
 
       <.opportunity_form
         :if={@adding}

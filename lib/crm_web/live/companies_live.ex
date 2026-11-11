@@ -116,23 +116,28 @@ defmodule CrmWeb.CompaniesLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
-      <.header>
+      <:title icon="hero-building-office-2" count={@count}>
         {if(@trash, do: "Companies in the trash", else: "Companies")}
-        <:subtitle>{@count} {if(@count == 1, do: "company", else: "companies")}</:subtitle>
-      </.header>
-
-      <.toolbar id="companies-toolbar" q={@q} trash={@trash} path={~p"/companies"} params={@params}>
-        <:actions>
-          <.button
-            :if={!@trash && ContractCall.can?(@actor, "crm.add_company")}
-            id="add-company"
-            phx-click="toggle_add"
-            variant="primary"
-          >
-            Add a company
-          </.button>
-        </:actions>
-      </.toolbar>
+      </:title>
+      <:actions>
+        <.button
+          :if={!@trash && ContractCall.can?(@actor, "crm.add_company")}
+          id="add-company"
+          phx-click="toggle_add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Add a company
+        </.button>
+      </:actions>
+      <:toolbar>
+        <.toolbar
+          id="companies-toolbar"
+          q={@q}
+          trash={@trash}
+          path={~p"/companies"}
+          params={@params}
+        />
+      </:toolbar>
 
       <.form
         :if={@adding}

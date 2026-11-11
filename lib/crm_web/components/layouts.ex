@@ -76,86 +76,132 @@ defmodule CrmWeb.Layouts do
   The CRM's pages: the objects down the side, the page beside them. `current` names the
   object whose pages are open, and marks it.
 
-      <Layouts.crm flash={@flash} current={:companies}>
-        <h1>Companies</h1>
+  A list page gives a `title` (its icon and count as attributes), its `actions` beside the title,
+  and a `toolbar` under it, each drawn as a band across the page; the page's content follows,
+  inset. A page without a `title` has none of the bands.
+
+      <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
+        <:title icon="hero-building-office-2" count={@count}>Companies</:title>
+        <:actions><.button variant="primary">Add a company</.button></:actions>
+        <:toolbar><.toolbar id="companies-toolbar" path={~p"/companies"} /></:toolbar>
+        <.table id="companies" rows={@rows}>…</.table>
       </Layouts.crm>
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
   attr :current, :atom, default: nil, doc: "the object whose pages are open"
   attr :favorites, :list, default: [], doc: "the person's favorites, `%{path:, label:}`"
+
+  slot :title, doc: "the page's title, in the band across its top" do
+    attr :icon, :string, doc: "a `hero-*` icon before the title"
+    attr :count, :integer, doc: "how many records the page lists"
+  end
+
+  slot :actions, doc: "the page's buttons, at the end of the title's band"
+  slot :toolbar, doc: "the band under the title: search, filters, the trash"
   slot :inner_block, required: true
 
   def crm(assigns) do
     assigns =
       assign(assigns, :sections, [
         {:companies, "Companies", ~p"/companies", "hero-building-office-2"},
-        {:people, "People", ~p"/people", "hero-user"},
+        {:people, "People", ~p"/people", "hero-users"},
         {:opportunities, "Opportunities", ~p"/opportunities", "hero-currency-dollar"},
-        {:notes, "Notes", ~p"/notes", "hero-document-text"},
         {:tasks, "Tasks", ~p"/tasks", "hero-check-circle"},
+        {:notes, "Notes", ~p"/notes", "hero-document-text"},
         {:dashboards, "Dashboards", ~p"/dashboards", "hero-chart-bar"},
-        {:campaigns, "Campaigns", ~p"/campaigns", "hero-envelope"},
-        {:workflows, "Workflows", ~p"/workflows", "hero-bolt"}
+        {:workflows, "Workflows", ~p"/workflows", "hero-bolt"},
+        {:campaigns, "Campaigns", ~p"/campaigns", "hero-paper-airplane"}
       ])
 
     ~H"""
-    <div class="flex min-h-[calc(100vh-3rem)]">
+    <div class="flex min-h-[calc(100vh-3rem)] flex-col bg-canvas text-fg md:flex-row">
       <nav
         id="crm-nav"
-        aria-label="Objects"
-        class="w-56 shrink-0 border-r border-line-faint bg-surface-1 px-3 py-6"
+        aria-label="Workspace"
+        class="flex shrink-0 flex-col gap-3 border-b border-line-faint bg-surface-1 px-2.5 py-3 md:w-60 md:gap-4 md:border-r md:border-b-0"
       >
-        <a href="/" class="mb-6 block px-3 eh-h3">Crm</a>
-        <ul class="space-y-1">
-          <li :for={{key, label, path, icon} <- @sections}>
-            <.link
-              id={"nav-#{key}"}
-              navigate={path}
-              aria-current={if(@current == key, do: "page")}
-              class={[
-                "flex items-center gap-2 rounded px-3 py-2 eh-body transition-colors",
-                if(@current == key,
-                  do: "bg-surface-2 text-fg",
-                  else: "text-fg-secondary hover:bg-surface-2 hover:text-fg"
-                )
-              ]}
-            >
-              <.icon name={icon} class="size-4" />
-              {label}
-            </.link>
-          </li>
-        </ul>
-        <div :if={@favorites != []} id="favorites" class="mt-6 space-y-1">
-          <p class="px-3 eh-eyebrow">Favorites</p>
+        <.link
+          navigate={~p"/companies"}
+          class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
+        >
+          <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <rect
+              x="2.5"
+              y="2.5"
+              width="19"
+              height="19"
+              rx="5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            />
+            <rect x="9" y="9" width="6" height="6" class="fill-accent-ink" />
+          </svg>
+          Crm
+        </.link>
+
+        <div :if={@favorites != []} id="favorites" class="hidden flex-col gap-0.5 md:flex">
+          <p class="px-2 py-1 font-mono text-[11px] font-medium tracking-[.06em] text-fg-tertiary">
+            FAVORITES
+          </p>
           <.link
             :for={favorite <- @favorites}
             navigate={favorite.path}
-            class="flex items-center gap-2 truncate rounded px-3 py-1 eh-body text-fg-secondary hover:bg-surface-2 hover:text-fg"
+            class="flex min-h-8 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg"
           >
-            <.icon name="hero-star-micro" class="size-3" />
-            {favorite.label}
+            <span class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium">
+              {initial(favorite.label)}
+            </span>
+            <span class="truncate">{favorite.label}</span>
           </.link>
         </div>
-        <.link
-          id="nav-settings"
-          navigate={~p"/settings/accounts"}
-          class={[
-            "mt-6 flex items-center gap-2 rounded px-3 py-2 eh-body",
-            if(@current == :settings,
-              do: "bg-surface-2 text-fg",
-              else: "text-fg-secondary hover:bg-surface-2 hover:text-fg"
-            )
-          ]}
-        >
-          <.icon name="hero-cog-6-tooth" class="size-4" /> Settings
-        </.link>
-        <div class="mt-8 px-3">
-          <.theme_toggle />
+
+        <div class="flex flex-col gap-0.5">
+          <p class="hidden px-2 py-1 font-mono text-[11px] font-medium tracking-[.06em] text-fg-tertiary md:block">
+            WORKSPACE
+          </p>
+          <ul class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
+            <li :for={{key, label, path, icon} <- @sections} class="shrink-0">
+              <.nav_link id={"nav-#{key}"} path={path} icon={icon} on={@current == key}>
+                {label}
+              </.nav_link>
+            </li>
+          </ul>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 md:mt-auto md:flex-col md:items-stretch md:border-t md:border-line-faint md:pt-2.5">
+          <.nav_link
+            id="nav-settings"
+            path={~p"/settings/accounts"}
+            icon="hero-adjustments-horizontal"
+            on={@current == :settings}
+          >
+            Settings
+          </.nav_link>
+          <div class="px-2 md:py-2"><.theme_toggle /></div>
         </div>
       </nav>
 
-      <main class="min-w-0 flex-1 px-6 py-8 lg:px-10">
-        <div class="mx-auto max-w-6xl space-y-6">
+      <main class="flex min-w-0 flex-1 flex-col">
+        <header
+          :for={title <- @title}
+          id="page-header"
+          class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6"
+        >
+          <.icon :if={title[:icon]} name={title.icon} class="size-4 shrink-0" />
+          <h1 class="text-[16px] font-medium">{render_slot(title)}</h1>
+          <span :if={title[:count]} id="page-count" class="font-mono text-[12px] text-fg-tertiary">
+            {title.count}
+          </span>
+          <div class="ml-auto flex flex-wrap items-center gap-2">{render_slot(@actions)}</div>
+        </header>
+        <div
+          :if={@toolbar != []}
+          class="border-b border-line-faint px-4 py-2.5 md:px-6 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+        >
+          {render_slot(@toolbar)}
+        </div>
+        <div class="flex-1 space-y-5 p-4 md:p-6">
           {render_slot(@inner_block)}
         </div>
       </main>
@@ -164,6 +210,36 @@ defmodule CrmWeb.Layouts do
     <.flash_group flash={@flash} />
     """
   end
+
+  attr :id, :string, required: true
+  attr :path, :string, required: true
+  attr :icon, :string, required: true
+  attr :on, :boolean, default: false
+  slot :inner_block, required: true
+
+  defp nav_link(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      navigate={@path}
+      aria-current={if(@on, do: "page")}
+      class={[
+        "flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-md border px-2 text-[13px] transition-colors",
+        if(@on,
+          do:
+            "border-line-soft bg-surface-3 font-medium text-fg shadow-[inset_2px_0_0_var(--color-accent-ink)]",
+          else: "border-transparent text-fg-secondary hover:bg-surface-2 hover:text-fg"
+        )
+      ]}
+    >
+      <.icon name={@icon} class="size-4 shrink-0" />
+      {render_slot(@inner_block)}
+    </.link>
+    """
+  end
+
+  defp initial(label),
+    do: label |> String.trim() |> String.first() |> Kernel.||("·") |> String.upcase()
 
   @doc """
   Shows the flash group with standard titles and content.

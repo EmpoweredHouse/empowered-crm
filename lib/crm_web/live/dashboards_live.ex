@@ -61,22 +61,28 @@ defmodule CrmWeb.DashboardsLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:dashboards} favorites={@favorites}>
-      <.header>
+      <:title icon="hero-chart-bar" count={length(@dashboards)}>
         {if(@trash, do: "Dashboards in the trash", else: "Dashboards")}
-      </.header>
-
-      <.toolbar id="dashboards-toolbar" q={@q} trash={@trash} path={~p"/dashboards"} params={@params}>
-        <:actions>
-          <.button
-            :if={!@trash && ContractCall.can?(@actor, "crm.create_dashboard")}
-            id="add-dashboard"
-            phx-click="add"
-            variant="primary"
-          >
-            Create a dashboard
-          </.button>
-        </:actions>
-      </.toolbar>
+      </:title>
+      <:actions>
+        <.button
+          :if={!@trash && ContractCall.can?(@actor, "crm.create_dashboard")}
+          id="add-dashboard"
+          phx-click="add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Create a dashboard
+        </.button>
+      </:actions>
+      <:toolbar>
+        <.toolbar
+          id="dashboards-toolbar"
+          q={@q}
+          trash={@trash}
+          path={~p"/dashboards"}
+          params={@params}
+        />
+      </:toolbar>
 
       <.empty :if={@dashboards == []} id="dashboards-empty">
         {if(@trash, do: "The trash is empty.", else: "No dashboards yet.")}

@@ -101,7 +101,7 @@ defmodule CrmWeb.CoreComponents do
   slot :inner_block, required: true
 
   def button(%{rest: rest} = assigns) do
-    variants = %{"primary" => "btn-primary", nil => "btn-primary btn-soft"}
+    variants = %{"primary" => "btn-accent", nil => "btn-secondary"}
 
     assigns =
       assign_new(assigns, :class, fn ->
@@ -372,56 +372,66 @@ defmodule CrmWeb.CoreComponents do
       end
 
     ~H"""
-    <table class="table table-zebra">
-      <thead>
-        <tr>
-          <th :for={col <- @col}>
-            <.link
-              :if={@sorting && col[:sort]}
-              id={"sort-#{col[:sort]}"}
-              patch={sort_path(@sorting, col[:sort])}
-              class="inline-flex items-center gap-1"
+    <div class="overflow-x-auto rounded-xl border border-line-faint bg-surface-3">
+      <table class="w-full border-separate border-spacing-0 text-[13px] [&_tbody_tr:last-child>td]:border-b-0">
+        <thead>
+          <tr>
+            <th :for={col <- @col} class={th_class()}>
+              <.link
+                :if={@sorting && col[:sort]}
+                id={"sort-#{col[:sort]}"}
+                patch={sort_path(@sorting, col[:sort])}
+                class="inline-flex items-center gap-1 hover:text-fg"
+              >
+                {col[:label]}
+                <.icon
+                  :if={@sorting.sort == col[:sort]}
+                  name={
+                    if(@sorting.dir == "desc",
+                      do: "hero-chevron-down-micro",
+                      else: "hero-chevron-up-micro"
+                    )
+                  }
+                  class="size-3"
+                />
+              </.link>
+              <span :if={!(@sorting && col[:sort])}>{col[:label]}</span>
+            </th>
+            <th :if={@action != []} class={[th_class(), "w-0"]}>
+              <span class="sr-only">{gettext("Actions")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody id={@id} phx-update={is_struct(@rows, Phoenix.LiveView.LiveStream) && "stream"}>
+          <tr :for={row <- @rows} id={@row_id && @row_id.(row)} class="group">
+            <td
+              :for={col <- @col}
+              phx-click={@row_click && @row_click.(row)}
+              class={[td_class(), @row_click && "hover:cursor-pointer"]}
             >
-              {col[:label]}
-              <.icon
-                :if={@sorting.sort == col[:sort]}
-                name={
-                  if(@sorting.dir == "desc",
-                    do: "hero-chevron-down-micro",
-                    else: "hero-chevron-up-micro"
-                  )
-                }
-                class="size-3"
-              />
-            </.link>
-            <span :if={!(@sorting && col[:sort])}>{col[:label]}</span>
-          </th>
-          <th :if={@action != []}>
-            <span class="sr-only">{gettext("Actions")}</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody id={@id} phx-update={is_struct(@rows, Phoenix.LiveView.LiveStream) && "stream"}>
-        <tr :for={row <- @rows} id={@row_id && @row_id.(row)}>
-          <td
-            :for={col <- @col}
-            phx-click={@row_click && @row_click.(row)}
-            class={@row_click && "hover:cursor-pointer"}
-          >
-            {render_slot(col, @row_item.(row))}
-          </td>
-          <td :if={@action != []} class="w-0 font-semibold">
-            <div class="flex gap-4">
-              <%= for action <- @action do %>
-                {render_slot(action, @row_item.(row))}
-              <% end %>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+              {render_slot(col, @row_item.(row))}
+            </td>
+            <td :if={@action != []} class={[td_class(), "w-0"]}>
+              <div class="flex gap-2">
+                <%= for action <- @action do %>
+                  {render_slot(action, @row_item.(row))}
+                <% end %>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     """
   end
+
+  defp th_class,
+    do:
+      "h-9 whitespace-nowrap border-b border-r border-line-soft border-r-line-faint bg-surface-2 px-3 text-left font-mono text-[11px] font-medium uppercase tracking-[.04em] text-fg-tertiary last:border-r-0"
+
+  defp td_class,
+    do:
+      "h-10 whitespace-nowrap border-b border-r border-line-faint px-3 text-fg transition-colors last:border-r-0 group-hover:bg-surface-2"
 
   # The path that sorts a table by `column`: the other way when it already sorts by it.
   defp sort_path(%{sort: sort, dir: dir, path: path} = sorting, column) do

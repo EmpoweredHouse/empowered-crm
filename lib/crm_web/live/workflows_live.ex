@@ -28,7 +28,7 @@ defmodule CrmWeb.WorkflowsLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:workflows} favorites={@favorites}>
-      <.header>Workflows</.header>
+      <:title icon="hero-bolt" count={length(@workflows)}>Workflows</:title>
       <.form
         :if={ContractCall.can?(@actor, "crm.create_workflow")}
         for={%{}}

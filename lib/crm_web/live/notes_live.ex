@@ -85,23 +85,22 @@ defmodule CrmWeb.NotesLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:notes} favorites={@favorites}>
-      <.header>
+      <:title icon="hero-document-text" count={@count}>
         {if(@trash, do: "Notes in the trash", else: "Notes")}
-        <:subtitle>{@count} {if(@count == 1, do: "note", else: "notes")}</:subtitle>
-      </.header>
-
-      <.toolbar id="notes-toolbar" q={@q} trash={@trash} path={~p"/notes"} params={@params}>
-        <:actions>
-          <.button
-            :if={!@trash && ContractCall.can?(@actor, "crm.create_note")}
-            id="add-note"
-            phx-click="add"
-            variant="primary"
-          >
-            Write a note
-          </.button>
-        </:actions>
-      </.toolbar>
+      </:title>
+      <:actions>
+        <.button
+          :if={!@trash && ContractCall.can?(@actor, "crm.create_note")}
+          id="add-note"
+          phx-click="add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Write a note
+        </.button>
+      </:actions>
+      <:toolbar>
+        <.toolbar id="notes-toolbar" q={@q} trash={@trash} path={~p"/notes"} params={@params} />
+      </:toolbar>
 
       <.empty :if={@count == 0} id="notes-empty">
         {if(@trash, do: "The trash is empty.", else: "No notes match.")}

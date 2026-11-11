@@ -98,22 +98,21 @@ defmodule CrmWeb.OpportunityBoardLive do
 
     ~H"""
     <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites}>
-      <.header>
-        Opportunities by stage
-        <:subtitle>
-          <.link navigate={~p"/opportunities"} id="to-table" class="text-accent-ink">As a table</.link>
-        </:subtitle>
-        <:actions>
-          <.button
-            :if={ContractCall.can?(@actor, "crm.create_opportunity")}
-            id="add-opportunity"
-            phx-click="toggle_add"
-            variant="primary"
-          >
-            Create an opportunity
-          </.button>
-        </:actions>
-      </.header>
+      <:title icon="hero-currency-dollar">Opportunities by stage</:title>
+      <:actions>
+        <.view_switch label="View">
+          <:option id="to-table" path={~p"/opportunities"}>Table</:option>
+          <:option path={~p"/opportunities/board"} on>By stage</:option>
+        </.view_switch>
+        <.button
+          :if={ContractCall.can?(@actor, "crm.create_opportunity")}
+          id="add-opportunity"
+          phx-click="toggle_add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Create an opportunity
+        </.button>
+      </:actions>
 
       <OpportunitiesLive.opportunity_form
         :if={@adding}

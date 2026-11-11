@@ -57,7 +57,7 @@ defmodule CrmWeb.CampaignsLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:campaigns} favorites={@favorites}>
-      <.header>Campaigns</.header>
+      <:title icon="hero-paper-airplane" count={length(@campaigns)}>Campaigns</:title>
 
       <.form
         :if={ContractCall.can?(@actor, "crm.create_campaign")}
