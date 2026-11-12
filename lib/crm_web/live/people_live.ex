@@ -55,14 +55,28 @@ defmodule CrmWeb.PeopleLive do
   end
 
   # The person the panel shows, read again only when another is opened, or after a command.
-  defp preview(socket, nil), do: assign(socket, preview_id: nil, previewed: nil)
+  defp preview(socket, nil),
+    do: assign(socket, preview_id: nil, previewed: nil, previewed_company: nil)
 
-  defp preview(socket, id),
-    do:
-      assign(socket,
-        preview_id: id,
-        previewed: ContractCall.row(socket, "crm.find_person", %{person_id: id})
-      )
+  defp preview(socket, id) do
+    person = ContractCall.row(socket, "crm.find_person", %{person_id: id})
+
+    assign(socket,
+      preview_id: id,
+      previewed: person,
+      previewed_company: person && company_name(socket, person.company_id)
+    )
+  end
+
+  # The panel's company, by its own query: the list's names leave out a company in the trash.
+  defp company_name(_socket, nil), do: nil
+
+  defp company_name(socket, id) do
+    case ContractCall.row(socket, "crm.find_company", %{company_id: id}) do
+      nil -> nil
+      company -> Records.name(company.name, "Unnamed company")
+    end
+  end
 
   defp load(socket) do
     %{trash: trash, q: q, sort: sort, dir: dir, company: company} = socket.assigns
@@ -312,13 +326,11 @@ defmodule CrmWeb.PeopleLive do
           <:field icon="hero-link" label="LinkedIn">{Records.url(@previewed.linkedin_link)}</:field>
           <:field icon="hero-building-office-2" label="Company">
             <.link
-              :if={@companies[@previewed.company_id]}
+              :if={@previewed_company}
               navigate={~p"/companies/#{@previewed.company_id}"}
               class="inline-flex items-center gap-1.5 hover:underline"
             >
-              <.initial label={@companies[@previewed.company_id]} />{@companies[
-                @previewed.company_id
-              ]}
+              <.initial label={@previewed_company} />{@previewed_company}
             </.link>
           </:field>
           <:field icon="hero-calendar" label="Added">

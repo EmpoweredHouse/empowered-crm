@@ -127,4 +127,23 @@ defmodule CrmWeb.PeopleLiveTest do
     refute has_element?(view, "#move-person")
     refute has_element?(view, "#delete-person")
   end
+
+  test "the panel names a person's company even when it is in the trash", %{conn: conn} do
+    airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+
+    brian =
+      given("crm.add_person", %{name: %{first_name: "Brian"}, company_id: airbnb}, :person_id)
+
+    given("crm.delete_company", %{company_id: airbnb})
+
+    {:ok, view, _html} = live(signed_in(conn), ~p"/people?preview=#{brian}")
+    assert view |> element("#person-preview") |> render() =~ "Airbnb"
+  end
+
+  test "a preview of an id that names nobody shows the list without a panel", %{conn: conn} do
+    given("crm.add_person", %{name: %{first_name: "Brian"}}, :person_id)
+    {:ok, view, _html} = live(signed_in(conn), ~p"/people?preview=nobody")
+    assert has_element?(view, "#people")
+    refute has_element?(view, "#person-preview")
+  end
 end

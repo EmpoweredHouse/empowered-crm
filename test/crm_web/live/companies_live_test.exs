@@ -156,4 +156,13 @@ defmodule CrmWeb.CompaniesLiveTest do
     refute panel =~ "Nobody works here yet"
     assert panel =~ "No opportunities yet"
   end
+
+  test "a preview of an id that names no company shows the list without a panel", %{
+    conn: conn
+  } do
+    given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies?preview=nothing")
+    assert has_element?(view, "#companies")
+    refute has_element?(view, "#company-preview")
+  end
 end
