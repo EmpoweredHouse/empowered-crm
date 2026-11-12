@@ -203,17 +203,14 @@ defmodule CrmWeb.CampaignsLive do
   def campaign_status(assigns) do
     ~H"""
     <span id={@id} class="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span class={[
-        "size-1.5 shrink-0",
-        case @status do
-          :sent -> "bg-accent-ink"
-          s when s in [:sending, :scheduled] -> "bg-fg-secondary"
-          s when s in [:sent_with_errors, :cancelled] -> "bg-error-ink"
-          _draft -> "bg-line-strong"
-        end
-      ]} />
+      <.status_dot tone={tone(@status)} />
       {Labels.label(:campaign_status, @status)}
     </span>
     """
   end
+
+  defp tone(:sent), do: :live
+  defp tone(status) when status in [:sending, :scheduled], do: :busy
+  defp tone(status) when status in [:sent_with_errors, :cancelled], do: :error
+  defp tone(_draft), do: :idle
 end

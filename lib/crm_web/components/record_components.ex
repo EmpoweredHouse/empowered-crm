@@ -1,8 +1,9 @@
 defmodule CrmWeb.RecordComponents do
   @moduledoc """
   The pieces the CRM's pages are made of: a table's toolbar (search, filters, the trash), a
-  switch between views, a record's name with its initial, a chip, a workspace member, a panel
-  for a form, a record's page and its pieces, an empty list.
+  switch between views, a record's name with its initial, a chip, a status's mark, a workspace
+  member, a panel for a form, a record opened beside a list, a record's page and its pieces, an
+  empty list.
   """
 
   use Phoenix.Component
@@ -118,9 +119,13 @@ defmodule CrmWeb.RecordComponents do
     """
   end
 
-  @doc "A label's first letter in a tile: dark and square for a record, round for a person."
+  @doc """
+  A label's first letter in a tile: dark and square for a record, round for a person, outlined
+  for a workspace member; `:lg` is the large one heading a record's page.
+  """
   attr :label, :string, required: true
   attr :shape, :atom, default: :square, values: [:square, :round, :outline]
+  attr :size, :atom, default: :sm, values: [:sm, :lg]
 
   def initial(assigns) do
     ~H"""
@@ -128,11 +133,14 @@ defmodule CrmWeb.RecordComponents do
       aria-hidden="true"
       class={[
         "inline-grid shrink-0 place-items-center font-medium",
-        @shape == :square && "size-5 rounded bg-fg text-[10px] text-canvas",
-        @shape == :round &&
-          "size-6 rounded-full border border-line-soft bg-surface-1 text-[10px] text-fg-secondary",
-        @shape == :outline &&
-          "size-[18px] rounded border border-line-soft text-[9px] text-fg-secondary"
+        @shape == :square && "bg-fg text-canvas",
+        @shape == :round && "rounded-full border border-line-soft bg-surface-1 text-fg-secondary",
+        @shape == :outline && "rounded border border-line-soft text-fg-secondary",
+        @size == :lg && "size-12 text-[20px]",
+        @size == :lg && @shape == :square && "rounded-[10px]",
+        @size == :sm && @shape == :square && "size-5 rounded text-[10px]",
+        @size == :sm && @shape == :round && "size-6 text-[10px]",
+        @size == :sm && @shape == :outline && "size-[18px] text-[9px]"
       ]}
     >
       {first_letter(@label)}
@@ -210,17 +218,7 @@ defmodule CrmWeb.RecordComponents do
         class="flex min-w-0 flex-[1_1_380px] flex-col gap-5 border-b border-line-faint px-4 py-6 md:max-w-[400px] md:border-r md:border-b-0"
       >
         <div class="flex flex-col items-start gap-2.5 px-2">
-          <span
-            aria-hidden="true"
-            class={[
-              "grid size-12 place-items-center text-[20px] font-medium",
-              @shape == :square && "rounded-[10px] bg-fg text-canvas",
-              @shape == :round &&
-                "rounded-full border border-line-soft bg-surface-1 text-fg-secondary"
-            ]}
-          >
-            {first_letter(@name)}
-          </span>
+          <.initial label={@name} shape={@shape} size={:lg} />
           <p id="record-title" class="text-[24px] font-medium leading-tight tracking-[-.01em]">
             {@name}
           </p>
@@ -234,7 +232,9 @@ defmodule CrmWeb.RecordComponents do
     """
   end
 
-  @doc "A record's fields, as label and value rows under a FIELDS heading."
+  @doc "A record's fields, as label and value rows under a heading."
+  attr :heading, :string, default: "Fields"
+
   slot :field, required: true do
     attr :label, :string, required: true
     attr :icon, :string, doc: "a `hero-*` icon before the label"
@@ -243,12 +243,9 @@ defmodule CrmWeb.RecordComponents do
   def fields(assigns) do
     ~H"""
     <div class="flex flex-col">
-      <.mono_label class="px-2 pb-1.5">Fields</.mono_label>
+      <.mono_label class="px-2 pb-1.5">{@heading}</.mono_label>
       <dl class="flex flex-col">
-        <div
-          :for={field <- @field}
-          class="grid min-h-9 grid-cols-[9.5rem_minmax(0,1fr)] items-start gap-3 rounded-md px-2 py-2 hover:bg-surface-2"
-        >
+        <div :for={field <- @field} class={field_row()}>
           <dt class="flex items-center gap-2 text-fg-tertiary">
             <.icon :if={field[:icon]} name={field.icon} class="size-4 shrink-0" />
             <span :if={!field[:icon]} class="w-4 shrink-0" />
@@ -258,6 +255,106 @@ defmodule CrmWeb.RecordComponents do
         </div>
       </dl>
     </div>
+    """
+  end
+
+  # A row of `fields/1` and `preview/1`: the label beside the value. Each writes its own loop,
+  # since slot entries handed on to another component are not re-rendered when they change.
+  defp field_row,
+    do:
+      "grid min-h-9 grid-cols-[9.5rem_minmax(0,1fr)] items-start gap-3 rounded-[6px] px-2 py-2 hover:bg-surface-2"
+
+  @doc """
+  A record opened in a panel beside a list, as the canvas's list pages open one: its initial and
+  name, a link to its page and one that closes the panel, its fields, and sections of what
+  relates to it. On a phone it stacks under the list.
+  """
+  attr :id, :string, required: true
+  attr :label, :string, required: true, doc: "what the panel holds, for screen readers"
+  attr :name, :string, required: true
+  attr :shape, :atom, default: :square, values: [:square, :round]
+  attr :open, :string, required: true, doc: "the record's page"
+  attr :close, :string, required: true, doc: "the list's path without the panel"
+
+  slot :field, required: true do
+    attr :label, :string, required: true
+    attr :icon, :string
+  end
+
+  slot :section do
+    attr :label, :string, required: true
+    attr :count, :integer
+  end
+
+  def preview(assigns) do
+    ~H"""
+    <aside
+      id={@id}
+      aria-label={@label}
+      class="flex-[1_1_360px] overflow-hidden rounded-[8px] border border-line-soft bg-surface-3 md:max-w-[440px]"
+    >
+      <header class="flex items-center gap-2.5 border-b border-line-faint bg-surface-2 px-5 py-3.5">
+        <.initial label={@name} shape={@shape} />
+        <h2 class="min-w-0 flex-1 truncate text-[16px] font-medium">{@name}</h2>
+        <.link
+          id="preview-open"
+          navigate={@open}
+          class="btn btn-ghost btn-sm btn-square"
+          aria-label="Open the full page"
+        >
+          <.icon name="hero-arrow-top-right-on-square" />
+        </.link>
+        <.link
+          id="preview-close"
+          patch={@close}
+          class="btn btn-ghost btn-sm btn-square"
+          aria-label="Close"
+        >
+          <.icon name="hero-x-mark" />
+        </.link>
+      </header>
+      <div class="flex flex-col px-3 py-4">
+        <.mono_label class="px-2 pb-1.5">Fields</.mono_label>
+        <dl class="flex flex-col">
+          <div :for={field <- @field} class={field_row()}>
+            <dt class="flex items-center gap-2 text-fg-tertiary">
+              <.icon :if={field[:icon]} name={field.icon} class="size-4 shrink-0" />
+              <span :if={!field[:icon]} class="w-4 shrink-0" />
+              {field.label}
+            </dt>
+            <dd class="min-w-0 break-words">{render_slot(field)}</dd>
+          </div>
+        </dl>
+      </div>
+      <section
+        :for={section <- @section}
+        class="flex flex-col gap-2 border-t border-line-faint px-5 py-4"
+      >
+        <.mono_label>
+          {section.label}
+          <span :if={section[:count]} class="tabular-nums">{section.count}</span>
+        </.mono_label>
+        {render_slot(section)}
+      </section>
+    </aside>
+    """
+  end
+
+  @doc "A square mark of how something stands: lime once it is live or done, coral when it failed."
+  attr :tone, :atom, default: :idle, values: [:live, :busy, :error, :idle]
+
+  def status_dot(assigns) do
+    ~H"""
+    <span
+      aria-hidden="true"
+      class={[
+        "size-1.5 shrink-0",
+        @tone == :live && "bg-accent-ink",
+        @tone == :busy && "bg-fg-secondary",
+        @tone == :error && "bg-error-ink",
+        @tone == :idle && "bg-line-strong"
+      ]}
+    />
     """
   end
 

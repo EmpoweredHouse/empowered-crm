@@ -152,7 +152,7 @@ defmodule CrmWeb.WorkflowLive do
       <:actions>
         <.chip :if={@draft}>Draft</.chip>
         <.chip :if={@workflow.active_version_id} id="workflow-active">
-          <span class="size-1.5 bg-accent-ink" /> Active
+          <.status_dot tone={:live} /> Active
         </.chip>
         <.button
           :if={@workflow.active_version_id && ContractCall.can?(@actor, "crm.trigger_workflow")}

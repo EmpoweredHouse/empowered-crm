@@ -178,78 +178,6 @@ defmodule CrmWeb.PeopleLive do
     if query == "", do: ~p"/people", else: "/people?" <> query
   end
 
-  attr :person, :map, required: true
-  attr :company, :string, default: nil
-  attr :close, :string, required: true, doc: "the page's path without the panel"
-
-  defp preview(assigns) do
-    ~H"""
-    <aside
-      id="person-preview"
-      aria-label="Person details"
-      class="flex-[1_1_360px] overflow-hidden rounded-[8px] border border-line-soft bg-surface-3 md:max-w-[440px]"
-    >
-      <header class="flex items-center gap-2.5 border-b border-line-faint bg-surface-2 px-5 py-3.5">
-        <.initial label={Records.person_name(@person)} shape={:round} />
-        <h2 class="min-w-0 flex-1 truncate text-[16px] font-medium">
-          {Records.person_name(@person)}
-        </h2>
-        <.link
-          id="preview-open"
-          navigate={~p"/people/#{@person.person_id}"}
-          class="btn btn-ghost btn-sm btn-square"
-          aria-label="Open their page"
-        >
-          <.icon name="hero-arrow-top-right-on-square" />
-        </.link>
-        <.link
-          id="preview-close"
-          patch={@close}
-          class="btn btn-ghost btn-sm btn-square"
-          aria-label="Close"
-        >
-          <.icon name="hero-x-mark" />
-        </.link>
-      </header>
-      <dl class="flex flex-col px-5 py-3">
-        <.field icon="hero-envelope" label="Email">{email(@person)}</.field>
-        <.field icon="hero-phone" label="Phone">
-          {Records.get(@person.phones, :primary_phone_number)}
-        </.field>
-        <.field icon="hero-briefcase" label="Job title">{@person.job_title}</.field>
-        <.field icon="hero-link" label="LinkedIn">{Records.url(@person.linkedin_link)}</.field>
-        <.field icon="hero-building-office-2" label="Company">
-          <.link
-            :if={@company}
-            navigate={~p"/companies/#{@person.company_id}"}
-            class="inline-flex items-center gap-1.5 hover:underline"
-          >
-            <.initial label={@company} />{@company}
-          </.link>
-        </.field>
-        <.field icon="hero-calendar" label="Added">
-          <span class="text-[12px] tabular-nums">{Records.day(@person.added_at)}</span>
-        </.field>
-      </dl>
-    </aside>
-    """
-  end
-
-  attr :icon, :string, required: true
-  attr :label, :string, required: true
-  slot :inner_block, required: true
-
-  defp field(assigns) do
-    ~H"""
-    <div class="grid min-h-9 grid-cols-[8.5rem_1fr] items-center gap-3 py-1">
-      <dt class="flex items-center gap-2 text-fg-tertiary">
-        <.icon name={@icon} class="size-4 shrink-0" />{@label}
-      </dt>
-      <dd class="min-w-0 truncate">{render_slot(@inner_block)}</dd>
-    </div>
-    """
-  end
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -353,10 +281,34 @@ defmodule CrmWeb.PeopleLive do
         </div>
         <.preview
           :if={@previewed}
-          person={@previewed}
-          company={@companies[@previewed.company_id]}
+          id="person-preview"
+          label="Person details"
+          name={Records.person_name(@previewed)}
+          shape={:round}
+          open={~p"/people/#{@previewed.person_id}"}
           close={path(@params)}
-        />
+        >
+          <:field icon="hero-envelope" label="Email">{email(@previewed)}</:field>
+          <:field icon="hero-phone" label="Phone">
+            {Records.get(@previewed.phones, :primary_phone_number)}
+          </:field>
+          <:field icon="hero-briefcase" label="Job title">{@previewed.job_title}</:field>
+          <:field icon="hero-link" label="LinkedIn">{Records.url(@previewed.linkedin_link)}</:field>
+          <:field icon="hero-building-office-2" label="Company">
+            <.link
+              :if={@companies[@previewed.company_id]}
+              navigate={~p"/companies/#{@previewed.company_id}"}
+              class="inline-flex items-center gap-1.5 hover:underline"
+            >
+              <.initial label={@companies[@previewed.company_id]} />{@companies[
+                @previewed.company_id
+              ]}
+            </.link>
+          </:field>
+          <:field icon="hero-calendar" label="Added">
+            <span class="text-[12px] tabular-nums">{Records.day(@previewed.added_at)}</span>
+          </:field>
+        </.preview>
       </div>
     </Layouts.crm>
     """

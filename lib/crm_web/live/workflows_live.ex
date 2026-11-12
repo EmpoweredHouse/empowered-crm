@@ -70,10 +70,7 @@ defmodule CrmWeb.WorkflowsLive do
         </:col>
         <:col :let={w} label="Status">
           <span class="inline-flex items-center gap-1.5">
-            <span class={[
-              "size-1.5",
-              if(w.active_version_id, do: "bg-accent-ink", else: "bg-line-strong")
-            ]} />
+            <.status_dot tone={if(w.active_version_id, do: :live, else: :idle)} />
             {if(w.active_version_id, do: "Active", else: "Inactive")}
           </span>
         </:col>
