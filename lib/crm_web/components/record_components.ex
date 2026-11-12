@@ -275,6 +275,7 @@ defmodule CrmWeb.RecordComponents do
   attr :shape, :atom, default: :square, values: [:square, :round]
   attr :open, :string, required: true, doc: "the record's page"
   attr :close, :string, required: true, doc: "the list's path without the panel"
+  attr :deleted, :boolean, default: false, doc: "the record is in the trash"
 
   slot :field, required: true do
     attr :label, :string, required: true
@@ -296,6 +297,7 @@ defmodule CrmWeb.RecordComponents do
       <header class="flex items-center gap-2.5 border-b border-line-faint bg-surface-2 px-5 py-3.5">
         <.initial label={@name} shape={@shape} />
         <h2 class="min-w-0 flex-1 truncate text-[16px] font-medium">{@name}</h2>
+        <span :if={@deleted} id="preview-in-trash" class="badge badge-error">In the trash</span>
         <.link
           id="preview-open"
           navigate={@open}

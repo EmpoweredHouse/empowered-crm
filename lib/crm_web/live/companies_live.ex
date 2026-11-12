@@ -40,25 +40,38 @@ defmodule CrmWeb.CompaniesLive do
           |> assign(:params, list)
           |> load()
 
-    {:noreply, preview(socket, Records.blank(params["preview"]))}
+    id = Records.blank(params["preview"])
+
+    {:noreply,
+     if(socket.assigns[:preview_id] == id and Map.has_key?(socket.assigns, :previewed),
+       do: socket,
+       else: preview(socket, id)
+     )}
   end
 
-  # The company the panel shows, with its people and opportunities: nothing when it is closed,
-  # or when the company is gone.
-  defp preview(socket, nil), do: assign(socket, :previewed, nil)
+  # The company the panel shows, with its people and opportunities, each left out (nil) when
+  # the person's roles do not let them read it: nothing when the panel is closed, or the
+  # company is gone. It is read again only when another is opened, or after a command.
+  defp preview(socket, nil), do: assign(socket, preview_id: nil, previewed: nil)
 
   defp preview(socket, id) do
-    case ContractCall.row(socket, "crm.find_company", %{company_id: id}) do
-      nil ->
-        assign(socket, :previewed, nil)
+    company = ContractCall.row(socket, "crm.find_company", %{company_id: id})
 
-      company ->
-        assign(socket, :previewed, %{
-          company: company,
-          people: ContractCall.rows(socket, "crm.list_people", %{company_id: id}),
-          opportunities: ContractCall.rows(socket, "crm.list_opportunities", %{company_id: id})
-        })
-    end
+    assign(socket,
+      preview_id: id,
+      previewed:
+        company &&
+          %{
+            company: company,
+            people: related(socket, "crm.list_people", id),
+            opportunities: related(socket, "crm.list_opportunities", id)
+          }
+    )
+  end
+
+  defp related(socket, query, id) do
+    if ContractCall.can?(socket.assigns.actor, query),
+      do: ContractCall.rows(socket, query, %{company_id: id})
   end
 
   defp load(socket) do
@@ -109,8 +122,15 @@ defmodule CrmWeb.CompaniesLive do
 
   def handle_event("restore", %{"id" => id}, socket) do
     case ContractCall.command(socket, "crm.restore_company", %{company_id: id}) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Company restored") |> load()}
-      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Company restored")
+         |> load()
+         |> preview(socket.assigns.preview_id)}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -121,7 +141,7 @@ defmodule CrmWeb.CompaniesLive do
          socket
          |> put_flash(:info, "Company deleted for good")
          |> load()
-         |> preview(socket.assigns.previewed && socket.assigns.previewed.company.company_id)}
+         |> preview(socket.assigns.preview_id)}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -199,8 +219,8 @@ defmodule CrmWeb.CompaniesLive do
         {if(@trash, do: "The trash is empty.", else: "No companies match.")}
       </.empty>
 
-      <div :if={@count > 0} class="flex flex-wrap items-start gap-4">
-        <div class="min-w-0 flex-[999_1_480px]">
+      <div :if={@count > 0 || @previewed} class="flex flex-wrap items-start gap-4">
+        <div :if={@count > 0} class="min-w-0 flex-[999_1_480px]">
           <.table
             :if={@count > 0}
             id="companies"
@@ -249,6 +269,7 @@ defmodule CrmWeb.CompaniesLive do
         <.preview
           :if={@previewed}
           id="company-preview"
+          deleted={@previewed.company.deleted_at != nil}
           label="Company details"
           name={Records.name(@previewed.company.name, "Unnamed company")}
           open={~p"/companies/#{@previewed.company.company_id}"}
@@ -269,7 +290,7 @@ defmodule CrmWeb.CompaniesLive do
           <:field icon="hero-calendar" label="Added">
             <span class="tabular-nums">{Records.day(@previewed.company.added_at)}</span>
           </:field>
-          <:section label="People" count={length(@previewed.people)}>
+          <:section :if={@previewed.people} label="People" count={length(@previewed.people)}>
             <p :if={@previewed.people == []} class="text-fg-tertiary">Nobody works here yet.</p>
             <div class="flex flex-wrap gap-1.5">
               <.link
@@ -285,7 +306,11 @@ defmodule CrmWeb.CompaniesLive do
               </.link>
             </div>
           </:section>
-          <:section label="Opportunities" count={length(@previewed.opportunities)}>
+          <:section
+            :if={@previewed.opportunities}
+            label="Opportunities"
+            count={length(@previewed.opportunities)}
+          >
             <p :if={@previewed.opportunities == []} class="text-fg-tertiary">
               No opportunities yet.
             </p>

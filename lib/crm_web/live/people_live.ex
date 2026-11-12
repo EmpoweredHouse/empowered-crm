@@ -45,16 +45,24 @@ defmodule CrmWeb.PeopleLive do
           |> assign(:params, list)
           |> load()
 
-    {:noreply, assign(socket, :previewed, previewed(socket, Records.blank(params["preview"])))}
+    id = Records.blank(params["preview"])
+
+    {:noreply,
+     if(socket.assigns[:preview_id] == id and Map.has_key?(socket.assigns, :previewed),
+       do: socket,
+       else: preview(socket, id)
+     )}
   end
 
-  defp reread(_socket, nil), do: nil
-  defp reread(socket, person), do: previewed(socket, person.person_id)
+  # The person the panel shows, read again only when another is opened, or after a command.
+  defp preview(socket, nil), do: assign(socket, preview_id: nil, previewed: nil)
 
-  defp previewed(_socket, nil), do: nil
-
-  defp previewed(socket, id),
-    do: ContractCall.row(socket, "crm.find_person", %{person_id: id})
+  defp preview(socket, id),
+    do:
+      assign(socket,
+        preview_id: id,
+        previewed: ContractCall.row(socket, "crm.find_person", %{person_id: id})
+      )
 
   defp load(socket) do
     %{trash: trash, q: q, sort: sort, dir: dir, company: company} = socket.assigns
@@ -103,8 +111,15 @@ defmodule CrmWeb.PeopleLive do
 
   def handle_event("restore", %{"id" => id}, socket) do
     case ContractCall.command(socket, "crm.restore_person", %{person_id: id}) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Person restored") |> load()}
-      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Person restored")
+         |> load()
+         |> preview(socket.assigns.preview_id)}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -115,7 +130,7 @@ defmodule CrmWeb.PeopleLive do
          socket
          |> put_flash(:info, "Person deleted for good")
          |> load()
-         |> assign(:previewed, reread(socket, socket.assigns.previewed))}
+         |> preview(socket.assigns.preview_id)}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -233,8 +248,8 @@ defmodule CrmWeb.PeopleLive do
         {if(@trash, do: "The trash is empty.", else: "Nobody matches.")}
       </.empty>
 
-      <div :if={@count > 0} class="flex flex-wrap items-start gap-4">
-        <div class="min-w-0 flex-[999_1_480px]">
+      <div :if={@count > 0 || @previewed} class="flex flex-wrap items-start gap-4">
+        <div :if={@count > 0} class="min-w-0 flex-[999_1_480px]">
           <.table
             id="people"
             rows={@streams.people}
@@ -282,6 +297,7 @@ defmodule CrmWeb.PeopleLive do
         <.preview
           :if={@previewed}
           id="person-preview"
+          deleted={@previewed.deleted_at != nil}
           label="Person details"
           name={Records.person_name(@previewed)}
           shape={:round}

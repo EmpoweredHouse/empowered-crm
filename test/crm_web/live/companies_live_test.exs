@@ -132,4 +132,28 @@ defmodule CrmWeb.CompaniesLiveTest do
     view |> element("#preview-close") |> render_click()
     refute has_element?(view, "#company-preview")
   end
+
+  test "the panel shows a company when the list is empty, and a trashed one as such", %{
+    conn: conn
+  } do
+    airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies?q=zzz&preview=#{airbnb}")
+    assert has_element?(view, "#companies-empty")
+    assert view |> element("#company-preview") |> render() =~ "Airbnb"
+    refute has_element?(view, "#company-preview #preview-in-trash")
+
+    given("crm.delete_company", %{company_id: airbnb})
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies?preview=#{airbnb}")
+    assert has_element?(view, "#company-preview #preview-in-trash")
+  end
+
+  test "the panel leaves out what the person's roles do not let them read", %{conn: conn} do
+    airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    conn = signed_in(conn, "member-ann", without(["crm.list_people"]))
+    {:ok, view, _html} = live(conn, ~p"/companies?preview=#{airbnb}")
+
+    panel = view |> element("#company-preview") |> render()
+    refute panel =~ "Nobody works here yet"
+    assert panel =~ "No opportunities yet"
+  end
 end
