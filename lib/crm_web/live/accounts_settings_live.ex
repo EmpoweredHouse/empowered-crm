@@ -117,169 +117,206 @@ defmodule CrmWeb.AccountsSettingsLive do
       )
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:settings} favorites={@favorites}>
-      <:title icon="hero-adjustments-horizontal">Settings · Accounts</:title>
-      <p class="eh-body text-fg-secondary">
-        Your mailboxes and calendars, and what the CRM imports from them.
-      </p>
-
-      <div :if={ContractCall.can?(@actor, "crm.connect_account")} id="connect" class="flex gap-2">
-        <.button
-          :for={{provider, configured} <- @providers}
-          :if={configured}
-          id={"connect-#{provider}"}
-          href={~p"/settings/accounts/connect/#{provider}"}
-          variant="primary"
+    <Layouts.crm flash={@flash} current={:settings} favorites={@favorites} flush>
+      <div class="flex flex-1 flex-wrap items-stretch">
+        <nav
+          aria-label="Settings"
+          class="flex w-full shrink-0 flex-col gap-0.5 border-b border-line-faint bg-surface-1 px-3 py-5 md:w-56 md:border-r md:border-b-0"
         >
-          Connect {Labels.label(:provider, provider)}
-        </.button>
-      </div>
+          <.mono_label class="px-2.5 pb-1">Your accounts</.mono_label>
+          <.link
+            id="settings-accounts"
+            navigate={~p"/settings/accounts"}
+            aria-current="page"
+            class="flex min-h-8 items-center rounded-md bg-surface-3 px-2.5 font-medium shadow-[inset_2px_0_0_var(--color-accent-ink)]"
+          >
+            Mail and calendar
+          </.link>
+        </nav>
 
-      <.empty :if={@accounts == []} id="accounts-empty">No account connected yet.</.empty>
+        <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-5 px-4 py-7 md:px-8">
+          <div class="flex flex-wrap items-end gap-3">
+            <div class="flex min-w-64 flex-1 flex-col gap-1">
+              <h1 class="text-[22px] font-medium">Mail and calendar</h1>
+              <p class="text-fg-secondary">
+                Your mailboxes and calendars, and what the CRM imports from them.
+              </p>
+            </div>
+            <div
+              :if={ContractCall.can?(@actor, "crm.connect_account")}
+              id="connect"
+              class="flex flex-wrap gap-2"
+            >
+              <.button
+                :for={{provider, configured} <- @providers}
+                :if={configured}
+                id={"connect-#{provider}"}
+                href={~p"/settings/accounts/connect/#{provider}"}
+                variant="primary"
+              >
+                <.icon name="hero-plus" /> Connect {Labels.label(:provider, provider)}
+              </.button>
+            </div>
+          </div>
 
-      <article
-        :for={%{account: account, status: status} <- @accounts}
-        id={"account-#{account.connected_account_id}"}
-        class="space-y-4 rounded border border-line-faint bg-surface-1 p-4"
-      >
-        <header class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="eh-h3">{account.handle}</h2>
-            <p class="eh-caption text-fg-tertiary">
-              {Labels.label(:provider, account.provider)} · Mail: {status_text(status[:mail])} ·
-              Calendar: {status_text(status[:calendar])}
+          <.empty :if={@accounts == []} id="accounts-empty">No account connected yet.</.empty>
+
+          <.panel
+            :for={%{account: account, status: status} <- @accounts}
+            id={"account-#{account.connected_account_id}"}
+          >
+            <header class="flex flex-wrap items-center gap-3 border-b border-line-faint p-4">
+              <.initial label={account.handle} shape={:round} />
+              <div class="flex min-w-0 flex-1 flex-col gap-1">
+                <h2 class="truncate text-[15px] font-medium">{account.handle}</h2>
+                <div class="flex flex-wrap gap-1.5">
+                  <.chip>{Labels.label(:provider, account.provider)}</.chip>
+                  <.chip>Mail: {status_text(status[:mail])}</.chip>
+                  <.chip>Calendar: {status_text(status[:calendar])}</.chip>
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <.button
+                  id={"sync-#{account.connected_account_id}"}
+                  phx-click="sync"
+                  phx-value-id={account.connected_account_id}
+                >
+                  <.icon name="hero-arrow-path" /> Sync now
+                </.button>
+                <.button
+                  :if={ContractCall.can?(@actor, "crm.disconnect_account")}
+                  id={"disconnect-#{account.connected_account_id}"}
+                  phx-click="disconnect"
+                  phx-value-id={account.connected_account_id}
+                  data-confirm="Disconnect this account? What it imported stays."
+                  class="btn btn-ghost"
+                >
+                  Disconnect
+                </.button>
+              </div>
+            </header>
+
+            <div class="grid md:grid-cols-2">
+              <.form
+                :if={ContractCall.can?(@actor, "crm.configure_mail")}
+                for={%{}}
+                id={"mail-#{account.connected_account_id}"}
+                phx-submit="mail"
+                class="flex flex-col p-4 md:border-r md:border-line-faint"
+              >
+                <input type="hidden" name="account" value={account.connected_account_id} />
+                <.mono_label class="mb-1">Email</.mono_label>
+                <.input
+                  type="select"
+                  name="visibility"
+                  label="Others see"
+                  value={Atom.to_string(account.mail_visibility)}
+                  options={Labels.options(:mail_visibility)}
+                />
+                <.input
+                  type="select"
+                  name="contact_policy"
+                  label="People are created from"
+                  value={Atom.to_string(account.mail_contact_policy)}
+                  options={Labels.options(:mail_contact_policy)}
+                />
+                <.input
+                  type="checkbox"
+                  name="exclude_non_professional_emails"
+                  label="Leave out personal addresses"
+                  value={account.exclude_non_professional_emails}
+                />
+                <.input
+                  type="checkbox"
+                  name="exclude_group_emails"
+                  label="Leave out group addresses"
+                  value={account.exclude_group_emails}
+                />
+                <div>
+                  <.button id={"mail-save-#{account.connected_account_id}"}>Save</.button>
+                </div>
+              </.form>
+
+              <.form
+                :if={ContractCall.can?(@actor, "crm.configure_calendar")}
+                for={%{}}
+                id={"calendar-#{account.connected_account_id}"}
+                phx-submit="calendar"
+                class="flex flex-col border-t border-line-faint p-4 md:border-t-0"
+              >
+                <input type="hidden" name="account" value={account.connected_account_id} />
+                <.mono_label class="mb-1">Calendar</.mono_label>
+                <.input
+                  type="select"
+                  name="visibility"
+                  label="Others see"
+                  value={Atom.to_string(account.calendar_visibility)}
+                  options={Labels.options(:calendar_visibility)}
+                />
+                <.input
+                  type="select"
+                  name="contact_policy"
+                  label="People are created from"
+                  value={Atom.to_string(account.calendar_contact_policy)}
+                  options={Labels.options(:calendar_contact_policy)}
+                />
+                <.input
+                  type="checkbox"
+                  name="exclude_private_events"
+                  label="Leave out private meetings"
+                  value={account.exclude_private_events}
+                />
+                <div>
+                  <.button id={"calendar-save-#{account.connected_account_id}"}>Save</.button>
+                </div>
+              </.form>
+            </div>
+          </.panel>
+
+          <.panel id="blocklist" class="flex flex-col gap-3 p-4">
+            <div class="flex flex-wrap items-center gap-3">
+              <.mono_label class="flex-1">Never imported from · {length(@blocklist)}</.mono_label>
+              <.form
+                :if={ContractCall.can?(@actor, "crm.block_handle")}
+                for={@block_form}
+                id="block-form"
+                phx-submit="block"
+                class="flex items-center gap-2 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+              >
+                <.input
+                  field={@block_form[:handle]}
+                  placeholder="An address, or @domain"
+                  aria-label="An address, or @domain"
+                  class="input input-sm h-9 w-56"
+                />
+                <.button id="block-submit" class="btn btn-sm h-9">Block</.button>
+              </.form>
+            </div>
+            <p :if={@blocklist == []} id="blocklist-empty" class="text-fg-tertiary">
+              Nothing blocked.
             </p>
-          </div>
-          <div class="flex gap-2">
-            <.button
-              id={"sync-#{account.connected_account_id}"}
-              phx-click="sync"
-              phx-value-id={account.connected_account_id}
-            >
-              Sync now
-            </.button>
-            <.button
-              :if={ContractCall.can?(@actor, "crm.disconnect_account")}
-              id={"disconnect-#{account.connected_account_id}"}
-              phx-click="disconnect"
-              phx-value-id={account.connected_account_id}
-              data-confirm="Disconnect this account? What it imported stays."
-            >
-              Disconnect
-            </.button>
-          </div>
-        </header>
-
-        <div class="grid gap-4 md:grid-cols-2">
-          <.form
-            :if={ContractCall.can?(@actor, "crm.configure_mail")}
-            for={%{}}
-            id={"mail-#{account.connected_account_id}"}
-            phx-submit="mail"
-            class="space-y-2"
-          >
-            <input type="hidden" name="account" value={account.connected_account_id} />
-            <h3 class="eh-body">Email</h3>
-            <.input
-              type="select"
-              name="visibility"
-              label="Others see"
-              value={Atom.to_string(account.mail_visibility)}
-              options={Labels.options(:mail_visibility)}
-            />
-            <.input
-              type="select"
-              name="contact_policy"
-              label="People are created from"
-              value={Atom.to_string(account.mail_contact_policy)}
-              options={Labels.options(:mail_contact_policy)}
-            />
-            <.input
-              type="checkbox"
-              name="exclude_non_professional_emails"
-              label="Leave out personal addresses"
-              value={account.exclude_non_professional_emails}
-            />
-            <.input
-              type="checkbox"
-              name="exclude_group_emails"
-              label="Leave out group addresses"
-              value={account.exclude_group_emails}
-            />
-            <.button id={"mail-save-#{account.connected_account_id}"}>Save</.button>
-          </.form>
-
-          <.form
-            :if={ContractCall.can?(@actor, "crm.configure_calendar")}
-            for={%{}}
-            id={"calendar-#{account.connected_account_id}"}
-            phx-submit="calendar"
-            class="space-y-2"
-          >
-            <input type="hidden" name="account" value={account.connected_account_id} />
-            <h3 class="eh-body">Calendar</h3>
-            <.input
-              type="select"
-              name="visibility"
-              label="Others see"
-              value={Atom.to_string(account.calendar_visibility)}
-              options={Labels.options(:calendar_visibility)}
-            />
-            <.input
-              type="select"
-              name="contact_policy"
-              label="People are created from"
-              value={Atom.to_string(account.calendar_contact_policy)}
-              options={Labels.options(:calendar_contact_policy)}
-            />
-            <.input
-              type="checkbox"
-              name="exclude_private_events"
-              label="Leave out private meetings"
-              value={account.exclude_private_events}
-            />
-            <.button id={"calendar-save-#{account.connected_account_id}"}>Save</.button>
-          </.form>
+            <ul id="blocked" class="flex flex-wrap gap-1.5">
+              <li
+                :for={entry <- @blocklist}
+                id={"blocked-#{entry.blocklist_entry_id}"}
+                class="flex items-center gap-1 rounded-md border border-line-soft bg-surface-2 py-0.5 pr-0.5 pl-2"
+              >
+                <span class="eh-record text-fg-secondary">{entry.handle}</span>
+                <button
+                  :if={ContractCall.can?(@actor, "crm.unblock_handle")}
+                  type="button"
+                  phx-click="unblock"
+                  phx-value-id={entry.blocklist_entry_id}
+                  class="btn btn-ghost btn-xs btn-square"
+                  aria-label="Unblock"
+                >
+                  <.icon name="hero-x-mark-micro" class="size-3" />
+                </button>
+              </li>
+            </ul>
+          </.panel>
         </div>
-      </article>
-
-      <section id="blocklist" class="space-y-3">
-        <h2 class="eh-h3">Never imported from</h2>
-        <.form
-          :if={ContractCall.can?(@actor, "crm.block_handle")}
-          for={@block_form}
-          id="block-form"
-          phx-submit="block"
-          class="flex items-end gap-2"
-        >
-          <.input
-            field={@block_form[:handle]}
-            label="An address, or @domain"
-            placeholder="@spam.example"
-          />
-          <.button id="block-submit">Block</.button>
-        </.form>
-        <.empty :if={@blocklist == []} id="blocklist-empty">Nothing blocked.</.empty>
-        <ul id="blocked" class="flex flex-wrap gap-2">
-          <li
-            :for={entry <- @blocklist}
-            id={"blocked-#{entry.blocklist_entry_id}"}
-            class="flex items-center gap-1 rounded border border-line-faint px-2 py-1"
-          >
-            <span class="eh-record">{entry.handle}</span>
-            <button
-              :if={ContractCall.can?(@actor, "crm.unblock_handle")}
-              type="button"
-              phx-click="unblock"
-              phx-value-id={entry.blocklist_entry_id}
-              class="btn btn-ghost btn-xs"
-              aria-label="Unblock"
-            >
-              <.icon name="hero-x-mark-micro" class="size-3" />
-            </button>
-          </li>
-        </ul>
-      </section>
+      </div>
     </Layouts.crm>
     """
   end
