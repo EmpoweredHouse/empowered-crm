@@ -1,7 +1,8 @@
 defmodule CrmWeb.OpportunityBoardLive do
   @moduledoc """
   The active opportunities by stage, as Twenty's kanban shows them: a column per stage, in the
-  domain's order. A card is dragged to another column, or moved with its menu, which is
+  domain's order, each with its count and the sum of its amounts, under a band with the board's
+  own. A card is dragged to another column, or moved with its menu, which is
   `crm.move_opportunity`; the contract refuses a move to the stage it is in.
   """
 
@@ -26,13 +27,26 @@ defmodule CrmWeb.OpportunityBoardLive do
     rows = ContractCall.rows(socket, "crm.list_opportunities")
     by_stage = Enum.group_by(rows, & &1.stage)
 
+    stages = Labels.choices(:opportunity_stage)
+
     columns =
-      for {stage, label} <- Labels.choices(:opportunity_stage) do
+      for {{stage, label}, position} <- Enum.with_index(stages, 1) do
         cards = Map.get(by_stage, stage, [])
-        %{stage: stage, label: label, cards: cards, count: length(cards), total: total(cards)}
+
+        %{
+          stage: stage,
+          label: label,
+          cards: cards,
+          count: length(cards),
+          total: total(cards),
+          position: position,
+          of: length(stages)
+        }
       end
 
-    assign(socket, :columns, columns)
+    socket
+    |> assign(:columns, columns)
+    |> assign(:summary, %{count: length(rows), total: total(rows)})
   end
 
   # The column's amounts added up, when they are all in one currency.
@@ -114,6 +128,25 @@ defmodule CrmWeb.OpportunityBoardLive do
         </.button>
       </:actions>
 
+      <:toolbar>
+        <dl id="board-summary" class="flex flex-wrap gap-x-10 gap-y-2">
+          <div class="flex flex-col gap-1">
+            <dt>
+              <.mono_label>Opportunities</.mono_label>
+            </dt>
+            <dd class="text-[22px] font-medium tracking-[-.01em]">{@summary.count}</dd>
+          </div>
+          <div class="flex flex-col gap-1">
+            <dt>
+              <.mono_label>Pipeline</.mono_label>
+            </dt>
+            <dd class="text-[22px] font-medium tracking-[-.01em]">
+              {@summary.total || "—"}
+            </dd>
+          </div>
+        </dl>
+      </:toolbar>
+
       <OpportunitiesLive.opportunity_form
         :if={@adding}
         form={@form}
@@ -121,51 +154,78 @@ defmodule CrmWeb.OpportunityBoardLive do
         person_options={@person_options}
       />
 
-      <div id="board" phx-hook={@can_move? && ".Board"} class="flex gap-4 overflow-x-auto pb-4">
-        <section
-          :for={column <- @columns}
-          id={"column-#{column.stage}"}
-          data-stage={column.stage}
-          class="flex w-64 shrink-0 flex-col gap-2 rounded border border-line-faint bg-surface-1 p-3"
-        >
-          <header class="flex items-baseline justify-between">
-            <h2 class="eh-h3">{column.label}</h2>
-            <span class="eh-caption text-fg-tertiary">{column.count}</span>
-          </header>
-          <p :if={column.total} class="eh-caption text-fg-tertiary">{column.total}</p>
-          <article
-            :for={card <- column.cards}
-            id={"card-#{card.opportunity_id}"}
-            data-id={card.opportunity_id}
-            draggable={to_string(@can_move?)}
-            class="space-y-1 rounded border border-line-faint bg-surface-2 p-3"
+      <div id="board" phx-hook={@can_move? && ".Board"} class="overflow-x-auto pb-4">
+        <div class="flex min-w-max items-start gap-3">
+          <section
+            :for={column <- @columns}
+            id={"column-#{column.stage}"}
+            data-stage={column.stage}
+            aria-label={column.label}
+            class="flex w-66 shrink-0 flex-col gap-2 rounded-xl border border-line-faint bg-surface-1 p-2.5"
           >
-            <.link navigate={~p"/opportunities/#{card.opportunity_id}"} class="eh-body">
-              {Records.name(card.name, "Unnamed opportunity")}
-            </.link>
-            <p class="eh-caption text-fg-tertiary">
-              {[@companies[card.company_id], Records.money(card.amount)]
-              |> Enum.reject(&is_nil/1)
-              |> Enum.join(" · ")}
+            <header class="flex items-center gap-2 px-1 pt-0.5">
+              <span class="flex gap-0.5" aria-hidden="true">
+                <span
+                  :for={step <- 1..column.of}
+                  class={["h-3 w-1", if(step <= column.position, do: "bg-fg", else: "bg-line-soft")]}
+                />
+              </span>
+              <h2 class="flex-1 text-[13px] font-medium">{column.label}</h2>
+              <span class="font-mono text-[12px] text-fg-tertiary">{column.count}</span>
+            </header>
+            <p class="border-b border-line-faint px-1 pb-1.5 font-mono text-[12px] text-fg-secondary">
+              {column.total || "—"}
             </p>
-            <.form
-              :if={@can_move?}
-              for={%{}}
-              id={"move-#{card.opportunity_id}"}
-              phx-change="move"
+            <article
+              :for={card <- column.cards}
+              id={"card-#{card.opportunity_id}"}
+              data-id={card.opportunity_id}
+              draggable={to_string(@can_move?)}
+              class={[
+                "flex flex-col gap-2 rounded-xl border border-line-faint bg-surface-3 p-3 transition-colors hover:border-line-strong",
+                @can_move? && "cursor-grab"
+              ]}
             >
-              <input type="hidden" name="opportunity_id" value={card.opportunity_id} />
-              <.input
-                type="select"
-                name="stage"
-                value={Atom.to_string(card.stage)}
-                options={Labels.options(:opportunity_stage)}
-                aria-label="Move to a stage"
-                class="select select-xs w-full"
+              <.record_name
+                name={Records.name(card.name, "Unnamed opportunity")}
+                path={~p"/opportunities/#{card.opportunity_id}"}
               />
-            </.form>
-          </article>
-        </section>
+              <div
+                :if={card.amount || card.close_date}
+                class="flex items-center justify-between gap-2 font-mono text-[12px]"
+              >
+                <span>{Records.money(card.amount)}</span>
+                <span class="text-fg-tertiary">{Records.day(card.close_date)}</span>
+              </div>
+              <div
+                :if={@companies[card.company_id] || @people[card.point_of_contact_id]}
+                class="flex flex-wrap gap-1.5"
+              >
+                <.chip :if={@companies[card.company_id]}>{@companies[card.company_id]}</.chip>
+                <.chip :if={@people[card.point_of_contact_id]}>
+                  {@people[card.point_of_contact_id]}
+                </.chip>
+              </div>
+              <.form
+                :if={@can_move?}
+                for={%{}}
+                id={"move-#{card.opportunity_id}"}
+                phx-change="move"
+                class="[&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+              >
+                <input type="hidden" name="opportunity_id" value={card.opportunity_id} />
+                <.input
+                  type="select"
+                  name="stage"
+                  value={Atom.to_string(card.stage)}
+                  options={Labels.options(:opportunity_stage)}
+                  aria-label="Move to a stage"
+                  class="select select-xs w-full"
+                />
+              </.form>
+            </article>
+          </section>
+        </div>
       </div>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".Board">
