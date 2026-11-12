@@ -38,4 +38,18 @@ defmodule CrmWeb.CampaignsLiveTest do
 
     refute has_element?(view, "#campaign-form")
   end
+
+  test "a campaign's page and a company's each have one heading of the first level", %{
+    conn: conn
+  } do
+    campaign = given("crm.create_campaign", %{name: "Launch"}, :campaign_id)
+    {:ok, _view, html} = live(signed_in(conn), ~p"/campaigns/#{campaign}")
+    assert [h1] = html |> LazyHTML.from_fragment() |> LazyHTML.query("h1") |> Enum.to_list()
+    assert LazyHTML.text(h1) =~ "Launch"
+
+    company = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    {:ok, _view, html} = live(signed_in(conn), ~p"/companies/#{company}")
+    assert [h1] = html |> LazyHTML.from_fragment() |> LazyHTML.query("h1") |> Enum.to_list()
+    assert LazyHTML.text(h1) =~ "Airbnb"
+  end
 end

@@ -203,7 +203,9 @@ defmodule CrmWeb.Layouts do
               {title[:parent]}
             </.link>
             <span aria-hidden="true" class="text-fg-tertiary">/</span>
-            <span class="truncate font-medium" aria-current="page">{render_slot(title)}</span>
+            <h1 class="truncate text-[13px] font-medium" aria-current="page">
+              {render_slot(title)}
+            </h1>
           </nav>
           <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
           <span :if={title[:count]} id="page-count" class="font-mono text-[12px] text-fg-tertiary">

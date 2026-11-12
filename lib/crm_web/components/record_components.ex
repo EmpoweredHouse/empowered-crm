@@ -190,7 +190,8 @@ defmodule CrmWeb.RecordComponents do
 
   @doc """
   A record's page, inside a `flush` `Layouts.crm`: a column of its fields beside its tabs. The
-  column starts with the record's initial, its name (`#record-title`), whether it is in the
+  column starts with the record's initial, its name (`#record-title`, drawn large; the page's
+  heading is the title's breadcrumb in `Layouts.crm`), whether it is in the
   trash, and `meta`; `aside` follows (`fields/1`, `related/1`, a form while editing), and the
   content beside it is the inner block. On a phone the column comes first, the content under it.
   """
@@ -220,9 +221,9 @@ defmodule CrmWeb.RecordComponents do
           >
             {first_letter(@name)}
           </span>
-          <h1 id="record-title" class="text-[24px] font-medium leading-tight tracking-[-.01em]">
+          <p id="record-title" class="text-[24px] font-medium leading-tight tracking-[-.01em]">
             {@name}
-          </h1>
+          </p>
           <span :if={@deleted} id="record-in-trash" class="badge badge-error">In the trash</span>
           <span :if={@meta} class="text-[12px] text-fg-tertiary">{@meta}</span>
         </div>
