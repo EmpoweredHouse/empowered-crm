@@ -48,3 +48,11 @@
    tokens set it (deps/ehos_design/packages/ehos_design/README.md, "Changing the look"):
 
    :root { --lime: #7dd3fc; } */
+
+/* The workflow builder's canvas: a hairline grid, from the tokens, so both themes draw it. */
+.crm-flow-grid {
+  background-image:
+    linear-gradient(var(--border-faint) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border-faint) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
