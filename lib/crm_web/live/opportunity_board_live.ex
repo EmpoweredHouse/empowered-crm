@@ -49,11 +49,12 @@ defmodule CrmWeb.OpportunityBoardLive do
     |> assign(:summary, %{count: length(rows), total: total(rows)})
   end
 
-  # The column's amounts added up, when they are all in one currency.
+  # The cards' amounts added up, when they are all in one currency; amounts in several are not
+  # added, and the board says so rather than showing nothing.
   defp total(cards) do
     case cards |> Enum.map(& &1.amount) |> Enum.reject(&is_nil/1) do
       [] ->
-        nil
+        "—"
 
       amounts ->
         case amounts |> Enum.map(&Records.get(&1, :currency_code)) |> Enum.uniq() do
@@ -62,7 +63,7 @@ defmodule CrmWeb.OpportunityBoardLive do
             Records.money(%{amount_micros: micros, currency_code: code})
 
           _several ->
-            nil
+            "Several currencies"
         end
     end
   end
@@ -138,10 +139,10 @@ defmodule CrmWeb.OpportunityBoardLive do
           </div>
           <div class="flex flex-col gap-1">
             <dt>
-              <.mono_label>Pipeline</.mono_label>
+              <.mono_label>Total amount</.mono_label>
             </dt>
             <dd class="text-[22px] font-medium tracking-[-.01em]">
-              {@summary.total || "—"}
+              {@summary.total}
             </dd>
           </div>
         </dl>
@@ -174,7 +175,7 @@ defmodule CrmWeb.OpportunityBoardLive do
               <span class="font-mono text-[12px] text-fg-tertiary">{column.count}</span>
             </header>
             <p class="border-b border-line-faint px-1 pb-1.5 font-mono text-[12px] text-fg-secondary">
-              {column.total || "—"}
+              {column.total}
             </p>
             <article
               :for={card <- column.cards}
