@@ -67,6 +67,29 @@ defmodule CrmWeb.PeopleLiveTest do
     refute has_element?(view, "#person-preview")
   end
 
+  test "the panel shows a person a filter hides, and the list's links leave it out", %{
+    conn: conn
+  } do
+    airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    given("crm.add_person", %{name: %{first_name: "Brian"}, company_id: airbnb}, :person_id)
+
+    patrick =
+      given(
+        "crm.add_person",
+        %{name: %{first_name: "Patrick"}, emails: %{primary_email: "p@stripe.com"}},
+        :person_id
+      )
+
+    {:ok, view, _html} =
+      live(signed_in(conn), ~p"/people?company=#{airbnb}&preview=#{patrick}")
+
+    refute has_element?(view, "#person-#{patrick}")
+    assert view |> element("#person-preview") |> render() =~ "p@stripe.com"
+
+    refute view |> element("#people-toolbar-trash") |> render() =~ "preview"
+    refute view |> element("#sort-name") |> render() =~ "preview"
+  end
+
   test "a second person is refused the primary email of the first", %{conn: conn} do
     given("crm.add_person", %{emails: %{primary_email: "brian@airbnb.com"}})
     {:ok, view, _html} = live(signed_in(conn), ~p"/people")

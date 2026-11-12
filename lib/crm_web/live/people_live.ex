@@ -2,7 +2,8 @@ defmodule CrmWeb.PeopleLive do
   @moduledoc """
   The people, as a table: searched by name, email and job title, filtered by company, sorted by
   a column, and the trash, from where a person is restored. A person is added here. A row opens
-  the person in a panel beside the table (`?preview=<id>`), from the row the list answered, and
+  the person in a panel beside the table (`?preview=<id>`), read with `crm.find_person`, so it
+  shows them whatever the list's filters; opening or closing it leaves the list as it is, and
   the panel opens their own page.
   """
 
@@ -29,17 +30,31 @@ defmodule CrmWeb.PeopleLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    {:noreply,
-     socket
-     |> assign(:trash, params["trash"] == "true")
-     |> assign(:q, params["q"] || "")
-     |> assign(:company, Records.blank(params["company"]))
-     |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
-     |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
-     |> assign(:preview, Records.blank(params["preview"]))
-     |> assign(:params, Map.take(params, ~w(q sort dir trash company preview)))
-     |> load()}
+    list = Map.take(params, ~w(q sort dir trash company))
+
+    socket =
+      if socket.assigns[:params] == list,
+        do: socket,
+        else:
+          socket
+          |> assign(:trash, params["trash"] == "true")
+          |> assign(:q, params["q"] || "")
+          |> assign(:company, Records.blank(params["company"]))
+          |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
+          |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
+          |> assign(:params, list)
+          |> load()
+
+    {:noreply, assign(socket, :previewed, previewed(socket, Records.blank(params["preview"])))}
   end
+
+  defp reread(_socket, nil), do: nil
+  defp reread(socket, person), do: previewed(socket, person.person_id)
+
+  defp previewed(_socket, nil), do: nil
+
+  defp previewed(socket, id),
+    do: ContractCall.row(socket, "crm.find_person", %{person_id: id})
 
   defp load(socket) do
     %{trash: trash, q: q, sort: sort, dir: dir, company: company} = socket.assigns
@@ -50,12 +65,7 @@ defmodule CrmWeb.PeopleLive do
       |> Records.search(q, &[Records.person_name(&1), email(&1), &1.job_title])
       |> Records.sort(key(sort, socket.assigns.companies), dir)
 
-    preview = socket.assigns.preview && Enum.find(rows, &(&1.person_id == socket.assigns.preview))
-
-    socket
-    |> assign(:count, length(rows))
-    |> assign(:previewed, preview)
-    |> stream(:people, rows, reset: true)
+    socket |> assign(:count, length(rows)) |> stream(:people, rows, reset: true)
   end
 
   defp key("name", _companies), do: &Records.person_name/1
@@ -100,8 +110,15 @@ defmodule CrmWeb.PeopleLive do
 
   def handle_event("destroy", %{"id" => id}, socket) do
     case ContractCall.command(socket, "crm.destroy_person", %{person_id: id}) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Person deleted for good") |> load()}
-      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Person deleted for good")
+         |> load()
+         |> assign(:previewed, reread(socket, socket.assigns.previewed))}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -338,7 +355,7 @@ defmodule CrmWeb.PeopleLive do
           :if={@previewed}
           person={@previewed}
           company={@companies[@previewed.company_id]}
-          close={path(Map.delete(@params, "preview"))}
+          close={path(@params)}
         />
       </div>
     </Layouts.crm>
