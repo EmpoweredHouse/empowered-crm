@@ -109,6 +109,11 @@ rewrites it. Write this application's own rules below it.
 - **Search, sorting and filters a query does not take are the page's**, over what the query
   answers (`CrmWeb.Live.Records`); a filter that must scale becomes a query parameter, in the
   contract.
+- **A list opens a record in a panel beside it** (`?preview=<id>`, `RecordComponents.preview/1`),
+  as the people and companies lists do. The panel reads its record by the record's own query,
+  never from the list's rows, so a filter cannot hide it; the list's own params (the ones its
+  sort, search and trash links carry) leave `preview` out, and a change of the preview alone
+  leaves the list as it is.
 - **A record's page is a `flush` `Layouts.crm`** whose title names its list as a breadcrumb
   (`back`, `parent`), with its buttons in `actions`, and its content a
   `RecordComponents.record_page/1`: a column of its fields and related records beside its tabs.

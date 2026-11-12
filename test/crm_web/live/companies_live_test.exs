@@ -104,4 +104,32 @@ defmodule CrmWeb.CompaniesLiveTest do
   end
 
   defp member, do: EhOsContract.Actor.credential("member-tim", member_capabilities())
+
+  test "a row opens the company in a panel, with its people and opportunities", %{conn: conn} do
+    airbnb =
+      given(
+        "crm.add_company",
+        %{name: "Airbnb", domain_name: %{primary_link_url: "airbnb.com"}},
+        :company_id
+      )
+
+    given("crm.add_person", %{name: %{first_name: "Brian"}, company_id: airbnb}, :person_id)
+    given("crm.create_opportunity", %{name: "Renewal", company_id: airbnb})
+
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies")
+    refute has_element?(view, "#company-preview")
+
+    view |> element("#company-#{airbnb} > td:first-child") |> render_click()
+    assert_patch(view, ~p"/companies?preview=#{airbnb}")
+
+    panel = view |> element("#company-preview") |> render()
+    assert panel =~ "airbnb.com"
+    assert panel =~ "Brian"
+    assert panel =~ "Renewal"
+    assert has_element?(view, ~s(#preview-open[href="/companies/#{airbnb}"]))
+    refute view |> element("#companies-toolbar-trash") |> render() =~ "preview"
+
+    view |> element("#preview-close") |> render_click()
+    refute has_element?(view, "#company-preview")
+  end
 end

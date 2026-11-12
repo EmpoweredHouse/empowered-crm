@@ -1,7 +1,10 @@
 defmodule CrmWeb.CompaniesLive do
   @moduledoc """
   The companies, as a table: searched by name and domain, sorted by a column, and the trash,
-  from where a company is restored. A company is added here, and opened on its own page.
+  from where a company is restored. A company is added here. A row opens the company in a panel
+  beside the table (`?preview=<id>`), with its people and opportunities, each read for that
+  company alone; opening or closing it leaves the list as it is, and the panel opens the
+  company's own page.
   """
 
   use CrmWeb, :live_view
@@ -23,14 +26,39 @@ defmodule CrmWeb.CompaniesLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    {:noreply,
-     socket
-     |> assign(:trash, params["trash"] == "true")
-     |> assign(:q, params["q"] || "")
-     |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
-     |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
-     |> assign(:params, Map.take(params, ~w(q sort dir trash)))
-     |> load()}
+    list = Map.take(params, ~w(q sort dir trash))
+
+    socket =
+      if socket.assigns[:params] == list,
+        do: socket,
+        else:
+          socket
+          |> assign(:trash, params["trash"] == "true")
+          |> assign(:q, params["q"] || "")
+          |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
+          |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
+          |> assign(:params, list)
+          |> load()
+
+    {:noreply, preview(socket, Records.blank(params["preview"]))}
+  end
+
+  # The company the panel shows, with its people and opportunities: nothing when it is closed,
+  # or when the company is gone.
+  defp preview(socket, nil), do: assign(socket, :previewed, nil)
+
+  defp preview(socket, id) do
+    case ContractCall.row(socket, "crm.find_company", %{company_id: id}) do
+      nil ->
+        assign(socket, :previewed, nil)
+
+      company ->
+        assign(socket, :previewed, %{
+          company: company,
+          people: ContractCall.rows(socket, "crm.list_people", %{company_id: id}),
+          opportunities: ContractCall.rows(socket, "crm.list_opportunities", %{company_id: id})
+        })
+    end
   end
 
   defp load(socket) do
@@ -88,8 +116,15 @@ defmodule CrmWeb.CompaniesLive do
 
   def handle_event("destroy", %{"id" => id}, socket) do
     case ContractCall.command(socket, "crm.destroy_company", %{company_id: id}) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Company deleted for good") |> load()}
-      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Company deleted for good")
+         |> load()
+         |> preview(socket.assigns.previewed && socket.assigns.previewed.company.company_id)}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -164,50 +199,113 @@ defmodule CrmWeb.CompaniesLive do
         {if(@trash, do: "The trash is empty.", else: "No companies match.")}
       </.empty>
 
-      <.table
-        :if={@count > 0}
-        id="companies"
-        rows={@streams.companies}
-        sorting={%{sort: @sort, dir: @dir, path: ~p"/companies", params: @params}}
-        row_click={fn {_id, c} -> JS.navigate(~p"/companies/#{c.company_id}") end}
-      >
-        <:col :let={{_id, company}} label="Name" sort="name">
-          <.record_name name={Records.name(company.name, "Unnamed company")} />
-        </:col>
-        <:col :let={{_id, company}} label="Domain" sort="domain">
-          <span class="text-fg-secondary">{Records.url(company.domain_name)}</span>
-        </:col>
-        <:col :let={{_id, company}} label="Annual revenue" num>
-          {Records.money(company.annual_revenue)}
-        </:col>
-        <:col :let={{_id, company}} label="Account owner" sort="owner">
-          <.member id={company.account_owner_id} />
-        </:col>
-        <:col :let={{_id, company}} label="Added" sort="added" num>
-          {Records.day(company.added_at)}
-        </:col>
-        <:action :let={{_id, company}}>
-          <.button
-            :if={@trash && ContractCall.can?(@actor, "crm.restore_company")}
-            id={"restore-#{company.company_id}"}
-            phx-click="restore"
-            phx-value-id={company.company_id}
-            class="btn btn-sm"
+      <div :if={@count > 0} class="flex flex-wrap items-start gap-4">
+        <div class="min-w-0 flex-[999_1_480px]">
+          <.table
+            :if={@count > 0}
+            id="companies"
+            rows={@streams.companies}
+            sorting={%{sort: @sort, dir: @dir, path: ~p"/companies", params: @params}}
+            row_click={fn {_id, c} -> JS.patch(path(Map.put(@params, "preview", c.company_id))) end}
           >
-            Restore
-          </.button>
-          <.button
-            :if={@trash && ContractCall.can?(@actor, "crm.destroy_company")}
-            id={"destroy-#{company.company_id}"}
-            phx-click="destroy"
-            phx-value-id={company.company_id}
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-sm btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:action>
-      </.table>
+            <:col :let={{_id, company}} label="Name" sort="name">
+              <.record_name name={Records.name(company.name, "Unnamed company")} />
+            </:col>
+            <:col :let={{_id, company}} label="Domain" sort="domain">
+              <span class="text-fg-secondary">{Records.url(company.domain_name)}</span>
+            </:col>
+            <:col :let={{_id, company}} label="Annual revenue" num>
+              {Records.money(company.annual_revenue)}
+            </:col>
+            <:col :let={{_id, company}} label="Account owner" sort="owner">
+              <.member id={company.account_owner_id} />
+            </:col>
+            <:col :let={{_id, company}} label="Added" sort="added" num>
+              {Records.day(company.added_at)}
+            </:col>
+            <:action :let={{_id, company}}>
+              <.button
+                :if={@trash && ContractCall.can?(@actor, "crm.restore_company")}
+                id={"restore-#{company.company_id}"}
+                phx-click="restore"
+                phx-value-id={company.company_id}
+                class="btn btn-sm"
+              >
+                Restore
+              </.button>
+              <.button
+                :if={@trash && ContractCall.can?(@actor, "crm.destroy_company")}
+                id={"destroy-#{company.company_id}"}
+                phx-click="destroy"
+                phx-value-id={company.company_id}
+                data-confirm="Delete this for good? It cannot be restored."
+                class="btn btn-sm btn-error btn-soft"
+              >
+                Delete for good
+              </.button>
+            </:action>
+          </.table>
+        </div>
+        <.preview
+          :if={@previewed}
+          id="company-preview"
+          label="Company details"
+          name={Records.name(@previewed.company.name, "Unnamed company")}
+          open={~p"/companies/#{@previewed.company.company_id}"}
+          close={path(@params)}
+        >
+          <:field icon="hero-globe-alt" label="Domain">
+            {Records.url(@previewed.company.domain_name)}
+          </:field>
+          <:field icon="hero-link" label="LinkedIn">
+            {Records.url(@previewed.company.linkedin_link)}
+          </:field>
+          <:field icon="hero-banknotes" label="Revenue">
+            <span class="tabular-nums">{Records.money(@previewed.company.annual_revenue)}</span>
+          </:field>
+          <:field icon="hero-user-circle" label="Account owner">
+            <.member id={@previewed.company.account_owner_id} />
+          </:field>
+          <:field icon="hero-calendar" label="Added">
+            <span class="tabular-nums">{Records.day(@previewed.company.added_at)}</span>
+          </:field>
+          <:section label="People" count={length(@previewed.people)}>
+            <p :if={@previewed.people == []} class="text-fg-tertiary">Nobody works here yet.</p>
+            <div class="flex flex-wrap gap-1.5">
+              <.link
+                :for={person <- @previewed.people}
+                navigate={~p"/people/#{person.person_id}"}
+                class="inline-flex h-7 items-center gap-2 rounded-[6px] bg-surface-1 px-2 hover:bg-canvas"
+              >
+                <.initial label={Records.person_name(person)} shape={:round} />
+                {Records.person_name(person)}
+                <span :if={person.job_title} class="text-[12px] text-fg-tertiary">
+                  {person.job_title}
+                </span>
+              </.link>
+            </div>
+          </:section>
+          <:section label="Opportunities" count={length(@previewed.opportunities)}>
+            <p :if={@previewed.opportunities == []} class="text-fg-tertiary">
+              No opportunities yet.
+            </p>
+            <.link
+              :for={opportunity <- @previewed.opportunities}
+              navigate={~p"/opportunities/#{opportunity.opportunity_id}"}
+              class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 rounded-[8px] border border-line-faint px-3 py-2.5 hover:border-line-strong"
+            >
+              <span class="truncate font-medium">
+                {Records.name(opportunity.name, "Unnamed opportunity")}
+              </span>
+              <span class="tabular-nums">{Records.money(opportunity.amount)}</span>
+              <span class="text-[12px] tabular-nums text-fg-tertiary">
+                {opportunity.close_date && "Close #{Records.day(opportunity.close_date)}"}
+              </span>
+              <.chip>{CrmWeb.Live.Labels.stage(opportunity.stage)}</.chip>
+            </.link>
+          </:section>
+        </.preview>
+      </div>
     </Layouts.crm>
     """
   end
