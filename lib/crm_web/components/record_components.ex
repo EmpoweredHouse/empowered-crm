@@ -2,7 +2,7 @@ defmodule CrmWeb.RecordComponents do
   @moduledoc """
   The pieces the CRM's pages are made of: a table's toolbar (search, filters, the trash), a
   switch between views, a record's name with its initial, a chip, a workspace member, a panel
-  for a form, a record page's title, an empty list.
+  for a form, a record's page and its pieces, an empty list.
   """
 
   use Phoenix.Component
@@ -300,25 +300,6 @@ defmodule CrmWeb.RecordComponents do
     ~H"""
     <div id={@id} class={["rounded-xl border border-line-faint bg-surface-3", @class]} {@rest}>
       {render_slot(@inner_block)}
-    </div>
-    """
-  end
-
-  @doc "A record page's title, with a badge when the record is in the trash."
-  attr :title, :string, required: true
-  attr :eyebrow, :string, required: true
-  attr :deleted, :boolean, default: false
-  slot :actions
-
-  def record_title(assigns) do
-    ~H"""
-    <div class="flex flex-wrap items-start justify-between gap-4">
-      <div class="space-y-1">
-        <p class="eh-eyebrow">{@eyebrow}</p>
-        <h1 id="record-title" class="eh-section-title">{@title}</h1>
-        <span :if={@deleted} id="record-in-trash" class="badge badge-error">In the trash</span>
-      </div>
-      <div class="flex flex-wrap gap-2">{render_slot(@actions)}</div>
     </div>
     """
   end
