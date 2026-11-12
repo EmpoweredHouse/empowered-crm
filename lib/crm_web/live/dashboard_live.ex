@@ -165,9 +165,9 @@ defmodule CrmWeb.DashboardLive do
   end
 
   defp span(%{width: 1}), do: "lg:col-span-1"
-  defp span(%{width: 3}), do: "lg:col-span-3"
-  defp span(%{width: 4}), do: "lg:col-span-4"
-  defp span(_widget), do: "lg:col-span-2"
+  defp span(%{width: 3}), do: "md:col-span-2 lg:col-span-3"
+  defp span(%{width: 4}), do: "md:col-span-2 lg:col-span-4"
+  defp span(_widget), do: "md:col-span-2 lg:col-span-2"
 
   defp list_label("crm.list_" <> object), do: String.capitalize(object)
   defp list_label(other), do: other
@@ -181,122 +181,132 @@ defmodule CrmWeb.DashboardLive do
 
     ~H"""
     <Layouts.crm flash={@flash} current={:dashboards} favorites={@favorites}>
-      <.record_title
-        eyebrow="Dashboard"
-        title={Records.name(@dashboard.title, "Untitled dashboard")}
-        deleted={@deleted}
-      >
-        <:actions>
-          <.favorite_button kind="dashboard" id={@dashboard_id} favorites={@favorite_keys} />
-          <.button
-            :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_dashboard")}
-            id="edit-dashboard"
-            phx-click="edit"
-          >
-            Edit
-          </.button>
-          <.button
-            :if={!@deleted && ContractCall.can?(@actor, "crm.delete_dashboard")}
-            id="delete-dashboard"
-            phx-click="delete"
-            data-confirm="Delete this dashboard to the trash?"
-          >
-            Delete
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.restore_dashboard")}
-            id="restore-dashboard"
-            phx-click="restore"
-            variant="primary"
-          >
-            Restore
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.destroy_dashboard")}
-            id="destroy-dashboard"
-            phx-click="destroy"
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:actions>
-      </.record_title>
-
-      <section
-        :if={@editing}
-        id="dashboard-editor"
-        class="space-y-4 rounded border border-line-faint bg-surface-1 p-4"
-      >
-        <.form for={@title_form} id="dashboard-form" phx-submit="save" class="flex items-end gap-2">
-          <.input field={@title_form[:title]} label="Title" />
-          <.button id="dashboard-save" variant="primary">Save</.button>
-          <.button type="button" phx-click="cancel">Cancel</.button>
-        </.form>
-
-        <.form
-          for={@widget_form}
-          id="widget-form"
-          phx-change="widget_change"
-          phx-submit="add_widget"
-          class="grid gap-2 sm:grid-cols-3"
+      <:title icon="hero-chart-bar" back={~p"/dashboards"} parent="Dashboards">
+        <span id="record-title">{Records.name(@dashboard.title, "Untitled dashboard")}</span>
+      </:title>
+      <:actions>
+        <span :if={@deleted} id="record-in-trash" class="badge badge-error">In the trash</span>
+        <.favorite_button kind="dashboard" id={@dashboard_id} favorites={@favorite_keys} />
+        <.button
+          :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_dashboard")}
+          id="edit-dashboard"
+          phx-click="edit"
         >
-          <.input field={@widget_form[:title]} label="Widget" />
-          <.input
-            field={@widget_form[:kind]}
-            type="select"
-            label="Shown as"
-            options={Labels.options(:widget_kind)}
-          />
-          <.input
-            field={@widget_form[:query]}
-            type="select"
-            label="List"
-            options={for {name, _} <- @choices, do: {list_label(name), name}}
-          />
-          <.input
-            field={@widget_form[:group_by]}
-            type="select"
-            label="Grouped by"
-            options={[{"Nothing", ""} | Enum.map(@groupable, &{&1, &1})]}
-          />
-          <.input
-            field={@widget_form[:parameters]}
-            label="Filter, as JSON"
-            placeholder={~s({"stage": "customer"})}
-          />
-          <.input
-            field={@widget_form[:width]}
-            type="select"
-            label="Width"
-            options={["1", "2", "3", "4"]}
-          />
-          <div class="sm:col-span-3">
-            <.button id="widget-add">Add the widget</.button>
+          <.icon name="hero-pencil-square" /> Edit
+        </.button>
+        <.button
+          :if={!@deleted && ContractCall.can?(@actor, "crm.delete_dashboard")}
+          id="delete-dashboard"
+          phx-click="delete"
+          data-confirm="Delete this dashboard to the trash?"
+          class="btn btn-ghost"
+        >
+          <.icon name="hero-trash" /> Delete
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.restore_dashboard")}
+          id="restore-dashboard"
+          phx-click="restore"
+          variant="primary"
+        >
+          Restore
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.destroy_dashboard")}
+          id="destroy-dashboard"
+          phx-click="destroy"
+          data-confirm="Delete this for good? It cannot be restored."
+          class="btn btn-error btn-soft"
+        >
+          Delete for good
+        </.button>
+      </:actions>
+
+      <.panel :if={@editing} id="dashboard-editor" class="flex flex-col gap-4 p-4">
+        <.form
+          for={@title_form}
+          id="dashboard-form"
+          phx-submit="save"
+          class="flex flex-wrap items-end gap-3"
+        >
+          <div class="min-w-64 flex-1"><.input field={@title_form[:title]} label="Title" /></div>
+          <div class="flex gap-2 pb-3">
+            <.button id="dashboard-save" variant="primary">Save</.button>
+            <.button type="button" phx-click="cancel">Cancel</.button>
           </div>
         </.form>
-      </section>
+
+        <div class="border-t border-line-faint pt-4">
+          <h2 class="mb-2 text-[14px] font-medium">Add a widget</h2>
+          <.form
+            for={@widget_form}
+            id="widget-form"
+            phx-change="widget_change"
+            phx-submit="add_widget"
+            class="grid gap-x-4 sm:grid-cols-3"
+          >
+            <.input field={@widget_form[:title]} label="Widget" />
+            <.input
+              field={@widget_form[:kind]}
+              type="select"
+              label="Shown as"
+              options={Labels.options(:widget_kind)}
+            />
+            <.input
+              field={@widget_form[:query]}
+              type="select"
+              label="List"
+              options={for {name, _} <- @choices, do: {list_label(name), name}}
+            />
+            <.input
+              field={@widget_form[:group_by]}
+              type="select"
+              label="Grouped by"
+              options={[{"Nothing", ""} | Enum.map(@groupable, &{&1, &1})]}
+            />
+            <.input
+              field={@widget_form[:parameters]}
+              label="Filter, as JSON"
+              placeholder={~s({"stage": "customer"})}
+            />
+            <.input
+              field={@widget_form[:width]}
+              type="select"
+              label="Width"
+              options={["1", "2", "3", "4"]}
+            />
+            <div class="pt-1 sm:col-span-3">
+              <.button id="widget-add"><.icon name="hero-plus" /> Add the widget</.button>
+            </div>
+          </.form>
+        </div>
+      </.panel>
 
       <.empty :if={@widgets == []} id="widgets-empty">This dashboard has no widget yet.</.empty>
 
-      <div id="widgets" class="grid gap-4 lg:grid-cols-4">
-        <article
+      <div id="widgets" class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <.panel
           :for={{{widget, shown}, index} <- Enum.with_index(Enum.zip(@widgets, @shown))}
           id={"widget-#{index}"}
-          class={["space-y-3 rounded border border-line-faint bg-surface-1 p-4", span(widget)]}
+          class={["flex min-w-0 flex-col gap-3.5 p-4", span(widget)]}
         >
-          <header class="flex items-start justify-between gap-2">
-            <div>
-              <h2 class="eh-h3">{widget.title}</h2>
-              <p class="eh-caption text-fg-tertiary">{list_label(widget.query)}</p>
-            </div>
-            <div :if={@editing} class="flex gap-1">
+          <header class="flex items-center gap-2">
+            <h2 :if={widget.kind != :number} class="min-w-0 flex-1 truncate font-medium">
+              {widget.title}
+            </h2>
+            <.mono_label :if={widget.kind == :number} class="min-w-0 flex-1 truncate">
+              {widget.title}
+            </.mono_label>
+            <.mono_label :if={widget.kind != :number}>
+              {Labels.label(:widget_kind, widget.kind)} · {list_label(widget.query)}
+            </.mono_label>
+            <div :if={@editing} class="flex gap-0.5">
               <button
                 type="button"
                 phx-click="move_widget"
                 phx-value-index={index}
                 phx-value-by="-1"
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-xs btn-square"
                 aria-label="Move up"
               >
                 <.icon name="hero-arrow-up-micro" class="size-3" />
@@ -306,7 +316,7 @@ defmodule CrmWeb.DashboardLive do
                 phx-click="move_widget"
                 phx-value-index={index}
                 phx-value-by="1"
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-xs btn-square"
                 aria-label="Move down"
               >
                 <.icon name="hero-arrow-down-micro" class="size-3" />
@@ -316,7 +326,7 @@ defmodule CrmWeb.DashboardLive do
                 type="button"
                 phx-click="remove_widget"
                 phx-value-index={index}
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-xs btn-square"
                 aria-label="Remove"
               >
                 <.icon name="hero-x-mark-micro" class="size-3" />
@@ -324,37 +334,59 @@ defmodule CrmWeb.DashboardLive do
             </div>
           </header>
 
-          <p :if={!shown.ok} id={"widget-#{index}-refused"} class="eh-body text-fg-tertiary">
+          <p :if={!shown.ok} id={"widget-#{index}-refused"} class="text-fg-tertiary">
             {shown.message}
           </p>
           <%= if shown.ok do %>
-            <p :if={widget.kind == :number} id={"widget-#{index}-total"} class="eh-display">
-              {shown.total}
-            </p>
-            <ul :if={widget.kind == :bar} id={"widget-#{index}-bars"} class="space-y-1">
-              <li :for={{label, count} <- shown.groups} class="space-y-0.5">
-                <div class="flex justify-between eh-caption">
-                  <span>{label}</span><span>{count}</span>
-                </div>
-                <div class="h-2 rounded bg-surface-2">
-                  <div class="h-2 rounded bg-accent" style={"width: #{percent(count, shown.total)}%"}>
-                  </div>
-                </div>
+            <div :if={widget.kind == :number} class="flex flex-col gap-1">
+              <span
+                id={"widget-#{index}-total"}
+                class="text-[30px] leading-tight font-medium tracking-[-.02em]"
+              >
+                {shown.total}
+              </span>
+              <span class="text-[12px] text-fg-secondary">{list_label(widget.query)}</span>
+            </div>
+            <ul :if={widget.kind == :bar} id={"widget-#{index}-bars"} class="flex flex-col gap-2">
+              <li
+                :for={{label, count} <- shown.groups}
+                class="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_3rem] items-center gap-2.5"
+              >
+                <span class="truncate text-fg-secondary">{label}</span>
+                <span class="h-[18px] overflow-hidden rounded-[2px] bg-canvas">
+                  <span
+                    class="block h-full bg-fg"
+                    style={"width: #{percent(count, max_count(shown.groups))}%"}
+                  ></span>
+                </span>
+                <span class="text-right font-mono text-[12px]">{count}</span>
               </li>
             </ul>
-            <table :if={widget.kind == :table} id={"widget-#{index}-table"} class="table table-sm">
+            <table :if={widget.kind == :table} id={"widget-#{index}-table"} class="w-full">
+              <thead :if={shown.groups != []}>
+                <tr>
+                  <th class="border-b border-line-soft py-1.5 text-left">
+                    <.mono_label>Group</.mono_label>
+                  </th>
+                  <th class="border-b border-line-soft py-1.5 text-right">
+                    <.mono_label>Count</.mono_label>
+                  </th>
+                </tr>
+              </thead>
               <tbody>
                 <tr :for={{label, count} <- shown.groups}>
-                  <td>{label}</td>
-                  <td class="text-right">{count}</td>
+                  <td class="border-b border-line-faint py-2.5 font-medium">{label}</td>
+                  <td class="border-b border-line-faint py-2.5 text-right font-mono text-[12px]">
+                    {count}
+                  </td>
                 </tr>
                 <tr :for={name <- if(shown.groups == [], do: shown.rows, else: [])}>
-                  <td colspan="2">{name}</td>
+                  <td colspan="2" class="border-b border-line-faint py-2.5">{name}</td>
                 </tr>
               </tbody>
             </table>
           <% end %>
-        </article>
+        </.panel>
       </div>
     </Layouts.crm>
     """
@@ -367,4 +399,8 @@ defmodule CrmWeb.DashboardLive do
 
   defp percent(_count, 0), do: 0
   defp percent(count, total), do: round(count * 100 / total)
+
+  # The longest bar fills its track, as the canvas draws a bar chart.
+  defp max_count([]), do: 0
+  defp max_count(groups), do: groups |> Enum.map(&elem(&1, 1)) |> Enum.max()
 end
