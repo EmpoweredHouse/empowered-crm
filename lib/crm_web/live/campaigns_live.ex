@@ -55,6 +55,8 @@ defmodule CrmWeb.CampaignsLive do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :list_names, Map.new(assigns.lists, &{&1.list_id, &1.name}))
+
     ~H"""
     <Layouts.crm flash={@flash} current={:campaigns} favorites={@favorites}>
       <:title icon="hero-paper-airplane" count={length(@campaigns)}>Campaigns</:title>
@@ -94,8 +96,8 @@ defmodule CrmWeb.CampaignsLive do
             class="flex flex-col py-1.5 hover:underline"
           >
             <span class="font-medium">{c.name}</span>
-            <span :if={list_name(@lists, c.list_id)} class="text-[12px] text-fg-tertiary">
-              {list_name(@lists, c.list_id)}
+            <span :if={@list_names[c.list_id]} class="text-[12px] text-fg-tertiary">
+              {@list_names[c.list_id]}
             </span>
           </.link>
         </:col>
@@ -193,11 +195,6 @@ defmodule CrmWeb.CampaignsLive do
     </Layouts.crm>
     """
   end
-
-  defp list_name(_lists, nil), do: nil
-
-  defp list_name(lists, id),
-    do: Enum.find_value(lists, &(&1.list_id == id && &1.name))
 
   @doc "A campaign's status, with a mark of how it stands: lime once sent, coral when it went wrong."
   attr :status, :atom, required: true

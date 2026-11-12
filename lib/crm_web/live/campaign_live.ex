@@ -226,7 +226,7 @@ defmodule CrmWeb.CampaignLive do
             <.chip>{Labels.label(:delivery_state, d.state)}</.chip>
           </:col>
           <:col :let={d} label="Why">
-            <span class="text-fg-secondary">
+            <span class="block min-w-56 whitespace-normal text-fg-secondary">
               {(d.reason && Labels.label(:skip_reason, d.reason)) || d.failure}
             </span>
           </:col>

@@ -347,21 +347,7 @@ defmodule CrmWeb.DashboardLive do
               </span>
               <span class="text-[12px] text-fg-secondary">{list_label(widget.query)}</span>
             </div>
-            <ul :if={widget.kind == :bar} id={"widget-#{index}-bars"} class="flex flex-col gap-2">
-              <li
-                :for={{label, count} <- shown.groups}
-                class="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_3rem] items-center gap-2.5"
-              >
-                <span class="truncate text-fg-secondary">{label}</span>
-                <span class="h-[18px] overflow-hidden rounded-[2px] bg-canvas">
-                  <span
-                    class="block h-full bg-fg"
-                    style={"width: #{percent(count, max_count(shown.groups))}%"}
-                  ></span>
-                </span>
-                <span class="text-right text-[12px] tabular-nums">{count}</span>
-              </li>
-            </ul>
+            <.bars :if={widget.kind == :bar} id={"widget-#{index}-bars"} groups={shown.groups} />
             <table :if={widget.kind == :table} id={"widget-#{index}-table"} class="w-full">
               <thead :if={shown.groups != []}>
                 <tr>
@@ -401,6 +387,27 @@ defmodule CrmWeb.DashboardLive do
   defp percent(count, total), do: round(count * 100 / total)
 
   # The longest bar fills its track, as the canvas draws a bar chart.
-  defp max_count([]), do: 0
-  defp max_count(groups), do: groups |> Enum.map(&elem(&1, 1)) |> Enum.max()
+  attr :id, :string, required: true
+  attr :groups, :list, required: true, doc: "`{label, count}`, the largest first"
+
+  # A widget's bars: the longest fills its track, as the canvas draws a bar chart.
+  defp bars(assigns) do
+    assigns =
+      assign(assigns, :longest, assigns.groups |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end))
+
+    ~H"""
+    <ul id={@id} class="flex flex-col gap-2">
+      <li
+        :for={{label, count} <- @groups}
+        class="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_3rem] items-center gap-2.5"
+      >
+        <span class="truncate text-fg-secondary">{label}</span>
+        <span class="h-[18px] overflow-hidden rounded-[2px] bg-canvas">
+          <span class="block h-full bg-fg" style={"width: #{percent(count, @longest)}%"}></span>
+        </span>
+        <span class="text-right text-[12px] tabular-nums">{count}</span>
+      </li>
+    </ul>
+    """
+  end
 end
