@@ -126,7 +126,8 @@ defmodule CrmWeb.Layouts do
         class="flex shrink-0 flex-col gap-3 border-b border-line-faint bg-surface-1 px-2.5 py-3 md:w-60 md:gap-4 md:border-r md:border-b-0"
       >
         <.link
-          navigate={~p"/companies"}
+          id="home"
+          href="/"
           class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
         >
           <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -145,20 +146,22 @@ defmodule CrmWeb.Layouts do
           Crm
         </.link>
 
-        <div :if={@favorites != []} id="favorites" class="hidden flex-col gap-0.5 md:flex">
-          <p class="px-2 py-1 font-mono text-[11px] font-medium tracking-[.06em] text-fg-tertiary">
+        <div :if={@favorites != []} id="favorites" class="flex flex-col gap-0.5">
+          <p class="hidden px-2 py-1 font-mono text-[11px] font-medium tracking-[.06em] text-fg-tertiary md:block">
             FAVORITES
           </p>
-          <.link
-            :for={favorite <- @favorites}
-            navigate={favorite.path}
-            class="flex min-h-8 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg"
-          >
-            <span class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium">
-              {CrmWeb.RecordComponents.first_letter(favorite.label)}
-            </span>
-            <span class="truncate">{favorite.label}</span>
-          </.link>
+          <div class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
+            <.link
+              :for={favorite <- @favorites}
+              navigate={favorite.path}
+              class="flex min-h-8 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg md:max-w-full"
+            >
+              <span class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium">
+                {CrmWeb.RecordComponents.first_letter(favorite.label)}
+              </span>
+              <span class="truncate">{favorite.label}</span>
+            </.link>
+          </div>
         </div>
 
         <div class="flex flex-col gap-0.5">
