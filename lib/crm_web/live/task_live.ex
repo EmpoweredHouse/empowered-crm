@@ -265,7 +265,7 @@ defmodule CrmWeb.TaskLive do
           </.panel>
 
           <.panel :if={!@editing} class="flex flex-col gap-2 p-5">
-            <.mono_label>Details</.mono_label>
+            <.group_label>Details</.group_label>
             <p
               id="task-body"
               class="max-w-[70ch] whitespace-pre-wrap leading-relaxed"

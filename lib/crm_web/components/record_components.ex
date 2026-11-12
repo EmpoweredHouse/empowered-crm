@@ -243,7 +243,7 @@ defmodule CrmWeb.RecordComponents do
   def fields(assigns) do
     ~H"""
     <div class="flex flex-col">
-      <.mono_label class="px-2 pb-1.5">{@heading}</.mono_label>
+      <.group_label class="px-2 pb-1.5">{@heading}</.group_label>
       <dl class="flex flex-col">
         <div :for={field <- @field} class={field_row()}>
           <dt class="flex items-center gap-2 text-fg-tertiary">
@@ -316,7 +316,7 @@ defmodule CrmWeb.RecordComponents do
         </.link>
       </header>
       <div class="flex flex-col px-3 py-4">
-        <.mono_label class="px-2 pb-1.5">Fields</.mono_label>
+        <.group_label class="px-2 pb-1.5">Fields</.group_label>
         <dl class="flex flex-col">
           <div :for={field <- @field} class={field_row()}>
             <dt class="flex items-center gap-2 text-fg-tertiary">
@@ -332,10 +332,10 @@ defmodule CrmWeb.RecordComponents do
         :for={section <- @section}
         class="flex flex-col gap-2 border-t border-line-faint px-5 py-4"
       >
-        <.mono_label>
+        <.group_label>
           {section.label}
           <span :if={section[:count]} class="tabular-nums">{section.count}</span>
-        </.mono_label>
+        </.group_label>
         {render_slot(section)}
       </section>
     </aside>
@@ -369,9 +369,9 @@ defmodule CrmWeb.RecordComponents do
   def related(assigns) do
     ~H"""
     <section id={@id} class="flex flex-col gap-1">
-      <.mono_label class="px-2 pb-1">
+      <.group_label class="px-2 pb-1">
         {@label} <span class="tabular-nums">{@count}</span>
-      </.mono_label>
+      </.group_label>
       {render_slot(@inner_block)}
     </section>
     """
@@ -381,7 +381,7 @@ defmodule CrmWeb.RecordComponents do
   attr :class, :any, default: nil
   slot :inner_block, required: true
 
-  def mono_label(assigns) do
+  def group_label(assigns) do
     ~H"""
     <p class={[
       "text-[12px] font-medium text-fg-tertiary",

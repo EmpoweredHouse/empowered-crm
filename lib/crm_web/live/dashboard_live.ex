@@ -294,12 +294,12 @@ defmodule CrmWeb.DashboardLive do
             <h2 :if={widget.kind != :number} class="min-w-0 flex-1 truncate font-medium">
               {widget.title}
             </h2>
-            <.mono_label :if={widget.kind == :number} class="min-w-0 flex-1 truncate">
+            <.group_label :if={widget.kind == :number} class="min-w-0 flex-1 truncate">
               {widget.title}
-            </.mono_label>
-            <.mono_label :if={widget.kind != :number}>
+            </.group_label>
+            <.group_label :if={widget.kind != :number}>
               {list_label(widget.query)}
-            </.mono_label>
+            </.group_label>
             <div :if={@editing} class="flex gap-0.5">
               <button
                 type="button"
@@ -352,10 +352,10 @@ defmodule CrmWeb.DashboardLive do
               <thead :if={shown.groups != []}>
                 <tr>
                   <th class="border-b border-line-soft py-1.5 text-left">
-                    <.mono_label>Group</.mono_label>
+                    <.group_label>Group</.group_label>
                   </th>
                   <th class="border-b border-line-soft py-1.5 text-right">
-                    <.mono_label>Count</.mono_label>
+                    <.group_label>Count</.group_label>
                   </th>
                 </tr>
               </thead>
@@ -386,7 +386,6 @@ defmodule CrmWeb.DashboardLive do
   defp percent(_count, 0), do: 0
   defp percent(count, total), do: round(count * 100 / total)
 
-  # The longest bar fills its track, as the canvas draws a bar chart.
   attr :id, :string, required: true
   attr :groups, :list, required: true, doc: "`{label, count}`, the largest first"
 

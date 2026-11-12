@@ -123,7 +123,7 @@ defmodule CrmWeb.AccountsSettingsLive do
           aria-label="Settings"
           class="flex w-full shrink-0 flex-col gap-0.5 border-b border-line-faint bg-surface-1 px-3 py-5 md:w-56 md:border-r md:border-b-0"
         >
-          <.mono_label class="px-2.5 pb-1">Your accounts</.mono_label>
+          <.group_label class="px-2.5 pb-1">Your accounts</.group_label>
           <.link
             id="settings-accounts"
             navigate={~p"/settings/accounts"}
@@ -205,7 +205,7 @@ defmodule CrmWeb.AccountsSettingsLive do
                 class="flex flex-col p-4 md:border-r md:border-line-faint"
               >
                 <input type="hidden" name="account" value={account.connected_account_id} />
-                <.mono_label class="mb-1">Email</.mono_label>
+                <.group_label class="mb-1">Email</.group_label>
                 <.input
                   type="select"
                   name="visibility"
@@ -245,7 +245,7 @@ defmodule CrmWeb.AccountsSettingsLive do
                 class="flex flex-col border-t border-line-faint p-4 md:border-t-0"
               >
                 <input type="hidden" name="account" value={account.connected_account_id} />
-                <.mono_label class="mb-1">Calendar</.mono_label>
+                <.group_label class="mb-1">Calendar</.group_label>
                 <.input
                   type="select"
                   name="visibility"
@@ -275,9 +275,9 @@ defmodule CrmWeb.AccountsSettingsLive do
 
           <.panel id="blocklist" class="flex flex-col gap-3 p-4">
             <div class="flex flex-wrap items-center gap-3">
-              <.mono_label class="flex-1">
+              <.group_label class="flex-1">
                 Never imported from <span class="tabular-nums">{length(@blocklist)}</span>
-              </.mono_label>
+              </.group_label>
               <.form
                 :if={ContractCall.can?(@actor, "crm.block_handle")}
                 for={@block_form}

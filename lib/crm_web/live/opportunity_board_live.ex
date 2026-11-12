@@ -57,16 +57,16 @@ defmodule CrmWeb.OpportunityBoardLive do
         "—"
 
       amounts ->
-        case amounts |> Enum.map(&Records.get(&1, :currency_code)) |> Enum.uniq() do
-          [code] ->
-            micros = amounts |> Enum.map(&Records.get(&1, :amount_micros)) |> Enum.sum()
-            Records.money(%{amount_micros: micros, currency_code: code})
-
-          _several ->
-            "Several currencies"
-        end
+        sum(amounts, amounts |> Enum.map(&Records.get(&1, :currency_code)) |> Enum.uniq())
     end
   end
+
+  defp sum(amounts, [code]) do
+    micros = amounts |> Enum.map(&Records.get(&1, :amount_micros)) |> Enum.sum()
+    Records.money(%{amount_micros: micros, currency_code: code})
+  end
+
+  defp sum(_amounts, _several), do: "Several currencies"
 
   @impl true
   def handle_event("move", %{"opportunity_id" => id, "stage" => stage}, socket) do
@@ -133,13 +133,13 @@ defmodule CrmWeb.OpportunityBoardLive do
         <dl id="board-summary" class="flex flex-wrap gap-x-10 gap-y-2">
           <div class="flex flex-col gap-1">
             <dt>
-              <.mono_label>Opportunities</.mono_label>
+              <.group_label>Opportunities</.group_label>
             </dt>
             <dd class="text-[22px] font-medium tracking-[-.01em]">{@summary.count}</dd>
           </div>
           <div class="flex flex-col gap-1">
             <dt>
-              <.mono_label>Total amount</.mono_label>
+              <.group_label>Total amount</.group_label>
             </dt>
             <dd class="text-[22px] font-medium tracking-[-.01em]">
               {@summary.total}

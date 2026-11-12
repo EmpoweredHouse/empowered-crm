@@ -236,7 +236,7 @@ defmodule CrmWeb.WorkflowLive do
           class="flex min-w-0 flex-[1_1_340px] flex-col border-t border-line-soft bg-surface-3 md:max-w-[380px] md:border-t-0 md:border-l"
         >
           <div class="flex flex-col gap-1 border-b border-line-faint p-4">
-            <.mono_label>Draft</.mono_label>
+            <.group_label>Draft</.group_label>
             <h2 class="text-[17px] font-medium">Its trigger and steps</h2>
           </div>
           <.form
@@ -245,7 +245,7 @@ defmodule CrmWeb.WorkflowLive do
             phx-submit="trigger"
             class="flex flex-col border-b border-line-faint p-4"
           >
-            <.mono_label class="mb-1">Trigger</.mono_label>
+            <.group_label class="mb-1">Trigger</.group_label>
             <.input
               type="select"
               name="trigger[kind]"
@@ -277,7 +277,7 @@ defmodule CrmWeb.WorkflowLive do
             phx-submit="add_step"
             class="flex flex-col p-4"
           >
-            <.mono_label class="mb-1">Add a step</.mono_label>
+            <.group_label class="mb-1">Add a step</.group_label>
             <.input
               field={@step_form[:kind]}
               type="select"
@@ -310,7 +310,7 @@ defmodule CrmWeb.WorkflowLive do
 
       <div class="grid gap-4 p-4 md:p-6 lg:grid-cols-2">
         <section id="versions" class="flex flex-col gap-2">
-          <.mono_label>Versions <span class="tabular-nums">{length(@versions)}</span></.mono_label>
+          <.group_label>Versions <span class="tabular-nums">{length(@versions)}</span></.group_label>
           <.panel>
             <ul>
               <li
@@ -362,7 +362,7 @@ defmodule CrmWeb.WorkflowLive do
         </section>
 
         <section id="runs" class="flex flex-col gap-2">
-          <.mono_label>Runs <span class="tabular-nums">{length(@runs)}</span></.mono_label>
+          <.group_label>Runs <span class="tabular-nums">{length(@runs)}</span></.group_label>
           <.empty :if={@runs == []} id="runs-empty">No runs yet.</.empty>
           <.panel :if={@runs != []}>
             <article
@@ -414,7 +414,7 @@ defmodule CrmWeb.WorkflowLive do
     ~H"""
     <div class="flex w-72 max-w-full flex-col gap-1.5 rounded-[8px] border border-line-soft bg-surface-3 px-3.5 py-3">
       <div class="flex items-center gap-2">
-        <.mono_label class="min-w-0 flex-1 truncate">{@kind}</.mono_label>
+        <.group_label class="min-w-0 flex-1 truncate">{@kind}</.group_label>
         <div :if={@actions != []} class="flex gap-0.5">{render_slot(@actions)}</div>
       </div>
       <span class="font-medium">{render_slot(@title)}</span>

@@ -394,7 +394,7 @@ defmodule CrmWeb.Live.RecordTabs do
           class="flex items-center gap-4 border-b border-line-faint px-4 py-3.5 last:border-b-0"
         >
           <span class="flex w-12 shrink-0 flex-col items-center">
-            <.mono_label>{month(meeting.starts_at)}</.mono_label>
+            <.group_label>{month(meeting.starts_at)}</.group_label>
             <span class="text-[20px] font-medium">{day_of_month(meeting.starts_at)}</span>
           </span>
           <span aria-hidden="true" class="w-0.5 self-stretch bg-accent-ink" />

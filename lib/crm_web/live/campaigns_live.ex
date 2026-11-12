@@ -22,9 +22,12 @@ defmodule CrmWeb.CampaignsLive do
   end
 
   defp load(socket) do
+    lists = ContractCall.rows(socket, "crm.list_lists")
+
     socket
     |> assign(:campaigns, ContractCall.rows(socket, "crm.list_campaigns"))
-    |> assign(:lists, ContractCall.rows(socket, "crm.list_lists"))
+    |> assign(:lists, lists)
+    |> assign(:list_names, Map.new(lists, &{&1.list_id, &1.name}))
   end
 
   @impl true
@@ -55,8 +58,6 @@ defmodule CrmWeb.CampaignsLive do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :list_names, Map.new(assigns.lists, &{&1.list_id, &1.name}))
-
     ~H"""
     <Layouts.crm flash={@flash} current={:campaigns} favorites={@favorites}>
       <:title icon="hero-paper-airplane" count={length(@campaigns)}>Campaigns</:title>
@@ -112,9 +113,9 @@ defmodule CrmWeb.CampaignsLive do
 
       <section id="lists" class="flex flex-col gap-3">
         <div class="flex flex-wrap items-center gap-3">
-          <.mono_label class="flex-1">
+          <.group_label class="flex-1">
             Lists <span class="tabular-nums">{length(@lists)}</span>
-          </.mono_label>
+          </.group_label>
           <.form
             :if={ContractCall.can?(@actor, "crm.create_list")}
             for={%{}}

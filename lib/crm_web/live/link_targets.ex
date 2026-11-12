@@ -86,9 +86,9 @@ defmodule CrmWeb.Live.LinkTargets do
   def linked(assigns) do
     ~H"""
     <section id="links" class="flex flex-col gap-2">
-      <.mono_label class="px-2">
+      <.group_label class="px-2">
         Linked to <span class="tabular-nums">{length(@links)}</span>
-      </.mono_label>
+      </.group_label>
       <.empty :if={@links == []} id="links-empty">No record yet.</.empty>
       <ul id="linked-records" class="flex flex-wrap gap-2 px-2">
         <li

@@ -127,7 +127,7 @@ defmodule CrmWeb.Layouts do
       >
         <.link
           id="home"
-          href="/"
+          href={~p"/"}
           class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
         >
           <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">

@@ -146,7 +146,7 @@ defmodule CrmWeb.CampaignLive do
         class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]"
       >
         <.panel :if={ContractCall.can?(@actor, "crm.edit_campaign")} class="p-4">
-          <.mono_label class="mb-1">The message</.mono_label>
+          <.group_label class="mb-1">The message</.group_label>
           <.form for={@form} id="campaign-form" phx-submit="save">
             <.input field={@form[:name]} label="Name" />
             <.input field={@form[:subject]} label="Subject" />
@@ -166,7 +166,7 @@ defmodule CrmWeb.CampaignLive do
           </.form>
         </.panel>
         <.panel :if={ContractCall.can?(@actor, "crm.schedule_campaign")} class="p-4">
-          <.mono_label class="mb-1">Sending</.mono_label>
+          <.group_label class="mb-1">Sending</.group_label>
           <.form for={%{}} id="schedule-form" phx-submit="schedule">
             <.input type="datetime-local" name="send_at" value="" label="Send at (UTC)" />
             <.button id="schedule" variant="primary">
@@ -178,9 +178,9 @@ defmodule CrmWeb.CampaignLive do
 
       <div :if={@campaign.status != :draft} class="grid items-start gap-4 lg:grid-cols-2">
         <.panel class="flex flex-col gap-1.5 p-4">
-          <.mono_label>
+          <.group_label>
             {Labels.label(:campaign_status, @campaign.status)}, {Records.at(@campaign.send_at)}
-          </.mono_label>
+          </.group_label>
           <h2 class="text-[18px] font-medium">{@campaign.name}</h2>
           <p class="text-fg-secondary">Subject: {@campaign.subject}</p>
           <p :if={list_name(@list_options, @campaign.list_id)} class="text-fg-secondary">
@@ -189,14 +189,14 @@ defmodule CrmWeb.CampaignLive do
           <dl id="campaign-counters" class="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div :for={{label, value} <- counters(@campaign)} class="flex flex-col gap-0.5">
               <dt>
-                <.mono_label>{label}</.mono_label>
+                <.group_label>{label}</.group_label>
               </dt>
               <dd class="text-[22px] font-medium tracking-[-.01em]">{value}</dd>
             </div>
           </dl>
         </.panel>
         <.panel id="campaign-funnel" class="flex flex-col gap-2.5 p-4">
-          <.mono_label>Funnel</.mono_label>
+          <.group_label>Funnel</.group_label>
           <div
             :for={{label, value} <- funnel(@campaign)}
             class="grid grid-cols-[6rem_minmax(0,1fr)_3.5rem] items-center gap-2.5"
@@ -214,7 +214,9 @@ defmodule CrmWeb.CampaignLive do
       </div>
 
       <section :if={@deliveries != []} class="flex flex-col gap-2">
-        <.mono_label>Deliveries <span class="tabular-nums">{length(@deliveries)}</span></.mono_label>
+        <.group_label>
+          Deliveries <span class="tabular-nums">{length(@deliveries)}</span>
+        </.group_label>
         <.table id="deliveries" rows={@deliveries} row_id={&"delivery-#{&1.delivery_id}"}>
           <:col :let={d} label="Person">
             <span class="inline-flex items-center gap-1.5">
