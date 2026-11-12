@@ -68,9 +68,9 @@ defmodule CrmWeb.CampaignsLive do
           as={:campaign}
           id="campaign-form"
           phx-submit="add_campaign"
-          class="flex items-center gap-2"
+          class="flex items-center gap-2 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
         >
-          <input
+          <.input
             type="text"
             name="campaign[name]"
             value=""
@@ -121,9 +121,9 @@ defmodule CrmWeb.CampaignsLive do
             for={%{}}
             id="list-form"
             phx-submit="add_list"
-            class="flex items-center gap-2"
+            class="flex items-center gap-2 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
           >
-            <input
+            <.input
               type="text"
               name="list[name]"
               value=""

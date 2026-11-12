@@ -222,7 +222,6 @@ defmodule CrmWeb.CompaniesLive do
       <div :if={@count > 0 || @previewed} class="flex flex-wrap items-start gap-4">
         <div :if={@count > 0} class="min-w-0 flex-[999_1_480px]">
           <.table
-            :if={@count > 0}
             id="companies"
             rows={@streams.companies}
             sorting={%{sort: @sort, dir: @dir, path: ~p"/companies", params: @params}}

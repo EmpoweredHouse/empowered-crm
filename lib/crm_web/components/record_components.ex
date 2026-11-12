@@ -26,20 +26,27 @@ defmodule CrmWeb.RecordComponents do
   def toolbar(assigns) do
     ~H"""
     <div id={@id} class="flex flex-wrap items-center gap-2">
-      <.form for={%{}} id={"#{@id}-search"} phx-change="search" phx-submit="search">
-        <label class="flex h-9 w-56 items-center gap-2 rounded-lg border border-line-soft bg-surface-3 px-2.5 text-fg-tertiary focus-within:border-accent-border">
-          <.icon name="hero-magnifying-glass" class="size-4 shrink-0" />
-          <input
-            type="search"
-            name="q"
-            value={@q}
-            placeholder="Search"
-            aria-label="Search"
-            phx-debounce="200"
-            autocomplete="off"
-            class="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-fg outline-none placeholder:text-fg-tertiary"
-          />
-        </label>
+      <.form
+        for={%{}}
+        id={"#{@id}-search"}
+        phx-change="search"
+        phx-submit="search"
+        class="relative [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+      >
+        <.icon
+          name="hero-magnifying-glass"
+          class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-4 -translate-y-1/2 text-fg-tertiary"
+        />
+        <.input
+          type="search"
+          name="q"
+          value={@q}
+          placeholder="Search"
+          aria-label="Search"
+          phx-debounce="200"
+          autocomplete="off"
+          class="input input-sm h-9 w-56 bg-surface-3 pl-8 text-[13px]"
+        />
       </.form>
       {render_slot(@inner_block)}
       <div class="ml-auto flex flex-wrap items-center gap-2">
@@ -189,6 +196,7 @@ defmodule CrmWeb.RecordComponents do
   end
 
   @doc false
+  @spec first_letter(term()) :: String.t()
   def first_letter(label) do
     case label |> to_string() |> String.trim() |> String.first() do
       nil -> "·"

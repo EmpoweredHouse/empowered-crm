@@ -35,9 +35,9 @@ defmodule CrmWeb.WorkflowsLive do
           for={%{}}
           id="workflow-form"
           phx-submit="add"
-          class="flex items-center gap-2"
+          class="flex items-center gap-2 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
         >
-          <input
+          <.input
             type="text"
             name="workflow[name]"
             value=""

@@ -433,7 +433,6 @@ defmodule CrmWeb.Live.RecordTabs do
       "task" -> "hero-check-circle"
       kind when kind in ~w(email thread) -> "hero-envelope"
       "meeting" -> "hero-calendar"
-      "attachment" -> "hero-paper-clip"
       _record -> "hero-pencil-square"
     end
   end
