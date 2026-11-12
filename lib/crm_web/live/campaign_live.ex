@@ -179,7 +179,7 @@ defmodule CrmWeb.CampaignLive do
       <div :if={@campaign.status != :draft} class="grid items-start gap-4 lg:grid-cols-2">
         <.panel class="flex flex-col gap-1.5 p-4">
           <.mono_label>
-            {Labels.label(:campaign_status, @campaign.status)} · {Records.at(@campaign.send_at)}
+            {Labels.label(:campaign_status, @campaign.status)}, {Records.at(@campaign.send_at)}
           </.mono_label>
           <h2 class="text-[18px] font-medium">{@campaign.name}</h2>
           <p class="text-fg-secondary">Subject: {@campaign.subject}</p>
@@ -208,13 +208,13 @@ defmodule CrmWeb.CampaignLive do
                 style={"width: #{share(value, @campaign.queued)}%"}
               ></span>
             </span>
-            <span class="text-right font-mono text-[12px]">{value}</span>
+            <span class="text-right text-[12px] tabular-nums">{value}</span>
           </div>
         </.panel>
       </div>
 
       <section :if={@deliveries != []} class="flex flex-col gap-2">
-        <.mono_label>Deliveries · {length(@deliveries)}</.mono_label>
+        <.mono_label>Deliveries <span class="tabular-nums">{length(@deliveries)}</span></.mono_label>
         <.table id="deliveries" rows={@deliveries} row_id={&"delivery-#{&1.delivery_id}"}>
           <:col :let={d} label="Person">
             <span class="inline-flex items-center gap-1.5">

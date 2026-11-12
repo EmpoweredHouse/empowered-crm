@@ -90,7 +90,7 @@ defmodule CrmWeb.Live.Records do
   @doc "When a record was added and last changed, as a record's page says it under its name."
   @spec added_and_changed(map()) :: String.t()
   def added_and_changed(%{added_at: added, changed_at: changed}),
-    do: "Added #{day(added)} · changed #{day(changed)}"
+    do: "Added #{day(added)}, changed #{day(changed)}"
 
   @doc "A form's text, trimmed, or nil when there is none."
   @spec blank(term()) :: String.t() | nil

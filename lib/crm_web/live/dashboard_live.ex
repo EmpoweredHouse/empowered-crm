@@ -298,7 +298,7 @@ defmodule CrmWeb.DashboardLive do
               {widget.title}
             </.mono_label>
             <.mono_label :if={widget.kind != :number}>
-              {Labels.label(:widget_kind, widget.kind)} · {list_label(widget.query)}
+              {list_label(widget.query)}
             </.mono_label>
             <div :if={@editing} class="flex gap-0.5">
               <button
@@ -359,7 +359,7 @@ defmodule CrmWeb.DashboardLive do
                     style={"width: #{percent(count, max_count(shown.groups))}%"}
                   ></span>
                 </span>
-                <span class="text-right font-mono text-[12px]">{count}</span>
+                <span class="text-right text-[12px] tabular-nums">{count}</span>
               </li>
             </ul>
             <table :if={widget.kind == :table} id={"widget-#{index}-table"} class="w-full">
@@ -376,7 +376,7 @@ defmodule CrmWeb.DashboardLive do
               <tbody>
                 <tr :for={{label, count} <- shown.groups}>
                   <td class="border-b border-line-faint py-2.5 font-medium">{label}</td>
-                  <td class="border-b border-line-faint py-2.5 text-right font-mono text-[12px]">
+                  <td class="border-b border-line-faint py-2.5 text-right text-[12px] tabular-nums">
                     {count}
                   </td>
                 </tr>

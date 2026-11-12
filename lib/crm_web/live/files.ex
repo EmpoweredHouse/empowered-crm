@@ -151,7 +151,7 @@ defmodule CrmWeb.Live.Files do
         id="upload-form"
         phx-change="validate_file"
         phx-submit="attach_file"
-        class="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line-strong px-4 py-4"
+        class="flex flex-wrap items-center gap-2 rounded-[8px] border border-dashed border-line-strong px-4 py-4"
       >
         <.live_file_input upload={@uploads.file} class="file-input file-input-sm" />
         <.button id="upload-submit" variant="primary">Attach</.button>
@@ -170,7 +170,7 @@ defmodule CrmWeb.Live.Files do
       <ul
         id="file-list"
         class={[
-          "rounded-xl border border-line-faint bg-surface-3",
+          "rounded-[8px] border border-line-faint bg-surface-3",
           @files == [] && "hidden"
         ]}
       >
@@ -179,7 +179,7 @@ defmodule CrmWeb.Live.Files do
           id={"file-#{file.attachment_id}"}
           class="flex flex-wrap items-center gap-3 border-b border-line-faint px-4 py-2.5 last:border-b-0"
         >
-          <span class="grid h-9 w-8 shrink-0 place-items-center rounded border border-line-strong font-mono text-[10px] uppercase">
+          <span class="grid h-9 w-8 shrink-0 place-items-center rounded border border-line-strong text-[10px] font-medium uppercase">
             {extension(file.name)}
           </span>
           <a
@@ -190,7 +190,7 @@ defmodule CrmWeb.Live.Files do
             {file.name}
           </a>
           <.chip>{Labels.label(:file_category, file.category)}</.chip>
-          <span class="font-mono text-[12px] text-fg-tertiary">{size(file.size)}</span>
+          <span class="text-[12px] tabular-nums text-fg-tertiary">{size(file.size)}</span>
           <button
             :if={!@trash && ContractCall.can?(@actor, "crm.delete_attachment")}
             id={"delete-file-#{file.attachment_id}"}

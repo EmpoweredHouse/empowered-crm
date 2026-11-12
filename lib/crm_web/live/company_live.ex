@@ -222,7 +222,7 @@ defmodule CrmWeb.CompanyLive do
             <:field label="Domain" icon="hero-globe-alt">{Records.url(@company.domain_name)}</:field>
             <:field label="LinkedIn" icon="hero-link">{Records.url(@company.linkedin_link)}</:field>
             <:field label="Revenue" icon="hero-banknotes">
-              <span class="font-mono text-[12px]">{Records.money(@company.annual_revenue)}</span>
+              <span class="text-[12px] tabular-nums">{Records.money(@company.annual_revenue)}</span>
             </:field>
             <:field label="Address" icon="hero-map-pin">
               {[Records.get(@company.address, :city), Records.get(@company.address, :country)]
@@ -301,7 +301,7 @@ defmodule CrmWeb.CompanyLive do
                   <span class="truncate">
                     {Records.name(opportunity.name, "Unnamed opportunity")}
                   </span>
-                  <span class="shrink-0 font-mono text-[12px] text-fg-secondary">
+                  <span class="shrink-0 text-[12px] tabular-nums text-fg-secondary">
                     {[
                       Records.money(opportunity.amount),
                       CrmWeb.Live.Labels.stage(opportunity.stage)

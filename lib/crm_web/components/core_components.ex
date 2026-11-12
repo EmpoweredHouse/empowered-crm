@@ -373,7 +373,7 @@ defmodule CrmWeb.CoreComponents do
       end
 
     ~H"""
-    <div class="overflow-x-auto rounded-xl border border-line-faint bg-surface-3">
+    <div class="overflow-x-auto rounded-[8px] border border-line-faint bg-surface-3">
       <table class="w-full border-separate border-spacing-0 text-[13px] [&_tbody_tr:last-child>td]:border-b-0">
         <thead>
           <tr>
@@ -410,7 +410,7 @@ defmodule CrmWeb.CoreComponents do
               phx-click={@row_click && @row_click.(row)}
               class={[
                 td_class(),
-                col[:num] && "text-right font-mono text-[12px]",
+                col[:num] && "text-right tabular-nums",
                 @row_click && "hover:cursor-pointer"
               ]}
             >
@@ -432,7 +432,7 @@ defmodule CrmWeb.CoreComponents do
 
   defp th_class,
     do:
-      "h-9 whitespace-nowrap border-b border-r border-line-soft border-r-line-faint bg-surface-2 px-3 text-left font-mono text-[11px] font-medium uppercase tracking-[.04em] text-fg-tertiary last:border-r-0"
+      "h-9 whitespace-nowrap border-b border-r border-line-soft border-r-line-faint bg-surface-2 px-3 text-left text-[12px] font-medium text-fg-tertiary last:border-r-0"
 
   defp td_class,
     do:

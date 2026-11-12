@@ -209,7 +209,7 @@ defmodule CrmWeb.TaskLive do
               </.form>
             </:field>
             <:field label="Due" icon="hero-calendar">
-              <span class="font-mono text-[12px]">{Records.day(@task.due_at)}</span>
+              <span class="text-[12px] tabular-nums">{Records.day(@task.due_at)}</span>
             </:field>
             <:field label="Assignee" icon="hero-user-circle">
               <span id="task-assignee" class="eh-record text-fg-secondary">

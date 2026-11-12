@@ -189,7 +189,7 @@ defmodule CrmWeb.WorkflowLive do
                 class="flex flex-col items-center"
               >
                 <span aria-hidden="true" class="h-6 w-px bg-line-strong" />
-                <.flow_node kind={"#{i} · #{Labels.label(:step_kind, step.kind)}"}>
+                <.flow_node kind={"Step #{i}: #{Labels.label(:step_kind, step.kind)}"}>
                   <:title>{step_title(step)}</:title>
                   <:actions :if={@draft}>
                     <button
@@ -310,7 +310,7 @@ defmodule CrmWeb.WorkflowLive do
 
       <div class="grid gap-4 p-4 md:p-6 lg:grid-cols-2">
         <section id="versions" class="flex flex-col gap-2">
-          <.mono_label>Versions · {length(@versions)}</.mono_label>
+          <.mono_label>Versions <span class="tabular-nums">{length(@versions)}</span></.mono_label>
           <.panel>
             <ul>
               <li
@@ -326,8 +326,8 @@ defmodule CrmWeb.WorkflowLive do
                 </span>
                 <span class="flex-1">
                   {length(v.steps)} steps
-                  <span class="font-mono text-[12px] text-fg-tertiary">
-                    · {Records.at(v.added_at)}
+                  <span class="text-[12px] tabular-nums text-fg-tertiary">
+                    {Records.at(v.added_at)}
                   </span>
                 </span>
                 <.button
@@ -362,7 +362,7 @@ defmodule CrmWeb.WorkflowLive do
         </section>
 
         <section id="runs" class="flex flex-col gap-2">
-          <.mono_label>Runs · {length(@runs)}</.mono_label>
+          <.mono_label>Runs <span class="tabular-nums">{length(@runs)}</span></.mono_label>
           <.empty :if={@runs == []} id="runs-empty">No runs yet.</.empty>
           <.panel :if={@runs != []}>
             <article
@@ -375,7 +375,7 @@ defmodule CrmWeb.WorkflowLive do
                   {Labels.label(:run_status, run.status)}
                 </span>
                 <.chip>{Labels.label(:trigger_kind, run.trigger)}</.chip>
-                <span class="ml-auto font-mono text-[12px] text-fg-tertiary">
+                <span class="ml-auto text-[12px] tabular-nums text-fg-tertiary">
                   {Records.at(run.started_at)}
                 </span>
               </p>
@@ -412,7 +412,7 @@ defmodule CrmWeb.WorkflowLive do
 
   defp flow_node(assigns) do
     ~H"""
-    <div class="flex w-72 max-w-full flex-col gap-1.5 rounded-xl border border-line-soft bg-surface-3 px-3.5 py-3">
+    <div class="flex w-72 max-w-full flex-col gap-1.5 rounded-[8px] border border-line-soft bg-surface-3 px-3.5 py-3">
       <div class="flex items-center gap-2">
         <.mono_label class="min-w-0 flex-1 truncate">{@kind}</.mono_label>
         <div :if={@actions != []} class="flex gap-0.5">{render_slot(@actions)}</div>

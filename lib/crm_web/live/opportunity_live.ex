@@ -245,10 +245,10 @@ defmodule CrmWeb.OpportunityLive do
               </.form>
             </:field>
             <:field label="Amount" icon="hero-banknotes">
-              <span class="font-mono text-[12px]">{Records.money(@opportunity.amount)}</span>
+              <span class="text-[12px] tabular-nums">{Records.money(@opportunity.amount)}</span>
             </:field>
             <:field label="Close date" icon="hero-calendar">
-              <span class="font-mono text-[12px]">{Records.day(@opportunity.close_date)}</span>
+              <span class="text-[12px] tabular-nums">{Records.day(@opportunity.close_date)}</span>
             </:field>
             <:field label="Company" icon="hero-building-office-2">
               <.link

@@ -252,7 +252,7 @@ defmodule CrmWeb.Live.RecordTabs do
               by <span class="eh-record">{row.workspace_member_id}</span>
             </span>
           </span>
-          <span class="shrink-0 font-mono text-[12px] text-fg-tertiary">
+          <span class="shrink-0 text-[12px] tabular-nums text-fg-tertiary">
             {Records.at(row.happened_at)}
           </span>
         </li>
@@ -285,7 +285,7 @@ defmodule CrmWeb.Live.RecordTabs do
             {Records.name(note.title, "Untitled note")}
           </.link>
           <div class="mt-auto flex items-center justify-between gap-2">
-            <span class="font-mono text-[12px] text-fg-tertiary">{Records.at(note.added_at)}</span>
+            <span class="text-[12px] tabular-nums text-fg-tertiary">{Records.at(note.added_at)}</span>
             <button
               :if={ContractCall.can?(@actor, "crm.unlink_note")}
               id={"unlink-note-#{note.note_id}"}
@@ -346,7 +346,7 @@ defmodule CrmWeb.Live.RecordTabs do
             {Records.name(task.title, "Untitled task")}
           </.link>
           <.member id={task.assignee_id} />
-          <span class="font-mono text-[12px] text-fg-tertiary">{Records.day(task.due_at)}</span>
+          <span class="text-[12px] tabular-nums text-fg-tertiary">{Records.day(task.due_at)}</span>
         </li>
       </ul>
     </.panel>
@@ -372,7 +372,7 @@ defmodule CrmWeb.Live.RecordTabs do
               · {if(email.direction == :outgoing, do: "Sent", else: "Received")}
             </span>
           </span>
-          <span class="font-mono text-[12px] text-fg-tertiary sm:text-right">
+          <span class="text-[12px] tabular-nums text-fg-tertiary sm:text-right">
             {Records.at(email.received_at)}
           </span>
         </li>

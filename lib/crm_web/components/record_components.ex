@@ -173,7 +173,7 @@ defmodule CrmWeb.RecordComponents do
 
   def form_panel(assigns) do
     ~H"""
-    <section class="rounded-xl border border-line-faint bg-surface-3 p-4">
+    <section class="rounded-[8px] border border-line-faint bg-surface-3 p-4">
       <h2 class="mb-3 text-[14px] font-medium">{@title}</h2>
       {render_slot(@inner_block)}
     </section>
@@ -270,20 +270,22 @@ defmodule CrmWeb.RecordComponents do
   def related(assigns) do
     ~H"""
     <section id={@id} class="flex flex-col gap-1">
-      <.mono_label class="px-2 pb-1">{@label} · {@count}</.mono_label>
+      <.mono_label class="px-2 pb-1">
+        {@label} <span class="tabular-nums">{@count}</span>
+      </.mono_label>
       {render_slot(@inner_block)}
     </section>
     """
   end
 
-  @doc "A short heading in mono capitals, as the design system's eyebrows are."
+  @doc "A short label over a group: 12px, medium, in the tertiary ink, as the canvas sets one."
   attr :class, :any, default: nil
   slot :inner_block, required: true
 
   def mono_label(assigns) do
     ~H"""
     <p class={[
-      "font-mono text-[11px] font-medium uppercase tracking-[.05em] text-fg-tertiary",
+      "text-[12px] font-medium text-fg-tertiary",
       @class
     ]}>
       {render_slot(@inner_block)}
@@ -299,7 +301,7 @@ defmodule CrmWeb.RecordComponents do
 
   def panel(assigns) do
     ~H"""
-    <div id={@id} class={["rounded-xl border border-line-faint bg-surface-3", @class]} {@rest}>
+    <div id={@id} class={["rounded-[8px] border border-line-faint bg-surface-3", @class]} {@rest}>
       {render_slot(@inner_block)}
     </div>
     """
@@ -341,7 +343,7 @@ defmodule CrmWeb.RecordComponents do
     ~H"""
     <p
       id={@id}
-      class="rounded-xl border border-dashed border-line-soft px-4 py-8 text-center eh-body text-fg-tertiary"
+      class="rounded-[8px] border border-dashed border-line-soft px-4 py-8 text-center eh-body text-fg-tertiary"
     >
       {render_slot(@inner_block)}
     </p>

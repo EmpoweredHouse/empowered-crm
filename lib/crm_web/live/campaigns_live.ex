@@ -110,7 +110,9 @@ defmodule CrmWeb.CampaignsLive do
 
       <section id="lists" class="flex flex-col gap-3">
         <div class="flex flex-wrap items-center gap-3">
-          <.mono_label class="flex-1">Lists · {length(@lists)}</.mono_label>
+          <.mono_label class="flex-1">
+            Lists <span class="tabular-nums">{length(@lists)}</span>
+          </.mono_label>
           <.form
             :if={ContractCall.can?(@actor, "crm.create_list")}
             for={%{}}
@@ -137,7 +139,7 @@ defmodule CrmWeb.CampaignsLive do
           >
             <h3 class="flex items-center justify-between gap-2">
               <span class="font-medium">{list.name}</span>
-              <span class="font-mono text-[12px] text-fg-tertiary">
+              <span class="text-[12px] tabular-nums text-fg-tertiary">
                 {length(list.member_ids)} {if(length(list.member_ids) == 1,
                   do: "person",
                   else: "people"

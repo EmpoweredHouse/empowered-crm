@@ -187,7 +187,7 @@ defmodule CrmWeb.PeopleLive do
     <aside
       id="person-preview"
       aria-label="Person details"
-      class="flex-[1_1_360px] overflow-hidden rounded-xl border border-line-soft bg-surface-3 md:max-w-[440px]"
+      class="flex-[1_1_360px] overflow-hidden rounded-[8px] border border-line-soft bg-surface-3 md:max-w-[440px]"
     >
       <header class="flex items-center gap-2.5 border-b border-line-faint bg-surface-2 px-5 py-3.5">
         <.initial label={Records.person_name(@person)} shape={:round} />
@@ -228,7 +228,7 @@ defmodule CrmWeb.PeopleLive do
           </.link>
         </.field>
         <.field icon="hero-calendar" label="Added">
-          <span class="font-mono text-[12px]">{Records.day(@person.added_at)}</span>
+          <span class="text-[12px] tabular-nums">{Records.day(@person.added_at)}</span>
         </.field>
       </dl>
     </aside>

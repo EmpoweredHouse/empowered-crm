@@ -162,19 +162,22 @@ defmodule CrmWeb.OpportunityBoardLive do
             id={"column-#{column.stage}"}
             data-stage={column.stage}
             aria-label={column.label}
-            class="flex w-66 shrink-0 flex-col gap-2 rounded-xl border border-line-faint bg-surface-1 p-2.5"
+            class="flex w-66 shrink-0 flex-col gap-2 rounded-[8px] border border-line-faint bg-surface-1 p-2.5"
           >
             <header class="flex items-center gap-2 px-1 pt-0.5">
               <span class="flex gap-0.5" aria-hidden="true">
                 <span
                   :for={step <- 1..column.of}
-                  class={["h-3 w-1", if(step <= column.position, do: "bg-fg", else: "bg-line-soft")]}
+                  class={[
+                    "h-3 w-1",
+                    if(step <= column.position, do: "bg-accent-ink", else: "bg-line-soft")
+                  ]}
                 />
               </span>
               <h2 class="flex-1 text-[13px] font-medium">{column.label}</h2>
-              <span class="font-mono text-[12px] text-fg-tertiary">{column.count}</span>
+              <span class="text-[12px] tabular-nums text-fg-tertiary">{column.count}</span>
             </header>
-            <p class="border-b border-line-faint px-1 pb-1.5 font-mono text-[12px] text-fg-secondary">
+            <p class="border-b border-line-faint px-1 pb-1.5 text-[12px] tabular-nums text-fg-secondary">
               {column.total}
             </p>
             <article
@@ -183,7 +186,7 @@ defmodule CrmWeb.OpportunityBoardLive do
               data-id={card.opportunity_id}
               draggable={to_string(@can_move?)}
               class={[
-                "flex flex-col gap-2 rounded-xl border border-line-faint bg-surface-3 p-3 transition-colors hover:border-line-strong",
+                "flex flex-col gap-2 rounded-[8px] border border-line-faint bg-surface-3 p-3 transition-colors hover:border-line-strong",
                 @can_move? && "cursor-grab"
               ]}
             >
@@ -193,7 +196,7 @@ defmodule CrmWeb.OpportunityBoardLive do
               />
               <div
                 :if={card.amount || card.close_date}
-                class="flex items-center justify-between gap-2 font-mono text-[12px]"
+                class="flex items-center justify-between gap-2 text-[12px] tabular-nums"
               >
                 <span>{Records.money(card.amount)}</span>
                 <span class="text-fg-tertiary">{Records.day(card.close_date)}</span>

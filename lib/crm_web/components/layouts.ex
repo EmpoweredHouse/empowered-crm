@@ -147,8 +147,8 @@ defmodule CrmWeb.Layouts do
         </.link>
 
         <div :if={@favorites != []} id="favorites" class="flex flex-col gap-0.5">
-          <p class="hidden px-2 py-1 font-mono text-[11px] font-medium tracking-[.06em] text-fg-tertiary md:block">
-            FAVORITES
+          <p class="hidden px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary md:block">
+            Favorites
           </p>
           <div class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
             <.link
@@ -165,8 +165,8 @@ defmodule CrmWeb.Layouts do
         </div>
 
         <div class="flex flex-col gap-0.5">
-          <p class="hidden px-2 py-1 font-mono text-[11px] font-medium tracking-[.06em] text-fg-tertiary md:block">
-            WORKSPACE
+          <p class="hidden px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary md:block">
+            Workspace
           </p>
           <ul class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
             <li :for={{key, label, path, icon} <- @sections} class="shrink-0">
@@ -211,7 +211,7 @@ defmodule CrmWeb.Layouts do
             </h1>
           </nav>
           <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
-          <span :if={title[:count]} id="page-count" class="font-mono text-[12px] text-fg-tertiary">
+          <span :if={title[:count]} id="page-count" class="tabular-nums text-fg-tertiary">
             {title.count}
           </span>
           <div class="ml-auto flex flex-wrap items-center gap-2">{render_slot(@actions)}</div>
@@ -248,8 +248,7 @@ defmodule CrmWeb.Layouts do
       class={[
         "flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-md border px-2 text-[13px] transition-colors",
         if(@on,
-          do:
-            "border-line-soft bg-surface-3 font-medium text-fg shadow-[inset_2px_0_0_var(--color-accent-ink)]",
+          do: "border-line-soft bg-surface-3 font-medium text-fg",
           else: "border-transparent text-fg-secondary hover:bg-surface-2 hover:text-fg"
         )
       ]}

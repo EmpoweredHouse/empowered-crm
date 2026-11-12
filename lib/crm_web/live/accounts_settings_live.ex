@@ -128,7 +128,7 @@ defmodule CrmWeb.AccountsSettingsLive do
             id="settings-accounts"
             navigate={~p"/settings/accounts"}
             aria-current="page"
-            class="flex min-h-8 items-center rounded-md bg-surface-3 px-2.5 font-medium shadow-[inset_2px_0_0_var(--color-accent-ink)]"
+            class="flex min-h-8 items-center rounded-md bg-surface-3 px-2.5 font-medium"
           >
             Mail and calendar
           </.link>
@@ -275,7 +275,9 @@ defmodule CrmWeb.AccountsSettingsLive do
 
           <.panel id="blocklist" class="flex flex-col gap-3 p-4">
             <div class="flex flex-wrap items-center gap-3">
-              <.mono_label class="flex-1">Never imported from · {length(@blocklist)}</.mono_label>
+              <.mono_label class="flex-1">
+                Never imported from <span class="tabular-nums">{length(@blocklist)}</span>
+              </.mono_label>
               <.form
                 :if={ContractCall.can?(@actor, "crm.block_handle")}
                 for={@block_form}
