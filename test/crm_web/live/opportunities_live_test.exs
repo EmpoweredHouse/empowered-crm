@@ -65,4 +65,24 @@ defmodule CrmWeb.OpportunitiesLiveTest do
     {:ok, view, _html} = live(signed_in(conn), ~p"/opportunities/#{id}")
     assert view |> element("#timeline") |> render() =~ "Opportunity moved to a stage"
   end
+
+  test "the board says its amounts are in several currencies rather than adding them", %{
+    conn: conn
+  } do
+    given("crm.create_opportunity", %{
+      name: "A",
+      amount: %{amount_micros: 1_000_000_000, currency_code: "EUR"}
+    })
+
+    given("crm.create_opportunity", %{
+      name: "B",
+      amount: %{amount_micros: 2_000_000_000, currency_code: "USD"}
+    })
+
+    {:ok, view, _html} = live(signed_in(conn), ~p"/opportunities/board")
+    summary = view |> element("#board-summary") |> render()
+    assert summary =~ "Total amount"
+    assert summary =~ "Several currencies"
+    assert view |> element("#column-new") |> render() =~ "Several currencies"
+  end
 end

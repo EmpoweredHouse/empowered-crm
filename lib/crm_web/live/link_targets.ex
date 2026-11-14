@@ -85,16 +85,21 @@ defmodule CrmWeb.Live.LinkTargets do
 
   def linked(assigns) do
     ~H"""
-    <section id="links" class="space-y-2">
-      <h2 class="eh-h3">Linked to</h2>
+    <section id="links" class="flex flex-col gap-2">
+      <.group_label class="px-2">
+        Linked to <span class="tabular-nums">{length(@links)}</span>
+      </.group_label>
       <.empty :if={@links == []} id="links-empty">No record yet.</.empty>
-      <ul id="linked-records" class="flex flex-wrap gap-2">
+      <ul id="linked-records" class="flex flex-wrap gap-2 px-2">
         <li
           :for={link <- @links}
           id={"linked-#{String.replace(link, ":", "-")}"}
-          class="flex items-center gap-1 rounded border border-line-faint px-2 py-1"
+          class="flex items-center gap-1.5 rounded-md border border-line-soft bg-surface-3 py-1 pr-1 pl-2"
         >
-          <.link navigate={path(link)} class="eh-body">{@names[link] || "A record in the trash"}</.link>
+          <.initial label={@names[link] || "?"} />
+          <.link navigate={path(link)} class="hover:underline">
+            {@names[link] || "A record in the trash"}
+          </.link>
           <button
             :if={@can_unlink}
             id={"unlink-#{String.replace(link, ":", "-")}"}
@@ -108,9 +113,24 @@ defmodule CrmWeb.Live.LinkTargets do
           </button>
         </li>
       </ul>
-      <.form :if={@can_link} for={%{}} id="link-form" phx-submit="link" class="flex items-end gap-2">
-        <.input type="select" name="record" value="" prompt="Choose a record" options={@options} />
-        <.button id="link-submit">Link</.button>
+      <.form
+        :if={@can_link}
+        for={%{}}
+        id="link-form"
+        phx-submit="link"
+        class="flex items-center gap-2 px-2 [&_.fieldset]:mb-0"
+      >
+        <div class="min-w-0 flex-1">
+          <.input
+            type="select"
+            name="record"
+            value=""
+            prompt="Choose a record"
+            options={@options}
+            class="select select-sm w-full"
+          />
+        </div>
+        <.button id="link-submit" class="btn btn-sm">Link</.button>
       </.form>
     </section>
     """

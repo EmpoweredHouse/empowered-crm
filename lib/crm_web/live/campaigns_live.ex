@@ -22,9 +22,12 @@ defmodule CrmWeb.CampaignsLive do
   end
 
   defp load(socket) do
+    lists = ContractCall.rows(socket, "crm.list_lists")
+
     socket
     |> assign(:campaigns, ContractCall.rows(socket, "crm.list_campaigns"))
-    |> assign(:lists, ContractCall.rows(socket, "crm.list_lists"))
+    |> assign(:lists, lists)
+    |> assign(:list_names, Map.new(lists, &{&1.list_id, &1.name}))
   end
 
   @impl true
@@ -57,90 +60,158 @@ defmodule CrmWeb.CampaignsLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:campaigns} favorites={@favorites}>
-      <.header>Campaigns</.header>
-
-      <.form
-        :if={ContractCall.can?(@actor, "crm.create_campaign")}
-        for={%{}}
-        as={:campaign}
-        id="campaign-form"
-        phx-submit="add_campaign"
-        class="flex items-end gap-2"
-      >
-        <.input type="text" name="campaign[name]" value="" label="New campaign" />
-        <.button id="campaign-add" variant="primary">Write it</.button>
-      </.form>
+      <:title icon="hero-paper-airplane" count={length(@campaigns)}>Campaigns</:title>
+      <:actions>
+        <.form
+          :if={ContractCall.can?(@actor, "crm.create_campaign")}
+          for={%{}}
+          as={:campaign}
+          id="campaign-form"
+          phx-submit="add_campaign"
+          class="flex items-center gap-2 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+        >
+          <.input
+            type="text"
+            name="campaign[name]"
+            value=""
+            placeholder="New campaign's name"
+            aria-label="New campaign's name"
+            class="input input-sm h-9 w-56"
+          />
+          <.button id="campaign-add" variant="primary">
+            <.icon name="hero-plus" /> Write it
+          </.button>
+        </.form>
+      </:actions>
 
       <.empty :if={@campaigns == []} id="campaigns-empty">No campaigns yet.</.empty>
-      <.table id="campaigns" rows={@campaigns} row_id={&"campaign-#{&1.campaign_id}"}>
+      <.table
+        :if={@campaigns != []}
+        id="campaigns"
+        rows={@campaigns}
+        row_id={&"campaign-#{&1.campaign_id}"}
+      >
         <:col :let={c} label="Campaign">
-          <.link navigate={~p"/campaigns/#{c.campaign_id}"}>{c.name}</.link>
+          <.link
+            navigate={~p"/campaigns/#{c.campaign_id}"}
+            class="flex flex-col py-1.5 hover:underline"
+          >
+            <span class="font-medium">{c.name}</span>
+            <span :if={@list_names[c.list_id]} class="text-[12px] text-fg-tertiary">
+              {@list_names[c.list_id]}
+            </span>
+          </.link>
         </:col>
-        <:col :let={c} label="Status">
-          <span class="badge">{Labels.label(:campaign_status, c.status)}</span>
-        </:col>
-        <:col :let={c} label="Sends">{Records.at(c.send_at)}</:col>
-        <:col :let={c} label="Sent">{c.sent}/{c.queued}</:col>
-        <:col :let={c} label="Opened">{c.opened}</:col>
+        <:col :let={c} label="Status"><.campaign_status status={c.status} /></:col>
+        <:col :let={c} label="Recipients" num>{c.queued}</:col>
+        <:col :let={c} label="Sent" num>{c.sent}</:col>
+        <:col :let={c} label="Opened" num>{c.opened}</:col>
+        <:col :let={c} label="Clicked" num>{c.clicked}</:col>
+        <:col :let={c} label="Unsub" num>{c.unsubscribed}</:col>
+        <:col :let={c} label="Sends" num>{Records.at(c.send_at)}</:col>
       </.table>
 
-      <section id="lists" class="space-y-3">
-        <h2 class="eh-h3">Lists</h2>
-        <.form
-          :if={ContractCall.can?(@actor, "crm.create_list")}
-          for={%{}}
-          id="list-form"
-          phx-submit="add_list"
-          class="flex items-end gap-2"
-        >
-          <.input type="text" name="list[name]" value="" label="New list" />
-          <.button id="list-add">Create</.button>
-        </.form>
-        <article
-          :for={list <- @lists}
-          id={"list-#{list.list_id}"}
-          class="space-y-2 rounded border border-line-faint bg-surface-1 p-3"
-        >
-          <h3 class="eh-body">{list.name} · {length(list.member_ids)} people</h3>
-          <ul class="flex flex-wrap gap-2">
-            <li
-              :for={person <- list.member_ids}
-              class="flex items-center gap-1 rounded border border-line-faint px-2"
-            >
-              {@people[person] || "Someone no longer listed"}
-              <button
-                :if={ContractCall.can?(@actor, "crm.remove_from_list")}
-                type="button"
-                phx-click="remove_member"
-                phx-value-list={list.list_id}
-                phx-value-person={person}
-                class="btn btn-ghost btn-xs"
-                aria-label="Take off the list"
-              >
-                <.icon name="hero-x-mark-micro" class="size-3" />
-              </button>
-            </li>
-          </ul>
+      <section id="lists" class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <.group_label class="flex-1">
+            Lists <span class="tabular-nums">{length(@lists)}</span>
+          </.group_label>
           <.form
-            :if={ContractCall.can?(@actor, "crm.add_to_list")}
+            :if={ContractCall.can?(@actor, "crm.create_list")}
             for={%{}}
-            id={"add-member-#{list.list_id}"}
-            phx-submit="add_member"
-            class="flex items-end gap-2"
+            id="list-form"
+            phx-submit="add_list"
+            class="flex items-center gap-2 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
           >
-            <input type="hidden" name="list" value={list.list_id} />
             <.input
-              type="select"
-              name="person"
+              type="text"
+              name="list[name]"
               value=""
-              options={@person_options}
-              prompt="Choose a person"
+              placeholder="New list's name"
+              aria-label="New list's name"
+              class="input input-sm h-9 w-48"
             />
-            <.button>Add</.button>
+            <.button id="list-add" class="btn btn-sm h-9">Create</.button>
           </.form>
-        </article>
+        </div>
+        <div class="grid gap-4 md:grid-cols-2">
+          <.panel
+            :for={list <- @lists}
+            id={"list-#{list.list_id}"}
+            class="flex flex-col gap-3 p-4"
+          >
+            <h3 class="flex items-center justify-between gap-2">
+              <span class="font-medium">{list.name}</span>
+              <span class="text-[12px] tabular-nums text-fg-tertiary">
+                {length(list.member_ids)} {if(length(list.member_ids) == 1,
+                  do: "person",
+                  else: "people"
+                )}
+              </span>
+            </h3>
+            <ul :if={list.member_ids != []} class="flex flex-wrap gap-1.5">
+              <li
+                :for={person <- list.member_ids}
+                class="flex items-center gap-1.5 rounded-md border border-line-soft bg-surface-2 py-0.5 pr-0.5 pl-1"
+              >
+                <.initial label={@people[person] || "?"} shape={:round} />
+                {@people[person] || "Someone no longer listed"}
+                <button
+                  :if={ContractCall.can?(@actor, "crm.remove_from_list")}
+                  type="button"
+                  phx-click="remove_member"
+                  phx-value-list={list.list_id}
+                  phx-value-person={person}
+                  class="btn btn-ghost btn-xs btn-square"
+                  aria-label="Take off the list"
+                >
+                  <.icon name="hero-x-mark-micro" class="size-3" />
+                </button>
+              </li>
+            </ul>
+            <.form
+              :if={ContractCall.can?(@actor, "crm.add_to_list")}
+              for={%{}}
+              id={"add-member-#{list.list_id}"}
+              phx-submit="add_member"
+              class="flex items-center gap-2 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+            >
+              <input type="hidden" name="list" value={list.list_id} />
+              <div class="min-w-0 flex-1">
+                <.input
+                  type="select"
+                  name="person"
+                  value=""
+                  options={@person_options}
+                  prompt="Choose a person"
+                  aria-label="A person to add"
+                  class="select select-sm w-full"
+                />
+              </div>
+              <.button class="btn btn-sm">Add</.button>
+            </.form>
+          </.panel>
+        </div>
       </section>
     </Layouts.crm>
     """
   end
+
+  @doc "A campaign's status, with a mark of how it stands: lime once sent, coral when it went wrong."
+  attr :status, :atom, required: true
+  attr :id, :string, default: nil
+
+  def campaign_status(assigns) do
+    ~H"""
+    <span id={@id} class="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <.status_dot tone={tone(@status)} />
+      {Labels.label(:campaign_status, @status)}
+    </span>
+    """
+  end
+
+  defp tone(:sent), do: :live
+  defp tone(status) when status in [:sending, :scheduled], do: :busy
+  defp tone(status) when status in [:sent_with_errors, :cancelled], do: :error
+  defp tone(_draft), do: :idle
 end

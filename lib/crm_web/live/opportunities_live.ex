@@ -164,37 +164,43 @@ defmodule CrmWeb.OpportunitiesLive do
 
   def opportunity_form(assigns) do
     ~H"""
-    <.form
-      for={@form}
-      id="opportunity-form"
-      phx-submit="add"
-      class="grid gap-3 rounded border border-line-faint bg-surface-1 p-4 sm:grid-cols-2"
-    >
-      <.input field={@form[:name]} label="Name" />
-      <.input
-        field={@form[:stage]}
-        type="select"
-        label="Stage"
-        options={Labels.options(:opportunity_stage)}
-      />
-      <div class="flex gap-2">
-        <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
-        <.input field={@form[:currency]} label="Currency" maxlength="3" class="input w-20" />
-      </div>
-      <.input field={@form[:close_date]} type="date" label="Close date" />
-      <.input field={@form[:company_id]} type="select" label="Company" options={@company_options} />
-      <.input
-        field={@form[:point_of_contact_id]}
-        type="select"
-        label="Point of contact"
-        options={@person_options}
-      />
-      <.input field={@form[:mine]} type="checkbox" label="I own it" />
-      <div class="flex gap-2 sm:col-span-2">
-        <.button id="opportunity-form-submit" variant="primary">Create</.button>
-        <.button type="button" phx-click="toggle_add">Cancel</.button>
-      </div>
-    </.form>
+    <.form_panel title="New opportunity">
+      <.form for={@form} id="opportunity-form" phx-submit="add" class="grid gap-x-4 sm:grid-cols-2">
+        <.input field={@form[:name]} label="Name" />
+        <.input
+          field={@form[:stage]}
+          type="select"
+          label="Stage"
+          options={Labels.options(:opportunity_stage)}
+        />
+        <div class="flex gap-2">
+          <div class="flex-1">
+            <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
+          </div>
+          <div class="w-24">
+            <.input field={@form[:currency]} label="Currency" maxlength="3" />
+          </div>
+        </div>
+        <.input field={@form[:close_date]} type="date" label="Close date" />
+        <.input
+          field={@form[:company_id]}
+          type="select"
+          label="Company"
+          options={@company_options}
+        />
+        <.input
+          field={@form[:point_of_contact_id]}
+          type="select"
+          label="Point of contact"
+          options={@person_options}
+        />
+        <.input field={@form[:mine]} type="checkbox" label="I own it" />
+        <div class="flex gap-2 pt-2 sm:col-span-2">
+          <.button id="opportunity-form-submit" variant="primary">Create</.button>
+          <.button type="button" phx-click="toggle_add">Cancel</.button>
+        </div>
+      </.form>
+    </.form_panel>
     """
   end
 
@@ -202,48 +208,51 @@ defmodule CrmWeb.OpportunitiesLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites}>
-      <.header>
+      <:title icon="hero-currency-dollar" count={@count}>
         {if(@trash, do: "Opportunities in the trash", else: "Opportunities")}
-        <:subtitle>
-          {@count} {if(@count == 1, do: "opportunity", else: "opportunities")} ·
-          <.link navigate={~p"/opportunities/board"} id="to-board" class="text-accent-ink">
-            By stage
-          </.link>
-        </:subtitle>
-      </.header>
-
-      <.toolbar
-        id="opportunities-toolbar"
-        q={@q}
-        trash={@trash}
-        path={~p"/opportunities"}
-        params={@params}
-      >
-        <.form for={%{}} id="opportunities-filter" phx-change="filter" class="flex gap-2">
-          <.input
-            type="select"
-            name="stage"
-            value={@stage && Atom.to_string(@stage)}
-            options={[{"Every stage", ""} | Labels.options(:opportunity_stage)]}
-          />
-          <.input
-            type="select"
-            name="company"
-            value={@company || ""}
-            options={[{"Every company", ""} | tl(@company_options)]}
-          />
-        </.form>
-        <:actions>
-          <.button
-            :if={!@trash && ContractCall.can?(@actor, "crm.create_opportunity")}
-            id="add-opportunity"
-            phx-click="toggle_add"
-            variant="primary"
-          >
-            Create an opportunity
-          </.button>
-        </:actions>
-      </.toolbar>
+      </:title>
+      <:actions>
+        <.button
+          :if={!@trash && ContractCall.can?(@actor, "crm.create_opportunity")}
+          id="add-opportunity"
+          phx-click="toggle_add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Create an opportunity
+        </.button>
+      </:actions>
+      <:toolbar>
+        <.toolbar
+          id="opportunities-toolbar"
+          q={@q}
+          trash={@trash}
+          path={~p"/opportunities"}
+          params={@params}
+        >
+          <.form for={%{}} id="opportunities-filter" phx-change="filter" class="flex gap-2">
+            <.input
+              type="select"
+              name="stage"
+              value={@stage && Atom.to_string(@stage)}
+              options={[{"Every stage", ""} | Labels.options(:opportunity_stage)]}
+              class="select select-sm h-9"
+            />
+            <.input
+              type="select"
+              name="company"
+              value={@company || ""}
+              options={[{"Every company", ""} | tl(@company_options)]}
+              class="select select-sm h-9"
+            />
+          </.form>
+          <:trailing>
+            <.view_switch label="View">
+              <:option path={~p"/opportunities"} on>Table</:option>
+              <:option id="to-board" path={~p"/opportunities/board"}>By stage</:option>
+            </.view_switch>
+          </:trailing>
+        </.toolbar>
+      </:toolbar>
 
       <.opportunity_form
         :if={@adding}
@@ -257,21 +266,33 @@ defmodule CrmWeb.OpportunitiesLive do
       </.empty>
 
       <.table
+        :if={@count > 0}
         id="opportunities"
         rows={@streams.opportunities}
         sorting={%{sort: @sort, dir: @dir, path: ~p"/opportunities", params: @params}}
         row_click={fn {_id, o} -> JS.navigate(~p"/opportunities/#{o.opportunity_id}") end}
       >
         <:col :let={{_id, o}} label="Name" sort="name">
-          {Records.name(o.name, "Unnamed opportunity")}
+          <.record_name name={Records.name(o.name, "Unnamed opportunity")} />
         </:col>
-        <:col :let={{_id, o}} label="Amount" sort="amount">{Records.money(o.amount)}</:col>
+        <:col :let={{_id, o}} label="Amount" sort="amount" num>{Records.money(o.amount)}</:col>
         <:col :let={{_id, o}} label="Stage" sort="stage">
-          <span class="badge">{Labels.stage(o.stage)}</span>
+          <.chip>{Labels.stage(o.stage)}</.chip>
         </:col>
-        <:col :let={{_id, o}} label="Close date" sort="close">{Records.day(o.close_date)}</:col>
-        <:col :let={{_id, o}} label="Company" sort="company">{@companies[o.company_id]}</:col>
-        <:col :let={{_id, o}} label="Point of contact">{@people[o.point_of_contact_id]}</:col>
+        <:col :let={{_id, o}} label="Close date" sort="close" num>
+          {Records.day(o.close_date)}
+        </:col>
+        <:col :let={{_id, o}} label="Company" sort="company">
+          <span :if={@companies[o.company_id]} class="inline-flex items-center gap-1.5">
+            <.initial label={@companies[o.company_id]} />{@companies[o.company_id]}
+          </span>
+        </:col>
+        <:col :let={{_id, o}} label="Point of contact">
+          <span :if={@people[o.point_of_contact_id]} class="inline-flex items-center gap-1.5">
+            <.initial label={@people[o.point_of_contact_id]} shape={:round} />
+            {@people[o.point_of_contact_id]}
+          </span>
+        </:col>
         <:action :let={{_id, o}}>
           <.button
             :if={@trash && ContractCall.can?(@actor, "crm.restore_opportunity")}

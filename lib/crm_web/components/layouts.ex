@@ -76,92 +76,186 @@ defmodule CrmWeb.Layouts do
   The CRM's pages: the objects down the side, the page beside them. `current` names the
   object whose pages are open, and marks it.
 
-      <Layouts.crm flash={@flash} current={:companies}>
-        <h1>Companies</h1>
+  A list page gives a `title` (its icon and count as attributes), its `actions` beside the title,
+  and a `toolbar` under it, each drawn as a band across the page; the page's content follows,
+  inset. A page without a `title` has none of the bands. A record's page gives its title a
+  `back` path and the `parent` it names, drawn as a breadcrumb, and is `flush`: its content (a
+  `RecordComponents.record_page/1`) draws its own columns, edge to edge.
+
+      <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
+        <:title icon="hero-building-office-2" count={@count}>Companies</:title>
+        <:actions><.button variant="primary">Add a company</.button></:actions>
+        <:toolbar><.toolbar id="companies-toolbar" path={~p"/companies"} /></:toolbar>
+        <.table id="companies" rows={@rows}>…</.table>
       </Layouts.crm>
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
   attr :current, :atom, default: nil, doc: "the object whose pages are open"
   attr :favorites, :list, default: [], doc: "the person's favorites, `%{path:, label:}`"
+
+  slot :title, doc: "the page's title, in the band across its top" do
+    attr :icon, :string, doc: "a `hero-*` icon before the title"
+    attr :count, :integer, doc: "how many records the page lists"
+    attr :back, :string, doc: "the list the record belongs to, as a breadcrumb before the title"
+    attr :parent, :string, doc: "the name of that list"
+  end
+
+  slot :actions, doc: "the page's buttons, at the end of the title's band"
+  slot :toolbar, doc: "the band under the title: search, filters, the trash"
+  attr :flush, :boolean, default: false, doc: "the content draws its own insets"
   slot :inner_block, required: true
 
   def crm(assigns) do
     assigns =
       assign(assigns, :sections, [
         {:companies, "Companies", ~p"/companies", "hero-building-office-2"},
-        {:people, "People", ~p"/people", "hero-user"},
+        {:people, "People", ~p"/people", "hero-users"},
         {:opportunities, "Opportunities", ~p"/opportunities", "hero-currency-dollar"},
-        {:notes, "Notes", ~p"/notes", "hero-document-text"},
         {:tasks, "Tasks", ~p"/tasks", "hero-check-circle"},
+        {:notes, "Notes", ~p"/notes", "hero-document-text"},
         {:dashboards, "Dashboards", ~p"/dashboards", "hero-chart-bar"},
-        {:campaigns, "Campaigns", ~p"/campaigns", "hero-envelope"},
-        {:workflows, "Workflows", ~p"/workflows", "hero-bolt"}
+        {:workflows, "Workflows", ~p"/workflows", "hero-bolt"},
+        {:campaigns, "Campaigns", ~p"/campaigns", "hero-paper-airplane"}
       ])
 
     ~H"""
-    <div class="flex min-h-[calc(100vh-3rem)]">
+    <div class="flex min-h-[calc(100vh-3rem)] flex-col bg-canvas text-fg md:flex-row">
       <nav
         id="crm-nav"
-        aria-label="Objects"
-        class="w-56 shrink-0 border-r border-line-faint bg-surface-1 px-3 py-6"
+        aria-label="Workspace"
+        class="flex shrink-0 flex-col gap-3 border-b border-line-faint bg-surface-1 px-2.5 py-3 md:w-60 md:gap-4 md:border-r md:border-b-0"
       >
-        <a href="/" class="mb-6 block px-3 eh-h3">Crm</a>
-        <ul class="space-y-1">
-          <li :for={{key, label, path, icon} <- @sections}>
-            <.link
-              id={"nav-#{key}"}
-              navigate={path}
-              aria-current={if(@current == key, do: "page")}
-              class={[
-                "flex items-center gap-2 rounded px-3 py-2 eh-body transition-colors",
-                if(@current == key,
-                  do: "bg-surface-2 text-fg",
-                  else: "text-fg-secondary hover:bg-surface-2 hover:text-fg"
-                )
-              ]}
-            >
-              <.icon name={icon} class="size-4" />
-              {label}
-            </.link>
-          </li>
-        </ul>
-        <div :if={@favorites != []} id="favorites" class="mt-6 space-y-1">
-          <p class="px-3 eh-eyebrow">Favorites</p>
-          <.link
-            :for={favorite <- @favorites}
-            navigate={favorite.path}
-            class="flex items-center gap-2 truncate rounded px-3 py-1 eh-body text-fg-secondary hover:bg-surface-2 hover:text-fg"
-          >
-            <.icon name="hero-star-micro" class="size-3" />
-            {favorite.label}
-          </.link>
-        </div>
         <.link
-          id="nav-settings"
-          navigate={~p"/settings/accounts"}
-          class={[
-            "mt-6 flex items-center gap-2 rounded px-3 py-2 eh-body",
-            if(@current == :settings,
-              do: "bg-surface-2 text-fg",
-              else: "text-fg-secondary hover:bg-surface-2 hover:text-fg"
-            )
-          ]}
+          id="home"
+          href={~p"/"}
+          class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
         >
-          <.icon name="hero-cog-6-tooth" class="size-4" /> Settings
+          <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <rect
+              x="2.5"
+              y="2.5"
+              width="19"
+              height="19"
+              rx="5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            />
+            <rect x="9" y="9" width="6" height="6" class="fill-accent-ink" />
+          </svg>
+          Crm
         </.link>
-        <div class="mt-8 px-3">
-          <.theme_toggle />
+
+        <div :if={@favorites != []} id="favorites" class="flex flex-col gap-0.5">
+          <p class="hidden px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary md:block">
+            Favorites
+          </p>
+          <div class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
+            <.link
+              :for={favorite <- @favorites}
+              navigate={favorite.path}
+              class="flex min-h-8 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg md:max-w-full"
+            >
+              <span class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium">
+                {CrmWeb.RecordComponents.first_letter(favorite.label)}
+              </span>
+              <span class="truncate">{favorite.label}</span>
+            </.link>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-0.5">
+          <p class="hidden px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary md:block">
+            Workspace
+          </p>
+          <ul class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
+            <li :for={{key, label, path, icon} <- @sections} class="shrink-0">
+              <.nav_link id={"nav-#{key}"} path={path} icon={icon} on={@current == key}>
+                {label}
+              </.nav_link>
+            </li>
+          </ul>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 md:mt-auto md:flex-col md:items-stretch md:border-t md:border-line-faint md:pt-2.5">
+          <.nav_link
+            id="nav-settings"
+            path={~p"/settings/accounts"}
+            icon="hero-adjustments-horizontal"
+            on={@current == :settings}
+          >
+            Settings
+          </.nav_link>
+          <div class="px-2 md:py-2"><.theme_toggle /></div>
         </div>
       </nav>
 
-      <main class="min-w-0 flex-1 px-6 py-8 lg:px-10">
-        <div class="mx-auto max-w-6xl space-y-6">
+      <main class="flex min-w-0 flex-1 flex-col">
+        <header
+          :for={title <- @title}
+          id="page-header"
+          class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6"
+        >
+          <.icon :if={title[:icon]} name={title.icon} class="size-4 shrink-0" />
+          <nav :if={title[:back]} aria-label="Breadcrumb" class="flex min-w-0 items-center gap-2">
+            <.link
+              id="back"
+              navigate={title.back}
+              class="btn btn-ghost btn-sm h-9 font-medium text-fg-secondary"
+            >
+              {title[:parent]}
+            </.link>
+            <span aria-hidden="true" class="text-fg-tertiary">/</span>
+            <h1 class="truncate text-[13px] font-medium" aria-current="page">
+              {render_slot(title)}
+            </h1>
+          </nav>
+          <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
+          <span :if={title[:count]} id="page-count" class="tabular-nums text-fg-tertiary">
+            {title.count}
+          </span>
+          <div class="ml-auto flex flex-wrap items-center gap-2">{render_slot(@actions)}</div>
+        </header>
+        <div
+          :if={@toolbar != []}
+          class="border-b border-line-faint px-4 py-2.5 md:px-6 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+        >
+          {render_slot(@toolbar)}
+        </div>
+        <div :if={!@flush} class="flex-1 space-y-5 p-4 md:p-6">
           {render_slot(@inner_block)}
         </div>
+        <div :if={@flush} class="flex flex-1 flex-col">{render_slot(@inner_block)}</div>
       </main>
     </div>
 
     <.flash_group flash={@flash} />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :path, :string, required: true
+  attr :icon, :string, required: true
+  attr :on, :boolean, default: false
+  slot :inner_block, required: true
+
+  defp nav_link(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      navigate={@path}
+      aria-current={if(@on, do: "page")}
+      class={[
+        "flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-md border px-2 text-[13px] transition-colors",
+        if(@on,
+          do: "border-line-soft bg-surface-3 font-medium text-fg",
+          else: "border-transparent text-fg-secondary hover:bg-surface-2 hover:text-fg"
+        )
+      ]}
+    >
+      <.icon name={@icon} class="size-4 shrink-0" />
+      {render_slot(@inner_block)}
+    </.link>
     """
   end
 

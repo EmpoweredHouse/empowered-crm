@@ -99,9 +99,25 @@ rewrites it. Write this application's own rules below it.
 - **A control a person's roles do not grant is not shown** (`ContractCall.can?/2`); the engine
   refuses it anyway, and a refusal is shown as the rule's label.
 - **The pages are LiveViews in `live/`, in the `live_session` behind `:browser` and `:signed_in`**,
-  whose `on_mount` (`CrmWeb.Live.SignedIn`) assigns the actor. Each renders `Layouts.crm`.
+  whose `on_mount` (`CrmWeb.Live.SignedIn`) assigns the actor. Each renders `Layouts.crm`. A list
+  page gives it a `title` (icon, count), its buttons in `actions` and its `toolbar`
+  (`RecordComponents.toolbar/1`), which the layout draws as bands across the page, as the
+  design canvas "CRM — Twenty feature parity" does; the page's content follows, inset.
+- **The design canvas draws Twenty's whole feature set; a page draws only what the application
+  does.** A control with no command or query behind it (saved views, group by, bulk actions,
+  import, Ask AI) is left out, never drawn inert.
 - **Search, sorting and filters a query does not take are the page's**, over what the query
   answers (`CrmWeb.Live.Records`); a filter that must scale becomes a query parameter, in the
   contract.
+- **A list opens a record in a panel beside it** (`?preview=<id>`, `RecordComponents.preview/1`),
+  as the people and companies lists do. The panel reads its record by the record's own query,
+  never from the list's rows, so a filter cannot hide it, and it sits beside the list whether
+  the list has rows or not. The list's own params (the ones its sort, search, filter and trash
+  links carry) leave `preview` out, so searching, filtering, sorting or opening the trash
+  closes the panel; a change of the preview alone leaves the list as it is. A section of the
+  panel a person's roles do not let them read is left out, never shown empty.
+- **A record's page is a `flush` `Layouts.crm`** whose title names its list as a breadcrumb
+  (`back`, `parent`), with its buttons in `actions`, and its content a
+  `RecordComponents.record_page/1`: a column of its fields and related records beside its tabs.
 - **A record page's tabs are `CrmWeb.Live.RecordTabs`**, which handles their events through a hook
   on the page, so the company, person and opportunity pages share them.

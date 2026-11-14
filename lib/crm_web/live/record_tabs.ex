@@ -157,7 +157,7 @@ defmodule CrmWeb.Live.RecordTabs do
     end
   end
 
-  @doc "The tabs, with the open one's content."
+  @doc "The tabs, on a band across the record's content, with the open one's panel under it."
   attr :tab, :string, required: true
   attr :rows, :list, required: true
   attr :actor, :any, required: true
@@ -172,8 +172,12 @@ defmodule CrmWeb.Live.RecordTabs do
     assigns = assign(assigns, :tabs, @tabs)
 
     ~H"""
-    <section id="record-tabs" class="space-y-4">
-      <div role="tablist" class="tabs tabs-border">
+    <section id="record-tabs" class="flex flex-col">
+      <div
+        role="tablist"
+        aria-label="Record tabs"
+        class="flex flex-wrap gap-x-5 border-b border-line-faint bg-surface-1 px-4 md:px-6"
+      >
         <button
           :for={{key, label} <- @tabs}
           id={"tab-#{key}"}
@@ -181,15 +185,21 @@ defmodule CrmWeb.Live.RecordTabs do
           type="button"
           phx-click="tab"
           phx-value-tab={key}
-          class={["tab", @tab == key && "tab-active"]}
+          class={[
+            "-mb-px flex h-11 items-center border-b-2 text-[13px] transition-colors",
+            if(@tab == key,
+              do: "border-accent-ink font-medium text-fg",
+              else: "border-transparent text-fg-secondary hover:text-fg"
+            )
+          ]}
           aria-selected={to_string(@tab == key)}
         >
           {label}
         </button>
       </div>
 
-      <div id={"tab-panel-#{@tab}"} role="tabpanel">
-        <.timeline :if={@tab == "timeline"} rows={@rows} />
+      <div id={"tab-panel-#{@tab}"} role="tabpanel" class="flex flex-col gap-4 p-4 md:p-6">
+        <.activities :if={@tab == "timeline"} rows={@rows} />
         <.notes :if={@tab == "notes"} rows={@rows} actor={@actor} form={@note_form} />
         <.tasks :if={@tab == "tasks"} rows={@rows} actor={@actor} form={@task_form} />
         <.emails :if={@tab == "emails"} rows={@rows} />
@@ -207,29 +217,47 @@ defmodule CrmWeb.Live.RecordTabs do
     """
   end
 
+  @doc """
+  A record's timeline (`#timeline`): each activity with its kind's icon, what happened, who did
+  it, and when. With `links`, an activity about a note or a task links to it.
+  """
   attr :rows, :list, required: true
+  attr :links, :boolean, default: true
 
-  defp timeline(assigns) do
+  def activities(assigns) do
     ~H"""
     <.empty :if={@rows == []} id="timeline-empty">Nothing has happened here yet.</.empty>
-    <ol id="timeline" class="space-y-3">
-      <li :for={row <- @rows} id={"activity-#{row.activity_id}"} class="flex gap-3">
-        <span class="eh-caption text-fg-tertiary w-36 shrink-0">{Records.at(row.happened_at)}</span>
-        <span class="eh-body">
-          {activity_label(row.name)}
-          <.link
-            :if={row.linked_record_id && linked_path(row.name, row.linked_record_id)}
-            navigate={linked_path(row.name, row.linked_record_id)}
-            class="text-accent-ink"
-          >
-            open
-          </.link>
-          <span :if={row.workspace_member_id} class="eh-caption text-fg-tertiary">
-            by <span class="eh-record">{row.workspace_member_id}</span>
+    <.panel :if={@rows != []} class="px-4 py-1">
+      <ol id="timeline">
+        <li
+          :for={row <- @rows}
+          id={"activity-#{row.activity_id}"}
+          class="flex items-start gap-3 border-b border-line-faint py-3 last:border-b-0"
+        >
+          <span class="grid size-7 shrink-0 place-items-center rounded-md border border-line-soft text-fg-secondary">
+            <.icon name={activity_icon(row.name)} class="size-4" />
           </span>
-        </span>
-      </li>
-    </ol>
+          <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span>
+              {activity_label(row.name)}
+              <.link
+                :if={@links && row.linked_record_id && linked_path(row.name, row.linked_record_id)}
+                navigate={linked_path(row.name, row.linked_record_id)}
+                class="text-accent-ink hover:underline"
+              >
+                open
+              </.link>
+            </span>
+            <span :if={row.workspace_member_id} class="text-[12px] text-fg-tertiary">
+              by <span class="eh-record">{row.workspace_member_id}</span>
+            </span>
+          </span>
+          <span class="shrink-0 text-[12px] tabular-nums text-fg-tertiary">
+            {Records.at(row.happened_at)}
+          </span>
+        </li>
+      </ol>
+    </.panel>
     """
   end
 
@@ -239,37 +267,38 @@ defmodule CrmWeb.Live.RecordTabs do
 
   defp notes(assigns) do
     ~H"""
-    <.form
-      :if={can_write?(@actor, "note")}
-      for={@form}
-      id="add-note"
-      phx-submit="add_note"
-      class="space-y-2"
-    >
-      <.input field={@form[:title]} label="Title" />
-      <.input field={@form[:body]} type="textarea" label="Note" />
-      <.button id="add-note-submit" variant="primary">Write the note</.button>
-    </.form>
+    <.panel :if={can_write?(@actor, "note")} class="p-4">
+      <.form for={@form} id="add-note" phx-submit="add_note">
+        <.input field={@form[:title]} label="Title" />
+        <.input field={@form[:body]} type="textarea" label="Note" />
+        <.button id="add-note-submit" variant="primary">Write the note</.button>
+      </.form>
+    </.panel>
     <.empty :if={@rows == []} id="notes-empty">No notes yet.</.empty>
-    <ul id="record-notes" class="divide-y divide-line-faint">
-      <li :for={note <- @rows} id={"record-note-#{note.note_id}"} class="flex justify-between py-3">
-        <div>
-          <.link navigate={~p"/notes/#{note.note_id}"} class="eh-body">
+    <ul id="record-notes" class="grid gap-4 sm:grid-cols-2">
+      <li :for={note <- @rows} id={"record-note-#{note.note_id}"}>
+        <.panel class="flex h-full flex-col gap-2 p-4">
+          <.link
+            navigate={~p"/notes/#{note.note_id}"}
+            class="text-[15px] font-medium hover:underline"
+          >
             {Records.name(note.title, "Untitled note")}
           </.link>
-          <p class="eh-caption text-fg-tertiary">{Records.at(note.added_at)}</p>
-        </div>
-        <button
-          :if={ContractCall.can?(@actor, "crm.unlink_note")}
-          id={"unlink-note-#{note.note_id}"}
-          type="button"
-          phx-click="unlink"
-          phx-value-what="note"
-          phx-value-id={note.note_id}
-          class="btn btn-ghost btn-xs"
-        >
-          Unlink
-        </button>
+          <div class="mt-auto flex items-center justify-between gap-2">
+            <span class="text-[12px] tabular-nums text-fg-tertiary">{Records.at(note.added_at)}</span>
+            <button
+              :if={ContractCall.can?(@actor, "crm.unlink_note")}
+              id={"unlink-note-#{note.note_id}"}
+              type="button"
+              phx-click="unlink"
+              phx-value-what="note"
+              phx-value-id={note.note_id}
+              class="btn btn-ghost btn-xs"
+            >
+              Unlink
+            </button>
+          </div>
+        </.panel>
       </li>
     </ul>
     """
@@ -281,36 +310,46 @@ defmodule CrmWeb.Live.RecordTabs do
 
   defp tasks(assigns) do
     ~H"""
-    <.form
-      :if={can_write?(@actor, "task")}
-      for={@form}
-      id="add-task"
-      phx-submit="add_task"
-      class="flex flex-wrap items-end gap-2"
-    >
-      <.input field={@form[:title]} label="Task" />
-      <.input field={@form[:due]} type="date" label="Due" />
-      <.button id="add-task-submit" variant="primary">Add the task</.button>
-    </.form>
+    <.panel :if={can_write?(@actor, "task")} class="p-4">
+      <.form for={@form} id="add-task" phx-submit="add_task" class="flex flex-wrap items-end gap-3">
+        <div class="min-w-56 flex-1"><.input field={@form[:title]} label="Task" /></div>
+        <.input field={@form[:due]} type="date" label="Due" />
+        <div class="pb-3"><.button id="add-task-submit" variant="primary">Add the task</.button></div>
+      </.form>
+    </.panel>
     <.empty :if={@rows == []} id="tasks-empty">No tasks yet.</.empty>
-    <ul id="record-tasks" class="divide-y divide-line-faint">
-      <li :for={task <- @rows} id={"record-task-#{task.task_id}"} class="flex items-center gap-3 py-3">
-        <input
-          :if={ContractCall.can?(@actor, "crm.change_task_status")}
-          id={"complete-task-#{task.task_id}"}
-          type="checkbox"
-          class="checkbox checkbox-sm"
-          checked={task.status == :done}
-          phx-click="complete_task"
-          phx-value-id={task.task_id}
-          phx-value-status={if(task.status == :done, do: "todo", else: "done")}
-        />
-        <.link navigate={~p"/tasks/#{task.task_id}"} class="eh-body flex-1">
-          {Records.name(task.title, "Untitled task")}
-        </.link>
-        <span class="eh-caption text-fg-tertiary">{Records.day(task.due_at)}</span>
-      </li>
-    </ul>
+    <.panel :if={@rows != []}>
+      <ul id="record-tasks">
+        <li
+          :for={task <- @rows}
+          id={"record-task-#{task.task_id}"}
+          class="flex items-center gap-3 border-b border-line-faint px-4 py-3 last:border-b-0"
+        >
+          <input
+            :if={ContractCall.can?(@actor, "crm.change_task_status")}
+            id={"complete-task-#{task.task_id}"}
+            type="checkbox"
+            class="checkbox checkbox-sm"
+            aria-label={"Done: #{Records.name(task.title, "Untitled task")}"}
+            checked={task.status == :done}
+            phx-click="complete_task"
+            phx-value-id={task.task_id}
+            phx-value-status={if(task.status == :done, do: "todo", else: "done")}
+          />
+          <.link
+            navigate={~p"/tasks/#{task.task_id}"}
+            class={[
+              "min-w-0 flex-1 truncate hover:underline",
+              task.status == :done && "text-fg-tertiary line-through"
+            ]}
+          >
+            {Records.name(task.title, "Untitled task")}
+          </.link>
+          <.member id={task.assignee_id} />
+          <span class="text-[12px] tabular-nums text-fg-tertiary">{Records.day(task.due_at)}</span>
+        </li>
+      </ul>
+    </.panel>
     """
   end
 
@@ -319,16 +358,26 @@ defmodule CrmWeb.Live.RecordTabs do
   defp emails(assigns) do
     ~H"""
     <.empty :if={@rows == []} id="emails-empty">No emails name this record.</.empty>
-    <ul id="record-emails" class="divide-y divide-line-faint">
-      <li :for={email <- @rows} id={"email-#{email.message_id}"} class="py-3">
-        <p class="eh-body">{email.subject || "(no subject shared)"}</p>
-        <p class="eh-caption text-fg-tertiary">
-          {if(email.direction == :outgoing, do: "Sent", else: "Received")} {Records.at(
-            email.received_at
-          )} · {participants(email.participants)}
-        </p>
-      </li>
-    </ul>
+    <.panel :if={@rows != []}>
+      <ul id="record-emails">
+        <li
+          :for={email <- @rows}
+          id={"email-#{email.message_id}"}
+          class="grid gap-x-3 gap-y-0.5 border-b border-line-faint px-4 py-3 last:border-b-0 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]"
+        >
+          <span class="truncate font-medium">{participants(email.participants)}</span>
+          <span class="truncate">
+            <span class="font-medium">{email.subject || "(no subject shared)"}</span>
+            <span class="text-fg-tertiary">
+              · {if(email.direction == :outgoing, do: "Sent", else: "Received")}
+            </span>
+          </span>
+          <span class="text-[12px] tabular-nums text-fg-tertiary sm:text-right">
+            {Records.at(email.received_at)}
+          </span>
+        </li>
+      </ul>
+    </.panel>
     """
   end
 
@@ -337,10 +386,24 @@ defmodule CrmWeb.Live.RecordTabs do
   defp meetings(assigns) do
     ~H"""
     <.empty :if={@rows == []} id="meetings-empty">No meetings name this record.</.empty>
-    <ul id="record-meetings" class="divide-y divide-line-faint">
-      <li :for={meeting <- @rows} id={"meeting-#{meeting.calendar_event_id}"} class="py-3">
-        <div class="flex items-center justify-between">
-          <p class="eh-body">{meeting.title || "(no title shared)"}</p>
+    <.panel :if={@rows != []}>
+      <ul id="record-meetings">
+        <li
+          :for={meeting <- @rows}
+          id={"meeting-#{meeting.calendar_event_id}"}
+          class="flex items-center gap-4 border-b border-line-faint px-4 py-3.5 last:border-b-0"
+        >
+          <span class="flex w-12 shrink-0 flex-col items-center">
+            <.group_label>{month(meeting.starts_at)}</.group_label>
+            <span class="text-[20px] font-medium">{day_of_month(meeting.starts_at)}</span>
+          </span>
+          <span aria-hidden="true" class="w-0.5 self-stretch bg-accent-ink" />
+          <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span class="font-medium">{meeting.title || "(no title shared)"}</span>
+            <span class="text-[12px] text-fg-tertiary">
+              {Records.at(meeting.starts_at)} · {participants(meeting.participants)}
+            </span>
+          </span>
           <button
             id={"meeting-files-#{meeting.calendar_event_id}"}
             type="button"
@@ -351,13 +414,27 @@ defmodule CrmWeb.Live.RecordTabs do
           >
             Files
           </button>
-        </div>
-        <p class="eh-caption text-fg-tertiary">
-          {Records.at(meeting.starts_at)} · {participants(meeting.participants)}
-        </p>
-      </li>
-    </ul>
+        </li>
+      </ul>
+    </.panel>
     """
+  end
+
+  defp month(%DateTime{} = at), do: Calendar.strftime(at, "%b")
+  defp month(_none), do: nil
+
+  defp day_of_month(%DateTime{day: day}), do: day
+  defp day_of_month(_none), do: nil
+
+  # The icon of an activity named `<object>.<event>`, by its object.
+  defp activity_icon(name) do
+    case name |> String.split(".", parts: 2) |> hd() do
+      "note" -> "hero-document-text"
+      "task" -> "hero-check-circle"
+      kind when kind in ~w(email thread) -> "hero-envelope"
+      "meeting" -> "hero-calendar"
+      _record -> "hero-pencil-square"
+    end
   end
 
   defp can_write?(actor, what),

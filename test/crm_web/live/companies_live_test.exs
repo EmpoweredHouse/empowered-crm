@@ -104,4 +104,65 @@ defmodule CrmWeb.CompaniesLiveTest do
   end
 
   defp member, do: EhOsContract.Actor.credential("member-tim", member_capabilities())
+
+  test "a row opens the company in a panel, with its people and opportunities", %{conn: conn} do
+    airbnb =
+      given(
+        "crm.add_company",
+        %{name: "Airbnb", domain_name: %{primary_link_url: "airbnb.com"}},
+        :company_id
+      )
+
+    given("crm.add_person", %{name: %{first_name: "Brian"}, company_id: airbnb}, :person_id)
+    given("crm.create_opportunity", %{name: "Renewal", company_id: airbnb})
+
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies")
+    refute has_element?(view, "#company-preview")
+
+    view |> element("#company-#{airbnb} > td:first-child") |> render_click()
+    assert_patch(view, ~p"/companies?preview=#{airbnb}")
+
+    panel = view |> element("#company-preview") |> render()
+    assert panel =~ "airbnb.com"
+    assert panel =~ "Brian"
+    assert panel =~ "Renewal"
+    assert has_element?(view, ~s(#preview-open[href="/companies/#{airbnb}"]))
+    refute view |> element("#companies-toolbar-trash") |> render() =~ "preview"
+
+    view |> element("#preview-close") |> render_click()
+    refute has_element?(view, "#company-preview")
+  end
+
+  test "the panel shows a company when the list is empty, and a trashed one as such", %{
+    conn: conn
+  } do
+    airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies?q=zzz&preview=#{airbnb}")
+    assert has_element?(view, "#companies-empty")
+    assert view |> element("#company-preview") |> render() =~ "Airbnb"
+    refute has_element?(view, "#company-preview #preview-in-trash")
+
+    given("crm.delete_company", %{company_id: airbnb})
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies?preview=#{airbnb}")
+    assert has_element?(view, "#company-preview #preview-in-trash")
+  end
+
+  test "the panel leaves out what the person's roles do not let them read", %{conn: conn} do
+    airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    conn = signed_in(conn, "member-ann", without(["crm.list_people"]))
+    {:ok, view, _html} = live(conn, ~p"/companies?preview=#{airbnb}")
+
+    panel = view |> element("#company-preview") |> render()
+    refute panel =~ "Nobody works here yet"
+    assert panel =~ "No opportunities yet"
+  end
+
+  test "a preview of an id that names no company shows the list without a panel", %{
+    conn: conn
+  } do
+    given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies?preview=nothing")
+    assert has_element?(view, "#companies")
+    refute has_element?(view, "#company-preview")
+  end
 end

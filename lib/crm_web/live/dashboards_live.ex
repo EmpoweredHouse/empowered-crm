@@ -61,22 +61,28 @@ defmodule CrmWeb.DashboardsLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} current={:dashboards} favorites={@favorites}>
-      <.header>
+      <:title icon="hero-chart-bar" count={length(@dashboards)}>
         {if(@trash, do: "Dashboards in the trash", else: "Dashboards")}
-      </.header>
-
-      <.toolbar id="dashboards-toolbar" q={@q} trash={@trash} path={~p"/dashboards"} params={@params}>
-        <:actions>
-          <.button
-            :if={!@trash && ContractCall.can?(@actor, "crm.create_dashboard")}
-            id="add-dashboard"
-            phx-click="add"
-            variant="primary"
-          >
-            Create a dashboard
-          </.button>
-        </:actions>
-      </.toolbar>
+      </:title>
+      <:actions>
+        <.button
+          :if={!@trash && ContractCall.can?(@actor, "crm.create_dashboard")}
+          id="add-dashboard"
+          phx-click="add"
+          variant="primary"
+        >
+          <.icon name="hero-plus" /> Create a dashboard
+        </.button>
+      </:actions>
+      <:toolbar>
+        <.toolbar
+          id="dashboards-toolbar"
+          q={@q}
+          trash={@trash}
+          path={~p"/dashboards"}
+          params={@params}
+        />
+      </:toolbar>
 
       <.empty :if={@dashboards == []} id="dashboards-empty">
         {if(@trash, do: "The trash is empty.", else: "No dashboards yet.")}
@@ -86,13 +92,19 @@ defmodule CrmWeb.DashboardsLive do
         <article
           :for={dashboard <- @dashboards}
           id={"dashboard-#{dashboard.dashboard_id}"}
-          class="space-y-2 rounded border border-line-faint bg-surface-1 p-4"
+          class="flex flex-col gap-3 rounded-[8px] border border-line-faint bg-surface-3 p-4 transition-colors hover:border-line-strong"
         >
-          <.link navigate={~p"/dashboards/#{dashboard.dashboard_id}"} class="eh-h3">
+          <.link
+            navigate={~p"/dashboards/#{dashboard.dashboard_id}"}
+            class="flex items-center gap-2.5 text-[14px] font-medium"
+          >
+            <span class="grid size-7 shrink-0 place-items-center rounded-md border border-line-soft bg-surface-2">
+              <.icon name="hero-chart-bar" class="size-4" />
+            </span>
             {Records.name(dashboard.title, "Untitled dashboard")}
           </.link>
-          <p class="eh-caption text-fg-tertiary">
-            {length(Records.get(dashboard.layout, :widgets) || [])} widgets · changed {Records.day(
+          <p class="text-[12px] tabular-nums text-fg-tertiary">
+            {length(Records.get(dashboard.layout, :widgets) || [])} widgets, changed {Records.day(
               dashboard.changed_at
             )}
           </p>

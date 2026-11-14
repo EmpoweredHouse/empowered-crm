@@ -151,151 +151,182 @@ defmodule CrmWeb.CompanyLive do
     assigns = assign(assigns, :deleted, assigns.company.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
-      <.record_title
-        eyebrow="Company"
-        title={Records.name(@company.name, "Unnamed company")}
+    <Layouts.crm flash={@flash} current={:companies} favorites={@favorites} flush>
+      <:title back={~p"/companies"} parent="Companies">
+        {Records.name(@company.name, "Unnamed company")}
+      </:title>
+      <:actions>
+        <.favorite_button kind="company" id={@company_id} favorites={@favorite_keys} />
+        <.button
+          :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_company")}
+          id="edit-company"
+          phx-click="edit"
+        >
+          <.icon name="hero-pencil-square" /> Edit
+        </.button>
+        <.button
+          :if={!@deleted && ContractCall.can?(@actor, "crm.delete_company")}
+          id="delete-company"
+          phx-click="delete"
+          data-confirm="Delete this company to the trash?"
+          class="btn btn-ghost"
+        >
+          <.icon name="hero-trash" /> Delete
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.restore_company")}
+          id="restore-company"
+          phx-click="restore"
+          variant="primary"
+        >
+          Restore
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.destroy_company")}
+          id="destroy-company"
+          phx-click="destroy"
+          data-confirm="Delete this for good? It cannot be restored."
+          class="btn btn-error btn-soft"
+        >
+          Delete for good
+        </.button>
+      </:actions>
+
+      <.record_page
+        name={Records.name(@company.name, "Unnamed company")}
+        meta={Records.added_and_changed(@company)}
         deleted={@deleted}
       >
-        <:actions>
-          <.favorite_button kind="company" id={@company_id} favorites={@favorite_keys} />
-          <.button
-            :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_company")}
-            id="edit-company"
-            phx-click="edit"
-          >
-            Edit
-          </.button>
-          <.button
-            :if={!@deleted && ContractCall.can?(@actor, "crm.delete_company")}
-            id="delete-company"
-            phx-click="delete"
-            data-confirm="Delete this company to the trash?"
-          >
-            Delete
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.restore_company")}
-            id="restore-company"
-            phx-click="restore"
-            variant="primary"
-          >
-            Restore
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.destroy_company")}
-            id="destroy-company"
-            phx-click="destroy"
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:actions>
-      </.record_title>
+        <:aside>
+          <.form :if={@editing} for={@form} id="company-form" phx-submit="save" class="px-2">
+            <.input field={@form[:name]} label="Name" />
+            <.input field={@form[:domain]} label="Domain" />
+            <.input field={@form[:linkedin]} label="LinkedIn" />
+            <div class="flex gap-2">
+              <div class="flex-1">
+                <.input field={@form[:revenue]} label="Annual revenue" inputmode="decimal" />
+              </div>
+              <div class="w-24">
+                <.input field={@form[:currency]} label="Currency" maxlength="3" />
+              </div>
+            </div>
+            <.input field={@form[:city]} label="City" />
+            <.input field={@form[:country]} label="Country" />
+            <div class="flex gap-2 pt-2">
+              <.button id="company-form-submit" variant="primary">Save</.button>
+              <.button type="button" phx-click="cancel">Cancel</.button>
+            </div>
+          </.form>
 
-      <.form
-        :if={@editing}
-        for={@form}
-        id="company-form"
-        phx-submit="save"
-        class="grid gap-3 rounded border border-line-faint bg-surface-1 p-4 sm:grid-cols-2"
-      >
-        <.input field={@form[:name]} label="Name" />
-        <.input field={@form[:domain]} label="Domain" />
-        <.input field={@form[:linkedin]} label="LinkedIn" />
-        <div class="flex gap-2">
-          <.input field={@form[:revenue]} label="Annual revenue" inputmode="decimal" />
-          <.input field={@form[:currency]} label="Currency" maxlength="3" class="input w-20" />
-        </div>
-        <.input field={@form[:city]} label="City" />
-        <.input field={@form[:country]} label="Country" />
-        <div class="flex gap-2 sm:col-span-2">
-          <.button id="company-form-submit" variant="primary">Save</.button>
-          <.button type="button" phx-click="cancel">Cancel</.button>
-        </div>
-      </.form>
+          <.fields :if={!@editing}>
+            <:field label="Domain" icon="hero-globe-alt">{Records.url(@company.domain_name)}</:field>
+            <:field label="LinkedIn" icon="hero-link">{Records.url(@company.linkedin_link)}</:field>
+            <:field label="Revenue" icon="hero-banknotes">
+              <span class="text-[12px] tabular-nums">{Records.money(@company.annual_revenue)}</span>
+            </:field>
+            <:field label="Address" icon="hero-map-pin">
+              {[Records.get(@company.address, :city), Records.get(@company.address, :country)]
+              |> Enum.reject(&is_nil/1)
+              |> Enum.join(", ")}
+            </:field>
+            <:field label="Account owner" icon="hero-user-circle">
+              <span id="company-owner" class="eh-record text-fg-secondary">
+                {@company.account_owner_id || "Nobody"}
+              </span>
+              <span
+                :if={!@deleted && ContractCall.can?(@actor, "crm.assign_account_owner")}
+                class="mt-1 flex flex-wrap gap-1"
+              >
+                <button
+                  :if={@company.account_owner_id != @actor.subject}
+                  id="owner-me"
+                  type="button"
+                  phx-click="owner"
+                  phx-value-to="me"
+                  class="btn btn-ghost btn-xs"
+                >
+                  Make me the owner
+                </button>
+                <button
+                  :if={@company.account_owner_id}
+                  id="owner-none"
+                  type="button"
+                  phx-click="owner"
+                  phx-value-to="nobody"
+                  class="btn btn-ghost btn-xs"
+                >
+                  Remove the owner
+                </button>
+              </span>
+            </:field>
+          </.fields>
 
-      <.list :if={!@editing}>
-        <:item title="Domain">{Records.url(@company.domain_name)}</:item>
-        <:item title="LinkedIn">{Records.url(@company.linkedin_link)}</:item>
-        <:item title="Annual revenue">{Records.money(@company.annual_revenue)}</:item>
-        <:item title="Address">
-          {[Records.get(@company.address, :city), Records.get(@company.address, :country)]
-          |> Enum.reject(&is_nil/1)
-          |> Enum.join(", ")}
-        </:item>
-        <:item title="Account owner">
-          <span id="company-owner" class="eh-record">{@company.account_owner_id || "Nobody"}</span>
-          <span :if={!@deleted && ContractCall.can?(@actor, "crm.assign_account_owner")}>
-            <button
-              :if={@company.account_owner_id != @actor.subject}
-              id="owner-me"
-              type="button"
-              phx-click="owner"
-              phx-value-to="me"
-              class="btn btn-ghost btn-xs"
-            >
-              Make me the owner
-            </button>
-            <button
-              :if={@company.account_owner_id}
-              id="owner-none"
-              type="button"
-              phx-click="owner"
-              phx-value-to="nobody"
-              class="btn btn-ghost btn-xs"
-            >
-              Remove the owner
-            </button>
-          </span>
-        </:item>
-        <:item title="Added">{Records.at(@company.added_at)}</:item>
-      </.list>
+          <.related id="company-people-section" label="People" count={length(@people)}>
+            <.empty :if={@people == []} id="company-people-empty">Nobody works here yet.</.empty>
+            <ul id="company-people" class="flex flex-col">
+              <li :for={person <- @people} id={"company-person-#{person.person_id}"}>
+                <.link
+                  navigate={~p"/people/#{person.person_id}"}
+                  class="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-surface-2"
+                >
+                  <.initial label={Records.person_name(person)} shape={:round} />
+                  <span class="flex min-w-0 flex-col">
+                    <span class="truncate font-medium">{Records.person_name(person)}</span>
+                    <span :if={person.job_title} class="truncate text-[12px] text-fg-tertiary">
+                      {person.job_title}
+                    </span>
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </.related>
 
-      <section class="grid gap-6 md:grid-cols-2">
-        <div class="space-y-2">
-          <h2 class="eh-h3">People</h2>
-          <.empty :if={@people == []} id="company-people-empty">Nobody works here yet.</.empty>
-          <ul id="company-people" class="space-y-1">
-            <li :for={person <- @people} id={"company-person-#{person.person_id}"}>
-              <.link navigate={~p"/people/#{person.person_id}"} class="eh-body">
-                {Records.person_name(person)}
-              </.link>
-              <span class="eh-caption text-fg-tertiary">{person.job_title}</span>
-            </li>
-          </ul>
-        </div>
-        <div class="space-y-2">
-          <h2 class="eh-h3">Opportunities</h2>
-          <.empty :if={@opportunities == []} id="company-opportunities-empty">
-            No opportunities yet.
-          </.empty>
-          <ul id="company-opportunities" class="space-y-1">
-            <li
-              :for={opportunity <- @opportunities}
-              id={"company-opportunity-#{opportunity.opportunity_id}"}
-            >
-              <.link navigate={~p"/opportunities/#{opportunity.opportunity_id}"} class="eh-body">
-                {Records.name(opportunity.name, "Unnamed opportunity")}
-              </.link>
-              <span class="badge">{CrmWeb.Live.Labels.stage(opportunity.stage)}</span>
-            </li>
-          </ul>
-        </div>
-      </section>
+          <.related
+            id="company-opportunities-section"
+            label="Opportunities"
+            count={length(@opportunities)}
+          >
+            <.empty :if={@opportunities == []} id="company-opportunities-empty">
+              No opportunities yet.
+            </.empty>
+            <ul id="company-opportunities" class="flex flex-col">
+              <li
+                :for={opportunity <- @opportunities}
+                id={"company-opportunity-#{opportunity.opportunity_id}"}
+              >
+                <.link
+                  navigate={~p"/opportunities/#{opportunity.opportunity_id}"}
+                  class="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-surface-2"
+                >
+                  <span class="truncate">
+                    {Records.name(opportunity.name, "Unnamed opportunity")}
+                  </span>
+                  <span class="shrink-0 text-[12px] tabular-nums text-fg-secondary">
+                    {[
+                      Records.money(opportunity.amount),
+                      CrmWeb.Live.Labels.stage(opportunity.stage)
+                    ]
+                    |> Enum.reject(&is_nil/1)
+                    |> Enum.join(" · ")}
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </.related>
+        </:aside>
 
-      <RecordTabs.tabs
-        tab={@tab}
-        rows={@tab_rows}
-        actor={@actor}
-        note_form={@note_form}
-        task_form={@task_form}
-        files={@files}
-        uploads={@uploads}
-        files_trash={@files_trash}
-        files_title={@files_title}
-      />
+        <RecordTabs.tabs
+          tab={@tab}
+          rows={@tab_rows}
+          actor={@actor}
+          note_form={@note_form}
+          task_form={@task_form}
+          files={@files}
+          uploads={@uploads}
+          files_trash={@files_trash}
+          files_title={@files_title}
+        />
+      </.record_page>
     </Layouts.crm>
     """
   end

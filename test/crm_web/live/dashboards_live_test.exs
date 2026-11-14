@@ -95,4 +95,13 @@ defmodule CrmWeb.DashboardsLiveTest do
     {:ok, view, _html} = live(signed_in(conn), ~p"/companies")
     refute has_element?(view, "#favorites")
   end
+
+  test "the sidebar's favorites show at every width, and its name leads home", %{conn: conn} do
+    id = given("crm.add_company", %{name: "Airbnb"}, :company_id)
+    Crm.Favorites.add("member-tim", "company", id)
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies")
+
+    assert has_element?(view, "#favorites:not(.hidden) a:not(.hidden)", "Airbnb")
+    assert has_element?(view, ~s(#crm-nav a#home[href="/"]))
+  end
 end

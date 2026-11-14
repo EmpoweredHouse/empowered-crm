@@ -148,151 +148,178 @@ defmodule CrmWeb.OpportunityLive do
     assigns = assign(assigns, :deleted, assigns.opportunity.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites}>
-      <.record_title
-        eyebrow="Opportunity"
-        title={Records.name(@opportunity.name, "Unnamed opportunity")}
+    <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites} flush>
+      <:title back={~p"/opportunities"} parent="Opportunities">
+        {Records.name(@opportunity.name, "Unnamed opportunity")}
+      </:title>
+      <:actions>
+        <.favorite_button kind="opportunity" id={@opportunity_id} favorites={@favorite_keys} />
+        <.button
+          :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_opportunity")}
+          id="edit-opportunity"
+          phx-click="edit"
+        >
+          <.icon name="hero-pencil-square" /> Edit
+        </.button>
+        <.button
+          :if={!@deleted && ContractCall.can?(@actor, "crm.delete_opportunity")}
+          id="delete-opportunity"
+          phx-click="delete"
+          data-confirm="Delete this opportunity to the trash?"
+          class="btn btn-ghost"
+        >
+          <.icon name="hero-trash" /> Delete
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.restore_opportunity")}
+          id="restore-opportunity"
+          phx-click="restore"
+          variant="primary"
+        >
+          Restore
+        </.button>
+        <.button
+          :if={@deleted && ContractCall.can?(@actor, "crm.destroy_opportunity")}
+          id="destroy-opportunity"
+          phx-click="destroy"
+          data-confirm="Delete this for good? It cannot be restored."
+          class="btn btn-error btn-soft"
+        >
+          Delete for good
+        </.button>
+      </:actions>
+
+      <.record_page
+        name={Records.name(@opportunity.name, "Unnamed opportunity")}
+        meta={Records.added_and_changed(@opportunity)}
         deleted={@deleted}
       >
-        <:actions>
-          <.favorite_button kind="opportunity" id={@opportunity_id} favorites={@favorite_keys} />
-          <.button
-            :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_opportunity")}
-            id="edit-opportunity"
-            phx-click="edit"
-          >
-            Edit
-          </.button>
-          <.button
-            :if={!@deleted && ContractCall.can?(@actor, "crm.delete_opportunity")}
-            id="delete-opportunity"
-            phx-click="delete"
-            data-confirm="Delete this opportunity to the trash?"
-          >
-            Delete
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.restore_opportunity")}
-            id="restore-opportunity"
-            phx-click="restore"
-            variant="primary"
-          >
-            Restore
-          </.button>
-          <.button
-            :if={@deleted && ContractCall.can?(@actor, "crm.destroy_opportunity")}
-            id="destroy-opportunity"
-            phx-click="destroy"
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:actions>
-      </.record_title>
-
-      <.form
-        :if={@editing}
-        for={@form}
-        id="opportunity-form"
-        phx-submit="save"
-        class="grid gap-3 rounded border border-line-faint bg-surface-1 p-4 sm:grid-cols-2"
-      >
-        <.input field={@form[:name]} label="Name" />
-        <.input field={@form[:close_date]} type="date" label="Close date" />
-        <div class="flex gap-2">
-          <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
-          <.input field={@form[:currency]} label="Currency" maxlength="3" class="input w-20" />
-        </div>
-        <.input field={@form[:company_id]} type="select" label="Company" options={@company_options} />
-        <.input
-          field={@form[:point_of_contact_id]}
-          type="select"
-          label="Point of contact"
-          options={@person_options}
-        />
-        <div class="flex gap-2 sm:col-span-2">
-          <.button id="opportunity-form-submit" variant="primary">Save</.button>
-          <.button type="button" phx-click="cancel">Cancel</.button>
-        </div>
-      </.form>
-
-      <.list :if={!@editing}>
-        <:item title="Stage">
-          <span id="opportunity-stage" class="badge">{Labels.stage(@opportunity.stage)}</span>
-          <.form
-            :if={!@deleted && ContractCall.can?(@actor, "crm.move_opportunity")}
-            for={%{}}
-            id="move-opportunity"
-            phx-change="move"
-            class="mt-2 w-48"
-          >
+        <:aside>
+          <.form :if={@editing} for={@form} id="opportunity-form" phx-submit="save" class="px-2">
+            <.input field={@form[:name]} label="Name" />
+            <.input field={@form[:close_date]} type="date" label="Close date" />
+            <div class="flex gap-2">
+              <div class="flex-1">
+                <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
+              </div>
+              <div class="w-24">
+                <.input field={@form[:currency]} label="Currency" maxlength="3" />
+              </div>
+            </div>
             <.input
+              field={@form[:company_id]}
               type="select"
-              name="stage"
-              value={Atom.to_string(@opportunity.stage)}
-              options={Labels.options(:opportunity_stage)}
+              label="Company"
+              options={@company_options}
             />
+            <.input
+              field={@form[:point_of_contact_id]}
+              type="select"
+              label="Point of contact"
+              options={@person_options}
+            />
+            <div class="flex gap-2 pt-2">
+              <.button id="opportunity-form-submit" variant="primary">Save</.button>
+              <.button type="button" phx-click="cancel">Cancel</.button>
+            </div>
           </.form>
-        </:item>
-        <:item title="Amount">{Records.money(@opportunity.amount)}</:item>
-        <:item title="Close date">{Records.day(@opportunity.close_date)}</:item>
-        <:item title="Company">
-          <.link
-            :if={@opportunity.company_id}
-            navigate={~p"/companies/#{@opportunity.company_id}"}
-            id="opportunity-company"
-          >
-            {@companies[@opportunity.company_id] || "Unnamed company"}
-          </.link>
-        </:item>
-        <:item title="Point of contact">
-          <.link
-            :if={@opportunity.point_of_contact_id}
-            navigate={~p"/people/#{@opportunity.point_of_contact_id}"}
-            id="opportunity-contact"
-          >
-            {@people[@opportunity.point_of_contact_id] || "Unknown person"}
-          </.link>
-        </:item>
-        <:item title="Owner">
-          <span id="opportunity-owner" class="eh-record">{@opportunity.owner_id || "Nobody"}</span>
-          <span :if={!@deleted && ContractCall.can?(@actor, "crm.assign_opportunity_owner")}>
-            <button
-              :if={@opportunity.owner_id != @actor.subject}
-              id="owner-me"
-              type="button"
-              phx-click="owner"
-              phx-value-to="me"
-              class="btn btn-ghost btn-xs"
-            >
-              Make me the owner
-            </button>
-            <button
-              :if={@opportunity.owner_id}
-              id="owner-none"
-              type="button"
-              phx-click="owner"
-              phx-value-to="nobody"
-              class="btn btn-ghost btn-xs"
-            >
-              Remove the owner
-            </button>
-          </span>
-        </:item>
-      </.list>
 
-      <RecordTabs.tabs
-        tab={@tab}
-        rows={@tab_rows}
-        actor={@actor}
-        note_form={@note_form}
-        task_form={@task_form}
-        files={@files}
-        uploads={@uploads}
-        files_trash={@files_trash}
-        files_title={@files_title}
-      />
+          <.fields :if={!@editing}>
+            <:field label="Stage" icon="hero-flag">
+              <.chip id="opportunity-stage">{Labels.stage(@opportunity.stage)}</.chip>
+              <.form
+                :if={!@deleted && ContractCall.can?(@actor, "crm.move_opportunity")}
+                for={%{}}
+                id="move-opportunity"
+                phx-change="move"
+                class="mt-1.5 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+              >
+                <.input
+                  type="select"
+                  name="stage"
+                  value={Atom.to_string(@opportunity.stage)}
+                  options={Labels.options(:opportunity_stage)}
+                  aria-label="Move to a stage"
+                  class="select select-sm w-full"
+                />
+              </.form>
+            </:field>
+            <:field label="Amount" icon="hero-banknotes">
+              <span class="text-[12px] tabular-nums">{Records.money(@opportunity.amount)}</span>
+            </:field>
+            <:field label="Close date" icon="hero-calendar">
+              <span class="text-[12px] tabular-nums">{Records.day(@opportunity.close_date)}</span>
+            </:field>
+            <:field label="Company" icon="hero-building-office-2">
+              <.link
+                :if={@opportunity.company_id}
+                navigate={~p"/companies/#{@opportunity.company_id}"}
+                id="opportunity-company"
+                class="inline-flex items-center gap-1.5 hover:underline"
+              >
+                <.initial label={@companies[@opportunity.company_id] || "Unnamed company"} />
+                {@companies[@opportunity.company_id] || "Unnamed company"}
+              </.link>
+            </:field>
+            <:field label="Point of contact" icon="hero-user">
+              <.link
+                :if={@opportunity.point_of_contact_id}
+                navigate={~p"/people/#{@opportunity.point_of_contact_id}"}
+                id="opportunity-contact"
+                class="inline-flex items-center gap-1.5 hover:underline"
+              >
+                <.initial
+                  label={@people[@opportunity.point_of_contact_id] || "Unknown person"}
+                  shape={:round}
+                />
+                {@people[@opportunity.point_of_contact_id] || "Unknown person"}
+              </.link>
+            </:field>
+            <:field label="Owner" icon="hero-user-circle">
+              <span id="opportunity-owner" class="eh-record text-fg-secondary">
+                {@opportunity.owner_id || "Nobody"}
+              </span>
+              <span
+                :if={!@deleted && ContractCall.can?(@actor, "crm.assign_opportunity_owner")}
+                class="mt-1 flex flex-wrap gap-1"
+              >
+                <button
+                  :if={@opportunity.owner_id != @actor.subject}
+                  id="owner-me"
+                  type="button"
+                  phx-click="owner"
+                  phx-value-to="me"
+                  class="btn btn-ghost btn-xs"
+                >
+                  Make me the owner
+                </button>
+                <button
+                  :if={@opportunity.owner_id}
+                  id="owner-none"
+                  type="button"
+                  phx-click="owner"
+                  phx-value-to="nobody"
+                  class="btn btn-ghost btn-xs"
+                >
+                  Remove the owner
+                </button>
+              </span>
+            </:field>
+          </.fields>
+        </:aside>
+
+        <RecordTabs.tabs
+          tab={@tab}
+          rows={@tab_rows}
+          actor={@actor}
+          note_form={@note_form}
+          task_form={@task_form}
+          files={@files}
+          uploads={@uploads}
+          files_trash={@files_trash}
+          files_title={@files_title}
+        />
+      </.record_page>
     </Layouts.crm>
     """
   end
