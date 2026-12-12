@@ -170,13 +170,13 @@ defmodule CrmWeb.CompaniesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-building-office-2" count={@count}>
         {if(@trash, do: "Companies in the trash", else: "Companies")}
       </:title>
       <:actions>
         <.button
-          :if={!@trash && ContractCall.can?(@actor, "crm.add_company")}
+          :if={!@trash && @navigation.can_create?}
           id="add-company"
           phx-click="toggle_add"
           variant="primary"

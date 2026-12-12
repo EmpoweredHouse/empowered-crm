@@ -84,13 +84,13 @@ defmodule CrmWeb.NotesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:notes} favorites={@favorites}>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-document-text" count={@count}>
         {if(@trash, do: "Notes in the trash", else: "Notes")}
       </:title>
       <:actions>
         <.button
-          :if={!@trash && ContractCall.can?(@actor, "crm.create_note")}
+          :if={!@trash && @navigation.can_create?}
           id="add-note"
           phx-click="add"
           variant="primary"

@@ -124,13 +124,13 @@ defmodule CrmWeb.TasksLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:tasks} favorites={@favorites}>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-check-circle" count={@count}>
         {if(@trash, do: "Tasks in the trash", else: "Tasks")}
       </:title>
       <:actions>
         <.button
-          :if={!@trash && ContractCall.can?(@actor, "crm.create_task")}
+          :if={!@trash && @navigation.can_create?}
           id="add-task"
           phx-click="toggle_add"
           variant="primary"

@@ -1,0 +1,114 @@
+defmodule CrmWeb.Navigation do
+  @moduledoc """
+  The workspace destinations and the primary create action for each section.
+  A direct visit can allow creation even when the member cannot list records.
+  """
+
+  use CrmWeb, :verified_routes
+
+  alias CrmWeb.ContractCall
+
+  @doc "The links a member can follow and the create grant for the mounted page."
+  @spec for_view(EhosContract.Actor.t(), module()) :: %{links: [map()], can_create?: boolean()}
+  def for_view(actor, view) do
+    entries = destinations()
+
+    links =
+      for entry <- entries, Enum.any?(entry.read, &ContractCall.can?(actor, &1)) do
+        Map.put(entry, :active?, view in entry.views)
+      end
+
+    can_create? =
+      Enum.any?(entries, fn entry ->
+        view in entry.views and entry.create != nil and ContractCall.can?(actor, entry.create)
+      end)
+
+    %{links: links, can_create?: can_create?}
+  end
+
+  defp destinations do
+    [
+      %{
+        key: :companies,
+        label: "Companies",
+        path: ~p"/companies",
+        icon: "hero-building-office-2",
+        read: ["crm.list_companies"],
+        create: "crm.add_company",
+        views: [CrmWeb.CompaniesLive, CrmWeb.CompanyLive]
+      },
+      %{
+        key: :people,
+        label: "People",
+        path: ~p"/people",
+        icon: "hero-users",
+        read: ["crm.list_people"],
+        create: "crm.add_person",
+        views: [CrmWeb.PeopleLive, CrmWeb.PersonLive]
+      },
+      %{
+        key: :opportunities,
+        label: "Opportunities",
+        path: ~p"/opportunities",
+        icon: "hero-currency-dollar",
+        read: ["crm.list_opportunities"],
+        create: "crm.create_opportunity",
+        views: [CrmWeb.OpportunitiesLive, CrmWeb.OpportunityBoardLive, CrmWeb.OpportunityLive]
+      },
+      %{
+        key: :tasks,
+        label: "Tasks",
+        path: ~p"/tasks",
+        icon: "hero-check-circle",
+        read: ["crm.list_tasks"],
+        create: "crm.create_task",
+        views: [CrmWeb.TasksLive, CrmWeb.TaskLive]
+      },
+      %{
+        key: :notes,
+        label: "Notes",
+        path: ~p"/notes",
+        icon: "hero-document-text",
+        read: ["crm.list_notes"],
+        create: "crm.create_note",
+        views: [CrmWeb.NotesLive, CrmWeb.NoteLive]
+      },
+      %{
+        key: :dashboards,
+        label: "Dashboards",
+        path: ~p"/dashboards",
+        icon: "hero-chart-bar",
+        read: ["crm.list_dashboards"],
+        create: "crm.create_dashboard",
+        views: [CrmWeb.DashboardsLive, CrmWeb.DashboardLive]
+      },
+      %{
+        key: :workflows,
+        label: "Workflows",
+        path: ~p"/workflows",
+        icon: "hero-bolt",
+        read: ["crm.list_workflows"],
+        create: "crm.create_workflow",
+        views: [CrmWeb.WorkflowsLive, CrmWeb.WorkflowLive]
+      },
+      %{
+        key: :campaigns,
+        label: "Campaigns",
+        path: ~p"/campaigns",
+        icon: "hero-paper-airplane",
+        read: ["crm.list_campaigns"],
+        create: "crm.create_campaign",
+        views: [CrmWeb.CampaignsLive, CrmWeb.CampaignLive]
+      },
+      %{
+        key: :settings,
+        label: "Settings",
+        path: ~p"/settings/accounts",
+        icon: "hero-adjustments-horizontal",
+        read: ["crm.connected_accounts_of_member", "crm.blocklist_of_member"],
+        create: nil,
+        views: [CrmWeb.AccountsSettingsLive]
+      }
+    ]
+  end
+end

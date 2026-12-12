@@ -117,7 +117,7 @@ defmodule CrmWeb.NoteLive do
     assigns = assign(assigns, :deleted, assigns.note.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:notes} favorites={@favorites} flush>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites} flush>
       <:title back={~p"/notes"} parent="Notes">{Records.name(@note.title, "Untitled note")}</:title>
       <:actions>
         <.favorite_button kind="note" id={@note_id} favorites={@favorite_keys} />

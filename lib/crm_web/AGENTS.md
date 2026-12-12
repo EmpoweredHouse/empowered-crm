@@ -106,6 +106,13 @@ rewrites it. Write this application's own rules below it.
 - **The design canvas draws Twenty's whole feature set; a page draws only what the application
   does.** A control with no command or query behind it (saved views, group by, bulk actions,
   import, Ask AI) is left out, never drawn inert.
+- **Workspace links and primary create controls come from [Navigation](navigation.ex)**.
+  `SignedIn` assigns them from the actor and mounted view. Register each list with its detail
+  and board views so the same link stays current. Listing and creating are independent grants.
+  Settings takes either personal account or blocklist read access. Favorites require the record's
+  own read, even when its list is unavailable. The phone drawer shares the desktop links and
+  returns focus to its opener on Escape, close or live navigation. Check grants and routes in
+  [NavigationLiveTest](../../test/crm_web/live/navigation_live_test.exs) and focus in a browser.
 - **Search, sorting and filters a query does not take are the page's**, over what the query
   answers (`CrmWeb.Live.Records`); a filter that must scale becomes a query parameter, in the
   contract.

@@ -73,8 +73,7 @@ defmodule CrmWeb.Layouts do
   end
 
   @doc """
-  The CRM's pages: the objects down the side, the page beside them. `current` names the
-  object whose pages are open, and marks it.
+  The CRM's pages share the signed-in member's navigation and favorites.
 
   A list page gives a `title` (its icon and count as attributes), its `actions` beside the title,
   and a `toolbar` under it, each drawn as a band across the page; the page's content follows,
@@ -82,7 +81,7 @@ defmodule CrmWeb.Layouts do
   `back` path and the `parent` it names, drawn as a breadcrumb, and is `flush`: its content (a
   `RecordComponents.record_page/1`) draws its own columns, edge to edge.
 
-      <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
+      <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
         <:title icon="hero-building-office-2" count={@count}>Companies</:title>
         <:actions><.button variant="primary">Add a company</.button></:actions>
         <:toolbar><.toolbar id="companies-toolbar" path={~p"/companies"} /></:toolbar>
@@ -90,7 +89,7 @@ defmodule CrmWeb.Layouts do
       </Layouts.crm>
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
-  attr :current, :atom, default: nil, doc: "the object whose pages are open"
+  attr :navigation, :map, required: true, doc: "the member’s workspace links and permissions"
   attr :favorites, :list, default: [], doc: "the person's favorites, `%{path:, label:}`"
 
   slot :title, doc: "the page's title, in the band across its top" do
@@ -106,57 +105,68 @@ defmodule CrmWeb.Layouts do
   slot :inner_block, required: true
 
   def crm(assigns) do
-    assigns =
-      assign(assigns, :sections, [
-        {:companies, "Companies", ~p"/companies", "hero-building-office-2"},
-        {:people, "People", ~p"/people", "hero-users"},
-        {:opportunities, "Opportunities", ~p"/opportunities", "hero-currency-dollar"},
-        {:tasks, "Tasks", ~p"/tasks", "hero-check-circle"},
-        {:notes, "Notes", ~p"/notes", "hero-document-text"},
-        {:dashboards, "Dashboards", ~p"/dashboards", "hero-chart-bar"},
-        {:workflows, "Workflows", ~p"/workflows", "hero-bolt"},
-        {:campaigns, "Campaigns", ~p"/campaigns", "hero-paper-airplane"}
-      ])
-
     ~H"""
     <div class="flex min-h-[calc(100vh-3rem)] flex-col bg-canvas text-fg md:flex-row">
+      <button
+        type="button"
+        id="nav-open"
+        aria-controls="crm-nav"
+        aria-expanded="false"
+        class="peer flex min-h-11 items-center gap-2 border-b border-line-faint bg-surface-1 px-4 text-sm font-medium md:hidden"
+      >
+        <.icon name="hero-bars-3" class="size-5" /> Workspace
+      </button>
       <nav
         id="crm-nav"
+        phx-hook=".WorkspaceDrawer"
         aria-label="Workspace"
-        class="flex shrink-0 flex-col gap-3 border-b border-line-faint bg-surface-1 px-2.5 py-3 md:w-60 md:gap-4 md:border-r md:border-b-0"
+        class="hidden shrink-0 flex-col gap-3 border-r border-line-faint bg-surface-1 px-2.5 py-3 peer-aria-expanded:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-72 max-md:max-w-full max-md:overflow-y-auto max-md:shadow-xl md:flex md:w-60 md:gap-4"
       >
-        <.link
-          id="home"
-          href={~p"/"}
-          class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
-        >
-          <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-            <rect
-              x="2.5"
-              y="2.5"
-              width="19"
-              height="19"
-              rx="5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-            />
-            <rect x="9" y="9" width="6" height="6" class="fill-accent-ink" />
-          </svg>
-          Crm
-        </.link>
+        <div class="flex items-center justify-between">
+          <button
+            id="nav-close"
+            type="button"
+            aria-label="Close workspace navigation"
+            class="order-last grid size-11 place-items-center rounded-md hover:bg-surface-2 md:hidden"
+          >
+            <.icon name="hero-x-mark" class="size-5" />
+          </button>
+          <.link
+            id="home"
+            href={~p"/"}
+            class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
+          >
+            <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <rect
+                x="2.5"
+                y="2.5"
+                width="19"
+                height="19"
+                rx="5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+              />
+              <rect x="9" y="9" width="6" height="6" class="fill-accent-ink" />
+            </svg>
+            Crm
+          </.link>
+        </div>
 
         <div :if={@favorites != []} id="favorites" class="flex flex-col gap-0.5">
-          <p class="hidden px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary md:block">
+          <p class="px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary">
             Favorites
           </p>
-          <div class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
+          <div class="flex flex-col gap-0.5">
             <.link
               :for={favorite <- @favorites}
               navigate={favorite.path}
-              class="flex min-h-8 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg md:max-w-full"
+              class="flex min-h-11 md:min-h-8 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg max-w-full"
             >
-              <span class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium">
+              <span
+                aria-hidden="true"
+                class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium"
+              >
                 {CrmWeb.RecordComponents.first_letter(favorite.label)}
               </span>
               <span class="truncate">{favorite.label}</span>
@@ -164,31 +174,78 @@ defmodule CrmWeb.Layouts do
           </div>
         </div>
 
-        <div class="flex flex-col gap-0.5">
-          <p class="hidden px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary md:block">
-            Workspace
-          </p>
-          <ul class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
-            <li :for={{key, label, path, icon} <- @sections} class="shrink-0">
-              <.nav_link id={"nav-#{key}"} path={path} icon={icon} on={@current == key}>
-                {label}
-              </.nav_link>
-            </li>
-          </ul>
-        </div>
-
-        <div class="flex items-center justify-between gap-2 md:mt-auto md:flex-col md:items-stretch md:border-t md:border-line-faint md:pt-2.5">
-          <.nav_link
-            id="nav-settings"
-            path={~p"/settings/accounts"}
-            icon="hero-adjustments-horizontal"
-            on={@current == :settings}
+        <ul
+          :if={@navigation.links != []}
+          aria-label="Workspace destinations"
+          class="flex flex-1 flex-col gap-0.5"
+        >
+          <li
+            :for={link <- @navigation.links}
+            class={link.key == :settings && "mt-auto border-t border-line-faint pt-2.5"}
           >
-            Settings
-          </.nav_link>
-          <div class="px-2 md:py-2"><.theme_toggle /></div>
-        </div>
+            <.nav_link id={"nav-#{link.key}"} path={link.path} icon={link.icon} on={link.active?}>
+              {link.label}
+            </.nav_link>
+          </li>
+        </ul>
+        <div class="mt-auto px-2 md:py-2"><.theme_toggle /></div>
       </nav>
+
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".WorkspaceDrawer">
+        // A live redirect replaces the opener before the destination mounts.
+        let focusOnMount = false
+
+        export default {
+          mounted() {
+            const drawer = this.el
+            const opener = document.getElementById("nav-open")
+            const closer = drawer.querySelector("#nav-close")
+            if (focusOnMount) {
+              focusOnMount = false
+              opener.focus()
+            }
+            const expanded = () => opener.getAttribute("aria-expanded") === "true"
+            const close = () => {
+              this.js().setAttribute(opener, "aria-expanded", "false")
+              opener.focus()
+            }
+
+            this.events = new AbortController()
+            const options = {signal: this.events.signal}
+            opener.addEventListener("click", () => {
+              if (expanded()) return close()
+              this.js().setAttribute(opener, "aria-expanded", "true")
+              closer.focus()
+            }, options)
+            closer.addEventListener("click", close, options)
+            drawer.addEventListener("keydown", event => {
+              if (expanded() && event.key === "Escape") {
+                event.preventDefault()
+                close()
+              }
+            }, options)
+            document.addEventListener("pointerdown", event => {
+              if (expanded() && !drawer.contains(event.target) && !opener.contains(event.target)) close()
+            }, options)
+            document.addEventListener("focusin", event => {
+              if (expanded() && !drawer.contains(event.target)) {
+                this.js().setAttribute(opener, "aria-expanded", "false")
+              }
+            }, options)
+            window.matchMedia("(min-width: 48rem)").addEventListener("change", () => {
+              this.js().setAttribute(opener, "aria-expanded", "false")
+            }, options)
+            window.addEventListener("phx:page-loading-start", event => {
+              if (!expanded() || event.detail.kind !== "redirect") return
+              focusOnMount = true
+              close()
+            }, options)
+          },
+          destroyed() {
+            this.events.abort()
+          }
+        }
+      </script>
 
       <main class="flex min-w-0 flex-1 flex-col">
         <header
@@ -246,7 +303,7 @@ defmodule CrmWeb.Layouts do
       navigate={@path}
       aria-current={if(@on, do: "page")}
       class={[
-        "flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-md border px-2 text-[13px] transition-colors",
+        "flex min-h-11 md:min-h-8 items-center gap-2.5 whitespace-nowrap rounded-md border px-2 text-[13px] transition-colors",
         if(@on,
           do: "border-line-soft bg-surface-3 font-medium text-fg",
           else: "border-transparent text-fg-secondary hover:bg-surface-2 hover:text-fg"
@@ -321,6 +378,7 @@ defmodule CrmWeb.Layouts do
       <button
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
+        aria-label="Use system theme"
         data-phx-theme="system"
       >
         <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
@@ -329,6 +387,7 @@ defmodule CrmWeb.Layouts do
       <button
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
+        aria-label="Use light theme"
         data-phx-theme="light"
       >
         <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
@@ -337,6 +396,7 @@ defmodule CrmWeb.Layouts do
       <button
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
+        aria-label="Use dark theme"
         data-phx-theme="dark"
       >
         <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />

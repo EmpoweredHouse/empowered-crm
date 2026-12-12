@@ -17,6 +17,7 @@ defmodule CrmWeb.Live.SignedIn do
   alias Crm.Favorites
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.Records
+  alias CrmWeb.Navigation
   alias EhosContract.Auth.Session
 
   @kinds Favorites.kinds()
@@ -28,13 +29,18 @@ defmodule CrmWeb.Live.SignedIn do
         {:cont,
          socket
          |> assign(:actor, actor)
+         |> assign(:navigation, Navigation.for_view(actor, socket.view))
          |> assign(:session, Map.take(session, [Session.session_key()]))
          |> load_favorites()
-         |> attach_hook(:favorites, :handle_event, &handle_event/3)}
+         |> attach_hook(:workspace, :handle_event, &handle_event/3)}
 
       {:error, _reason} ->
         {:halt, redirect(socket, to: "/auth/ehos/sign-in")}
     end
+  end
+
+  defp handle_event("toggle_add", _params, socket) do
+    if socket.assigns.navigation.can_create?, do: {:cont, socket}, else: {:halt, socket}
   end
 
   # Any kind a browser sends but those a member stars is ignored.

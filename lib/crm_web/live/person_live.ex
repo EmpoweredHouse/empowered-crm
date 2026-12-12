@@ -165,7 +165,7 @@ defmodule CrmWeb.PersonLive do
     assigns = assign(assigns, :deleted, assigns.person.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:people} favorites={@favorites} flush>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites} flush>
       <:title back={~p"/people"} parent="People">{Records.person_name(@person)}</:title>
       <:actions>
         <.favorite_button kind="person" id={@person_id} favorites={@favorite_keys} />

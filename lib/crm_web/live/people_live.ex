@@ -210,13 +210,13 @@ defmodule CrmWeb.PeopleLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:people} favorites={@favorites}>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-users" count={@count}>
         {if(@trash, do: "People in the trash", else: "People")}
       </:title>
       <:actions>
         <.button
-          :if={!@trash && ContractCall.can?(@actor, "crm.add_person")}
+          :if={!@trash && @navigation.can_create?}
           id="add-person"
           phx-click="toggle_add"
           variant="primary"

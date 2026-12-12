@@ -145,7 +145,7 @@ defmodule CrmWeb.WorkflowLive do
     assigns = assign(assigns, :capabilities, capabilities(assigns))
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:workflows} favorites={@favorites} flush>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites} flush>
       <:title icon="hero-bolt" back={~p"/workflows"} parent="Workflows">
         <span id="record-title">{@workflow.name}</span>
       </:title>

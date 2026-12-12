@@ -180,7 +180,7 @@ defmodule CrmWeb.DashboardLive do
       |> assign(:groupable, groupable(assigns))
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:dashboards} favorites={@favorites}>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-chart-bar" back={~p"/dashboards"} parent="Dashboards">
         <span id="record-title">{Records.name(@dashboard.title, "Untitled dashboard")}</span>
       </:title>

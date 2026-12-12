@@ -188,7 +188,7 @@ defmodule CrmWeb.AccountsSettingsLive do
       )
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:settings} favorites={@favorites} flush>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites} flush>
       <div class="flex flex-1 flex-wrap items-stretch">
         <nav
           aria-label="Settings"

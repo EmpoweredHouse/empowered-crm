@@ -148,7 +148,7 @@ defmodule CrmWeb.OpportunityLive do
     assigns = assign(assigns, :deleted, assigns.opportunity.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites} flush>
+    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites} flush>
       <:title back={~p"/opportunities"} parent="Opportunities">
         {Records.name(@opportunity.name, "Unnamed opportunity")}
       </:title>
