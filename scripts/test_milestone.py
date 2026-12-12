@@ -19,7 +19,7 @@ def issue(number, state="Todo", **extra):
 
 class SessionTest(unittest.TestCase):
     def setUp(self):
-        self.current = issue(1)
+        self.current = issue(1, labels=["UX"])
         self.args = dict(issue="GRO-1", run="A2-1-123", role="builder", model="astra",
                          link="[Lead](t3-thread://local/lead)", summary="Brief v1")
         self.comments = []
@@ -32,7 +32,10 @@ class SessionTest(unittest.TestCase):
             change = plan["save_issue"]
             self.current["status"] = change.get("state", self.current["status"])
             desc = self.current["description"]
-            op = change["patch"][0]
+            labels = set(self.current["labels"])
+            labels.update(change.get("addLabels", []))
+            self.current["labels"] = sorted(labels.difference(change.get("removeLabels", [])))
+            op = change.get("patch", [dict(op="prepend", text="")])[0]
             if op["op"] == "prepend":
                 desc = op["text"] + desc
             else:
@@ -43,6 +46,18 @@ class SessionTest(unittest.TestCase):
             self.comments.append(dict(id=str(len(self.comments)), body=plan["save_comment"]["body"]))
         linear_session.verify(plan["expected"], dict(issue=self.current, comments=self.comments))
         return plan
+
+    def test_active_review_label_and_readback(self):
+        plan = self.step("claim", role="reviewer")
+        self.assertEqual(self.current["labels"], ["Agent active", "UX"])
+        self.current["labels"].remove("Agent active")
+        with self.assertRaisesRegex(ValueError, "label"):
+            linear_session.verify(plan["expected"], dict(issue=self.current, comments=self.comments))
+        retry = self.step("claim", role="reviewer")
+        self.assertEqual(retry["save_issue"], dict(id="GRO-1", addLabels=["Agent active"]))
+        self.step("complete", state="In Review")
+        self.assertEqual(self.current["labels"], ["UX"])
+        self.assertEqual(self.current["status"], "In Review")
 
     def test_round_trip_and_retry(self):
         self.step("claim")
@@ -59,7 +74,7 @@ class SessionTest(unittest.TestCase):
     def test_retry_after_comment_only_and_truncated_readback(self):
         plan = self.step("claim")
         self.comments[0]["body"] = self.comments[0]["body"].splitlines()[0]
-        self.current = issue(1)
+        self.current = issue(1, labels=["UX"])
         self.assertNotIn("save_comment", self.step("claim"))
         self.step("complete", state="Todo")
         self.assertEqual(list(self.step("complete", state="Todo")), ["expected"])
