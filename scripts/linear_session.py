@@ -9,6 +9,7 @@ import sys
 from contract_gate import require, filled
 
 PROJECT = "131e4d00-375b-4453-9255-dd18603cc2a1"
+ACTIVE_LABEL = "Agent active"
 MARKER = "**Active agent session**"
 LINK = r"\[[^\[\]\n]+\]\(<?t3-thread://[^\s<>()]+>?\)"
 
@@ -28,6 +29,7 @@ def snapshot(data, key):
             re.fullmatch(r"GRO-[1-9][0-9]*", key), "wrong CRM issue")
     require(isinstance(data["comments"], list) and not data.get("hasNextPage"),
             "read all comment pages")
+    require(isinstance(row.get("labels"), list), "read issue labels")
     desc = row["description"] or ""
     if MARKER not in desc:
         return row, "", desc
@@ -105,6 +107,10 @@ def plan(request, data):
         calls["save_issue"] = dict(id=key, patch=[patch])
         if row["status"] != state:
             calls["save_issue"]["state"] = state
+    if bool(new) != (ACTIVE_LABEL in row["labels"]):
+        require(new or old, "reconcile orphaned active label")
+        change = calls.setdefault("save_issue", dict(id=key))
+        change["addLabels" if new else "removeLabels"] = [ACTIVE_LABEL]
     return calls
 
 
@@ -113,6 +119,7 @@ def verify(expected, data):
     require(not expected["marker"] or not assigned(row), "assigned issue")
     require(normalize(marker).rstrip() == expected["marker"].rstrip() and digest(body) == expected["body"]
             and row["status"] == expected["state"], "Linear issue changed, reconcile before continuing")
+    require((ACTIVE_LABEL in row["labels"]) == bool(marker), "agent label disagrees with marker")
     matches = [c["id"] for c in data["comments"] if c["body"].partition("\n")[0] == expected["tag"]]
     require(len(matches) == 1, "missing or duplicate history comment")
     return {"verified": True, "comment": matches[0]}

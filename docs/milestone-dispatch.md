@@ -230,6 +230,10 @@ checks, evidence and gaps to the lead. Only the lead advances the milestone.
 The lead handles this for every role, including planning, testing, review and retries.
 Use the [session adapter](../.agents/skills/dispatch-milestone/sessions.md) for marker
 operations. It returns connector requests and checks readback without storing credentials.
+Filter CRM issues by **Agent active** to see current work. The lead adds this Growth label
+on claim and removes it when releasing the matching session, including during review.
+Verify the label alongside the session. A label alone never establishes ownership.
+
 A solo agent acts as lead. Link the issue in T3 with `link_issue` as well.
 
 1. Re-read the issue and comments. Resolve any existing claim against the actual running

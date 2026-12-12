@@ -22,7 +22,7 @@ the raw `issue` from get_issue and the combined `comments` array from all pages.
 Apply only the returned save_comment then save_issue arguments, if present. Fetch
 a fresh snapshot and pass `{"expected": expected, "snapshot": snapshot}` to
 `verify`. Require exit zero and verified true. This checks the issue, remaining text,
-status, exact marker and unique comment. It never sets Done. Follow the acceptance
+status, Agent active label, exact marker and unique comment. It never sets Done. Follow the acceptance
 rules in the dispatch guide separately. If interrupted, reconcile the live marker and
 history before replaying the identical request. A partial write or concurrent change
 blocks that issue until reconciled. If a person or agent takes ownership, stop work.
@@ -64,8 +64,8 @@ async function session(action, request, linkId) {
       if (!page.cursor || page.cursor === cursor) throw Error("Incomplete comments")
       cursor = page.cursor
     } while (cursor)
-    const {projectId, status, description, assignee, assigneeId, delegate, delegateId} = issue
-    return {issue: {id: issue.id, projectId, status, description, assignee, assigneeId, delegate, delegateId}, comments}
+    const {projectId, status, description, labels, assignee, assigneeId, delegate, delegateId} = issue
+    return {issue: {id: issue.id, projectId, status, description, labels, assignee, assigneeId, delegate, delegateId}, comments}
   }
   const plan = await local(action, {request, snapshot: await snapshot()})
   for (const name of ["save_comment", "save_issue"]) {
