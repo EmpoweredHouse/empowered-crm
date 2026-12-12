@@ -12,6 +12,18 @@ defmodule Crm.Contracts.Accounts do
   A connection alone uses the original channel defaults. Before first sync, the OAuth
   flow records the member's choices with configure_mail and configure_calendar.
 
+  Each channel binds the connection once to the owner's verified provider, issuer
+  (including tenant where applicable) and stable mailbox or calendar identifier.
+  Reauthorization must match that binding. An address or a profile alone cannot
+  establish continuity. Missing, erased or conflicting evidence proves neither
+  continuity nor a different source. Legacy connections keep their own history.
+
+  On reconnect, check each item against all earlier periods for that owner and
+  source before creating contacts or recording imports. A repeat needs stable item
+  identity and a verified original import within its connection period. Skip it even
+  when the new sharing is narrower. Defer ambiguous items for retry without sharing
+  them. Continue with confirmed first imports and independent sources on the same run.
+
   The provider's tokens never enter the log: signing in to the provider is the application's
   own code, and an account here is what the business agreed about it.
   """
@@ -107,6 +119,54 @@ defmodule Crm.Contracts.Accounts do
     event(:disconnected, "Account disconnected")
   end
 
+  aggregate :verified_mailbox, "Verified mailbox for a connection" do
+    identity(connected_account_id: {:id, :connected_account})
+
+    lifecycle do
+      status(:verified, "Verified", final: true)
+      initial(:verified, on: :mail_source_verified)
+    end
+
+    event :mail_source_verified, "Mailbox verified for this connection",
+      source: "GRO-231",
+      recorded_by: :mail_sync,
+      depends_on: :mailbox do
+      field(:owner_id, :id, subject: :workspace_member)
+      field(:provider, :provider)
+      field(:issuer, :string, personal: :owner_id, issued_by: :mailbox)
+
+      field(:resource_id, :string,
+        personal: :owner_id,
+        issued_by: :mailbox,
+        label: "Stable mailbox identifier"
+      )
+    end
+  end
+
+  aggregate :verified_calendar, "Verified calendar for a connection" do
+    identity(connected_account_id: {:id, :connected_account})
+
+    lifecycle do
+      status(:verified, "Verified", final: true)
+      initial(:verified, on: :calendar_source_verified)
+    end
+
+    event :calendar_source_verified, "Calendar verified for this connection",
+      source: "GRO-231",
+      recorded_by: :calendar_sync,
+      depends_on: :calendar_provider do
+      field(:owner_id, :id, subject: :workspace_member)
+      field(:provider, :provider)
+      field(:issuer, :string, personal: :owner_id, issued_by: :calendar_provider)
+
+      field(:resource_id, :string,
+        personal: :owner_id,
+        issued_by: :calendar_provider,
+        label: "Stable calendar identifier"
+      )
+    end
+  end
+
   aggregate :blocklist_entry, "Blocklist entry" do
     identity(:blocklist_entry_id, generated: :uuid)
 
@@ -199,6 +259,37 @@ defmodule Crm.Contracts.Accounts do
     })
 
     expect(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+  end
+
+  scenario "mail sync verifies the owner's mailbox" do
+    actor(:mail_sync)
+
+    record(:mail_source_verified, %{
+      connected_account_id: "account-1",
+      owner_id: "member-tim",
+      provider: :microsoft,
+      issuer: "tenant-1",
+      resource_id: "mailbox-1"
+    })
+
+    expect(:mail_source_verified, %{connected_account_id: "account-1", resource_id: "mailbox-1"})
+  end
+
+  scenario "calendar sync verifies the calendar independently of the mailbox" do
+    actor(:calendar_sync)
+
+    record(:calendar_source_verified, %{
+      connected_account_id: "account-1",
+      owner_id: "member-tim",
+      provider: :microsoft,
+      issuer: "tenant-1",
+      resource_id: "calendar-1"
+    })
+
+    expect(:calendar_source_verified, %{
+      connected_account_id: "account-1",
+      resource_id: "calendar-1"
+    })
   end
 
   scenario "an account is not connected over IMAP, SMTP and CalDAV" do

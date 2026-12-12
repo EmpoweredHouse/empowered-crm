@@ -11,8 +11,8 @@ What deploying and running this application takes beyond the cycle in
 - **The OAuth clients** are registered once per environment's host: at Google, a web client with
   the Gmail and Calendar read-only scopes and the redirect
   `https://<web host>/settings/accounts/callback/google`; at Microsoft (Entra), an app for any
-  organization's and personal accounts, with `Mail.Read`, `Calendars.Read`, `User.Read`,
-  `offline_access` and the redirect `…/callback/microsoft`. In development, give them as
+  organization's and personal accounts, with `openid`, `email`, `profile`, `Mail.Read`,
+  `Calendars.Read`, `User.Read`, `offline_access` and the redirect `…/callback/microsoft`. In development, give them as
   `GOOGLE_CLIENT_ID` and the rest in the environment (`config/dev.exs`); without them, the settings
   page offers no connect button.
 - **Campaigns send nothing until someone holding `ehos.mail.manage` agrees**, per environment, at
@@ -46,9 +46,73 @@ member. A different or ambiguous address cannot switch the target or create an a
 Sign-in expires after ten minutes. Restart it after a change to the member’s connections
 at that provider or after an upgrade from the previous sign-in flow.
 
-A new connection can import another copy of an older item under the new choices.
-Matching an address does not establish a provider identity across sync periods.
-Keep rollout on hold until the treatment of those copies is resolved.
+OAuth verifies both resources before installing either credential. Google checks the
+verified subject against the signed-in Gmail profile and reads the owned primary calendar.
+Microsoft matches the tenant and object from the code exchange to Graph, then reads the
+inbox, sent folder and default calendar. The `profile` scope supplies the object claim.
+The issuer and resource IDs are sealed for the owner. Sign-in again requires both
+bindings to match. A channel without valid proof cannot start sync.
+
+### Rolling out verified connections
+
+Pause imports and drain old workers before migrating. Deploy the new checks on every
+node before resuming imports. Existing retry rows start with zero counted attempts.
+Confirm the Microsoft client has the scopes above. For personal and organizational
+accounts the ID token object and Graph user ID must match exactly. A shared suffix,
+an address or a different representation cannot establish identity. If the check
+fails, verify the selected account and tenant and restart sign-in. Escalate a
+persistent mismatch without collecting tokens or profile data.
+
+Notify members that older connections without proof stop syncing even with working
+credentials. **Sign in again** cannot bind an old history. Have the member disconnect,
+connect anew and explicitly choose both sharing levels. Confirm each channel syncs.
+The old history remains readable under its existing policy. Never infer a binding from an
+address or backfill one over historical imports.
+
+A reconnect skips verified repeats before creating contacts or recording anything.
+A meeting keeps the last valid version at disconnect even when the provider later changes
+or cancels it. New items in the provider's sync window use the new choices regardless of
+age or thread. A matching Message-ID or calendar UID under another key suggests a copy
+but cannot prove one. Conflicting or missing evidence leaves a possible copy unshared.
+
+### Unresolved imports
+
+Before advancing the cursor, sync saves an owner-sealed provider lookup key in
+`import_retries`, or the starting cursor when the provider omitted the key. It keeps no
+message or meeting content there. A refusal to seal leaves the cursor unchanged.
+Each run, including **Sync now**, considers up to ten references, least recently
+checked first. A fresh delta containing the same key or page counts as a check and
+avoids a second lookup. Each attempt is reserved before lookup, so a failed request
+or interrupted worker can consume a turn. An authorization failure or throttling stops
+the retry pass without charging untried references. The main sync can still succeed.
+
+After three checks a remaining reference is parked. It stays sealed and leaves the
+automatic queue. An unchanged conflict never restarts the counter. Count parked
+references by channel through authorized read-only monitoring, without opening them.
+
+```sql
+SELECT kind, count(*) AS parked
+FROM import_retries
+WHERE attempts >= 3
+GROUP BY kind;
+```
+
+These counts include page references and can include unreadable rows after erasure.
+They cannot tell how many messages or meetings are missing. Disconnect clears active
+and parked references. Owner erasure makes the sealed references unreadable.
+
+If access has expired, use **Sign in again** on the same verified account. Run
+**Sync now** for fresh changes. Neither action resets parked work. A later normal
+sync can resolve a keyed reference through a verified repeat or fresh evidence
+that clears the original conflict. A missing Message-ID or calendar UID alone cannot
+clear it. An empty or changed page cannot establish what happened to a keyless item,
+so its reference remains even if a later page supplies importable records.
+
+Providers may never return an item again. A reference alone cannot reconstruct it.
+There is no manual release or force-retry command. For persistent ambiguity escalate
+the channel, counts and sync status to the CRM process owner for clarification.
+Leave the copy unshared pending an approved recovery path. Never edit counters,
+disconnect to force a replay or copy provider content into the report.
 
 Keep affected reads and imports disabled during recovery until all workers and readers
 enforce these checks. Preserve account streams, receipts and imported records. Never

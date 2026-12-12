@@ -5,7 +5,7 @@ defmodule CrmWeb.AccountConnection do
   during sign-in changes the snapshot and requires a fresh sign-in.
   """
 
-  alias Crm.Accounts.{Active, ConnectionHistory, Providers, Tokens}
+  alias Crm.Accounts.{Active, ConnectionHistory, Providers, Sources, Tokens}
   alias Crm.Import.Job
   alias CrmWeb.ContractCall
   alias EhosContract.{Authorizer, Key, Model, Store}
@@ -172,10 +172,18 @@ defmodule CrmWeb.AccountConnection do
     end
   end
 
-  defp install(actor, provider, pending, %{handle: handle, tokens: tokens}) do
+  defp install(actor, provider, pending, %{handle: handle, tokens: tokens, sources: sources}) do
     with {:ok, ^actor, rows} <- verify(actor, provider, pending),
          matches = Enum.filter(rows, &(String.downcase(&1.handle) == handle)),
          {:ok, id} <- prepare(matches, actor, provider, handle, pending),
+         :ok <-
+           Sources.install(
+             id,
+             actor.subject,
+             provider,
+             sources,
+             Map.has_key?(pending["intent"], "reauthorize")
+           ),
          :ok <- Tokens.put(id, provider, tokens) do
       {:ok, id}
     end
