@@ -67,6 +67,39 @@ repository instructions, test commands and return format. Children cannot rely o
 If scope changes, update the brief and affected issues before resuming. Split new independent
 work into linked issues. Keep it outside the current dispatch until cleared.
 
+## Replay the workflow
+
+Both clients use the CRM definition in `.factory/factory.json`. Run `python3 scripts/factory.py validate`
+before claiming work. The lead verifies the actual worktree with T3 and Git. From the
+dedicated worktree, reconstruct the milestone history and one history per issue from
+the coordination and issue comments. Start a new milestone with an empty history.
+
+```sh
+echo '{"flow":"milestone","milestone":"A1","branch":"milestone/a1","events":[]}' | python3 scripts/factory.py next
+```
+
+For issue work use `"flow":"issue"` and include `"issue":"GRO-53"`. The result names the
+next worker, instructions, evidence fields and allowed outcomes. Use the assigned worker
+as the default. The lead handles human responses. Supply a full lowercase Git SHA for
+`base` or `sha`. For issue preparation supply the live run references in `claims` (exactly one)
+and outstanding issue IDs in `blockers` (must be empty). Use nonempty evidence references
+for the other fields. For example, append
+`{"stage":"brief","outcome":"pass","brief":"coordination comment v1"}` after preparation.
+
+Before any transition, check evidence against the actual Linear issue and run `next` with
+the proposed event appended. On success record that event in Linear with the evidence.
+On refusal or missing evidence, stop the affected work, explain the blocker and resume
+from the last valid history. Never invent a pass. Use the existing approval reference
+for approved scope. Record a named human decision for each gate. A missing decision pauses
+the run. A recorded no-go ends it. Start issue histories after the approved dispatch list.
+Wait for every listed issue candidate before integration. Finish issue handoffs only after
+integration checks. A terminal stage never grants permission to merge or change Linear status
+without the acceptance and session checks below.
+
+The CLI checks supplied records offline. The lead verifies identities, claims, dependency
+clearance, actual check results and human authority in the source systems. The CLI has no
+credentials and makes no live calls. CI runs `python3 -B -m unittest discover -s scripts`.
+
 ## Route work by task
 
 | Assignment | Default model |

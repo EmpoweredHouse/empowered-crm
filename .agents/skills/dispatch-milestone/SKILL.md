@@ -8,5 +8,7 @@ selects A1. Never default to the example. If the code is missing or ambiguous, a
 one code before claiming issues or launching agents.
 
 Read the repository root AGENTS.md and follow docs/milestone-dispatch.md as the lead.
-Execute the dispatch through the next human gate. Return the Linear brief link, issue
+Run `python3 scripts/factory.py validate` before dispatch. Use the guide's replay procedure
+and `python3 scripts/factory.py next` at each transition for the milestone and each issue.
+Never skip a refused transition. Execute the dispatch through the next human gate. Return the Linear brief link, issue
 outcomes, evidence links and any decisions still needed.
