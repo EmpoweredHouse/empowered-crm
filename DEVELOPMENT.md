@@ -141,19 +141,9 @@ want to try ("Deploying", below), unless the repository turns on previews of pul
 A team whose flow builds another branch than `main` changes the workflow's `push` branches and the
 refs the trust accepts (below) alike; nothing else names `main`.
 
-CI reads the private `ehos_contract` and `ehos_design`, and installs `ehosctl` from ehos-tools,
-with tokens of the GitHub App *ehos-tools CI*, installed on eh-os-contract and ehos-tools: the
-repository needs the secrets `EHOS_CI_APP_ID` and `EHOS_CI_APP_PRIVATE_KEY`, and its first run says
-so when they are missing. To build the image yourself, give Docker a
-GitHub token as a build secret, which reaches no layer of the image:
-
-```sh
-docker build --secret id=github_token,env=GITHUB_TOKEN .
-```
-
-`GITHUB_TOKEN` is best a fine-grained token that reads eh-os-contract and ehos-tools alone, since
-every dependency's `mix.exs` runs where it is. Set it from where you keep it, a password manager's
-command line for one, rather than typing it, which leaves it in the shell's history.
+CI fetches dependencies from public repositories and uses the job's GitHub token to download
+the pinned `ehosctl` release. It verifies the binary's SHA-256 before running it. Build the image
+locally with `docker build .` without supplying credentials.
 
 ## Registering builds with EHOS
 
@@ -328,8 +318,7 @@ records it, and deploys through its own operator. The operator's keys stay with 
 **To let a developer in, the operator**, once `crm` has been promoted to
 `production`:
 
-1. gives them write access to this repository, and read access to the private repositories its
-   dependencies come from;
+1. gives them write access to this repository;
 2. invites them to the installation, `ehosctl server invite <email> --installation <installation>`,
    which prints a one-time sign-in link, valid for 15 minutes: it is a password, sent to them
    alone, in a direct message to an account the operator knows is theirs. If anyone else may have
@@ -364,7 +353,7 @@ records it, and deploys through its own operator. The operator's keys stay with 
 
 **The developer** then follows the
 [golden path](https://github.com/EmpoweredHouse/ehos-tools/blob/main/docs/golden-path.md) from
-installing `ehosctl`: lets git read the private dependencies (`gh auth setup-git`), runs
+installing `ehosctl`: runs
 `mix setup` and `mix precommit`, opens the link and sets a password, checks the CA's fingerprint,
 signs in with `EHOSCTL_CA_FILE=<ca.crt> ehosctl login https://<the console>`, and deploys as above.
 
