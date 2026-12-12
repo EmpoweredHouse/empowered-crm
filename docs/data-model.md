@@ -54,6 +54,18 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   which records an authorization decision. It never grants synchronization rights.
 - **An email or a meeting is a record's** when it names one of the record's people (the person, or
   a company's people), or when a member linked its thread or it to the record by hand.
+  A thread link requires both thread and mail access and at least one visible email.
+  Only visible items count. Meeting metadata omits the title, description, location,
+  conference service and link. Cancellation excludes the meeting even after another change.
+- **An import belongs to one connection.** The original system import must occur after it
+  opens and before it closes. The queries check typed event streams in batches using their
+  required identity tags. Missing or conflicting imports give no access. Matching provider
+  identifiers on another connection neither authorize nor suppress a separate copy.
+  A legacy change after closure cannot replace the last valid meeting. For an indexed
+  candidate, the query recovers its last in-window snapshot with current erasure and links,
+  then checks participants and ordering again. Before release, check for late changes that
+  removed participants from the index. If found, recover those associations before opening
+  reads. A lookup by a missing association alone cannot discover the candidate.
 
 - **The trash empties itself.** A record deleted to the trash is destroyed for good 30 days later
   unless it is restored (`process_manager :empty_trash` in each record contract); deleting it again

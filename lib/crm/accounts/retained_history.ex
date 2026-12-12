@@ -23,6 +23,14 @@ defmodule Crm.Accounts.RetainedHistory do
 
   def resolve(_, _, _), do: %{}
 
+  @doc "Additional authority required to list manual thread links."
+  @spec threads?(Actor.t() | nil) :: boolean()
+  def threads?(%Actor{kind: :credential, subject: subject} = actor) when is_binary(subject),
+    do:
+      String.trim(subject) != "" and authorized?(actor, Messages, "crm.threads_linked_to_record")
+
+  def threads?(_), do: false
+
   defp granted?(actor, :mail), do: authorized?(actor, Messages, "crm.emails_of_record")
   defp granted?(actor, :calendar), do: authorized?(actor, Calendar, "crm.meetings_of_record")
   defp granted?(_, _), do: false

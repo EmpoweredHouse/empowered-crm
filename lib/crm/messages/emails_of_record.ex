@@ -11,9 +11,18 @@ defmodule Crm.Messages.EmailsOfRecord do
 
   alias Crm.{Communication, ReadModels}
   alias Crm.Messages.EmailsTable
+  alias Crm.Communication.ImportHistory
 
   @impl true
   def emails_of_record(%EmailsOfRecord{record_id: id}, ctx) do
+    visible(id, ctx[:actor])
+  end
+
+  @doc "Current visible mail, including manually linked threads, for record and timeline reads."
+  @spec visible(String.t(), EhosContract.Actor.t() | nil) :: [struct()]
+  def visible(id, actor), do: Communication.snapshot(fn -> for_record(id, actor) end)
+
+  defp for_record(id, actor) do
     people = Communication.people_of(id)
 
     linked =
@@ -34,10 +43,10 @@ defmodule Crm.Messages.EmailsOfRecord do
         Row
       )
 
-    accounts = Communication.accounts(Enum.map(rows, & &1.connected_account_id))
+    items = for {row, level, nil} <- ImportHistory.verified(rows, :mail, actor), do: {row, level}
 
-    for row <- rows do
-      case Communication.seen(accounts[row.connected_account_id], :mail, ctx[:actor]) do
+    for {row, level} <- Communication.surviving(items, :sender_id) do
+      case level do
         :everything -> row
         :subject -> %{row | text: nil}
         :metadata -> %{row | subject: nil, text: nil}

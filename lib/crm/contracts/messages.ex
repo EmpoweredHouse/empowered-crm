@@ -8,7 +8,8 @@ defmodule Crm.Contracts.Messages do
 
   Every handle and name an email carries is its correspondent's personal data, and the subject
   and the text are its sender's, so erasing a correspondent leaves the email with no trace of
-  them. What another member sees of an email is its account's visibility.
+  them. An email requires a verified import under its original account. Disconnect retains
+  its last sharing settings. Current mail access is also required to see a linked thread.
   """
 
   use EhosContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.messages"
@@ -93,11 +94,13 @@ defmodule Crm.Contracts.Messages do
     field(:opportunity_ids, {:list, :id}, label: "The opportunities it is linked to")
   end
 
-  query :emails_of_record, "The emails of a record, newest first", reads: :emails, by: :member do
+  query :emails_of_record, "Shared emails of a record, including retained history, newest first",
+    reads: :emails,
+    by: :member do
     param(:record_id, :id, label: "A company, a person or an opportunity")
   end
 
-  query :threads_linked_to_record, "The threads members linked to a record",
+  query :threads_linked_to_record, "Threads linked to a record with at least one visible email",
     reads: :thread_links,
     by: :member do
     param(:record_id, :id, label: "A company, a person or an opportunity")
@@ -162,7 +165,7 @@ defmodule Crm.Contracts.Messages do
     expect(:email_imported, %{message_id: "message-1", direction: :incoming})
   end
 
-  scenario "the emails of a person they took part in" do
+  scenario "an email without a verified account is unavailable" do
     given(:email_imported, %{
       message_id: "message-1",
       message_thread_id: "thread-1",
@@ -194,13 +197,13 @@ defmodule Crm.Contracts.Messages do
     })
 
     query(:emails_of_record, %{record_id: "person-brian"})
-    answers([%{message_id: "message-1"}])
+    answers([])
   end
 
-  scenario "the threads members linked to an opportunity" do
+  scenario "links without visible mail reveal no threads" do
     given(:linked, %{message_thread_id: "thread-1", opportunity_id: "opportunity-1"})
     given(:linked, %{message_thread_id: "thread-2", opportunity_id: "opportunity-2"})
     query(:threads_linked_to_record, %{record_id: "opportunity-1"})
-    answers([%{message_thread_id: "thread-1"}])
+    answers([])
   end
 end

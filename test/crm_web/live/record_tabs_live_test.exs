@@ -43,6 +43,26 @@ defmodule CrmWeb.RecordTabsLiveTest do
         refute has_element?(view, "#emails-empty")
       end
 
+      test "refresh retains the shared metadata after disconnect", context do
+        account = import_email(context)
+        {:ok, view, _} = live(signed_in(context.conn, "member-ann"), context.path)
+        view |> element("#tab-emails") |> render_click()
+        assert has_element?(view, "#record-emails", "Review proposal")
+
+        given("crm.configure_mail", %{
+          connected_account_id: account,
+          visibility: "metadata",
+          contact_policy: "sent",
+          exclude_non_professional_emails: true,
+          exclude_group_emails: true
+        })
+
+        given("crm.disconnect_account", %{connected_account_id: account})
+        view |> element("#tab-emails") |> render_click()
+        assert has_element?(view, "#record-emails", "(no subject shared)")
+        refute render(view) =~ "Review proposal"
+      end
+
       test "a failed refresh clears emails and retries the same read", context do
         import_email(context)
         {:ok, view, _} = live(context.member, context.path)
@@ -225,5 +245,7 @@ defmodule CrmWeb.RecordTabsLiveTest do
       message_thread_id: event.message_thread_id,
       opportunity_id: context.opportunity_id
     })
+
+    account
   end
 end

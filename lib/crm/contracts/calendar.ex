@@ -8,8 +8,9 @@ defmodule Crm.Contracts.Calendar do
   a record once.
 
   Every handle and name a meeting carries is its participant's personal data, and what it is
-  about (title, description, place, link) its organizer's. What another member sees of a meeting
-  is its account's visibility.
+  about (title, description, place, link) its organizer's. A meeting requires a verified import under its
+  original account. Disconnect retains its last sharing settings under current grants.
+  Metadata excludes conference details.
   """
 
   use EhosContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.calendar"
@@ -114,9 +115,10 @@ defmodule Crm.Contracts.Calendar do
     field(:opportunity_ids, {:list, :id}, label: "The opportunities it is linked to by hand")
   end
 
-  query :meetings_of_record, "The meetings of a record, latest first",
-    reads: :meetings,
-    by: :member do
+  query :meetings_of_record,
+        "Shared uncancelled meetings of a record, including retained history, latest first",
+        reads: :meetings,
+        by: :member do
     param(:record_id, :id, label: "A company, a person or an opportunity")
   end
 
@@ -198,7 +200,7 @@ defmodule Crm.Contracts.Calendar do
     expect(:meeting_canceled, %{calendar_event_id: "event-1"})
   end
 
-  scenario "the meetings a person was invited to, and not the cancelled ones" do
+  scenario "a meeting without a verified account is unavailable" do
     given(:meeting_imported, %{
       calendar_event_id: "event-1",
       connected_account_id: "account-1",
@@ -237,6 +239,6 @@ defmodule Crm.Contracts.Calendar do
 
     given(:meeting_canceled, %{calendar_event_id: "event-2"})
     query(:meetings_of_record, %{record_id: "person-brian"})
-    answers([%{calendar_event_id: "event-1", title: "Renewal call"}])
+    answers([])
   end
 end
