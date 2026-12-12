@@ -76,6 +76,10 @@ and both model providers. Replace `A1` with the milestone code you want to start
 | Claude Code | `/dispatch-milestone A1` |
 | Codex | `$dispatch-milestone A1` |
 
+Each milestone gets a dedicated Git worktree and branch, such as `milestone/a1`.
+Repeat the command to resume in that worktree. Start a different milestone from the
+main checkout so its changes stay separate.
+
 The lead reads current progress from Linear, uses Astra 6.3 High for decomposition and
 contract or design decisions, then publishes a brief. Each cleared issue gets a separate
 agent and a visible session marker. Opus 5.5 independently reviews Astra changes.

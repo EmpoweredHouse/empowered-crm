@@ -14,22 +14,48 @@ no work. The lead coordinates the run and owns Linear updates, integration and r
 1. Resolve the project and milestone, read all pages of its issues, relations and relevant
    comments, including decisions and the previous stage gate. Reconcile existing sessions
    before claiming anything. Leave completed work, human assignments and live claims intact.
-2. Use the existing stage gate issue for coordination. Claim it under the session rule below
+2. Select the dedicated milestone worktree as described below, even for one issue.
+   Complete this before planning, claiming work or starting agents.
+3. Use the existing stage gate issue for coordination. Claim it under the session rule below
    while actively planning or integrating. Keep its acceptance criteria intact. If there is
    no gate, use a dedicated coordination issue after checking for duplicates. For a single
    issue request, use that issue directly. Resolve ambiguous scope before dispatch.
-3. Publish one dated brief on the coordination issue. Link it from the worker issues.
+4. Publish one dated brief on the coordination issue. Link it from the worker issues.
    Follow the repository planning skill for changes beyond a small fix. Keep its local plan
    in ignored `.plans/`. Record the approved scope and phase decisions in Linear.
-4. Start separate agents immediately for ready work within the approved phase. Wait for
+5. Start separate agents immediately for ready work within the approved phase. Wait for
    missing approvals, dependencies and contract checkpoints. A decision issue can go to
    an agent to prepare options. Only a human can decide it. A dispatch never grants a
    process-owner approval, a merge, a production action or passage through the next gate.
 
+### One integration worktree per milestone
+
+Use the resolved milestone code in lowercase for the branch, for example `milestone/a1`.
+Check the Linear coordination issue and `t3_worktree_list` for the branch and its checkout
+before creating anything. Keep machine-specific paths out of Linear.
+
+- **New milestone.** From the main checkout, use `t3_worktree_handoff` with the milestone
+  branch, `baseRef: "main"` and `startFromOrigin: true`, unless the approved brief names
+  another base. Use a local base only for an explicitly required unpublished dependency.
+  Make the handoff the last call of the turn. Pass the exact milestone code and a request
+  to resume dispatch in `continuationPrompt`. The continuation verifies the branch, checkout
+  and base commit before proceeding. Record the branch and starting SHA in Linear.
+- **Resume.** Reuse the existing worktree. Check its branch, working tree and HEAD against
+  the latest candidate in Linear. If the branch exists without a checkout, reattach that
+  branch in a dedicated worktree. If the checkout is missing, busy or inconsistent, resolve
+  ownership and recover the recorded revision before writing. Never reset someone’s work,
+  create a duplicate or use another milestone’s checkout. If T3 cannot attach the session,
+  report the branch and where to resume. Never fall back to writing in the main checkout.
+- **Integration.** Keep the local plan, integration commits, final checks and PR on this
+  milestone branch. Run parallel writers in separate child worktrees based on the committed
+  milestone HEAD. Integrate their commits here in dependency order. Record the tested SHA
+  at each handoff. Keep the worktree across pauses and human gates. Remove it only after
+  merge or explicit abandonment, with a clean checkout and all work accounted for.
+
 ### Brief to copy into Linear
 
 - **Outcome** — who can do what, how to demonstrate it and what stays out of scope.
-- **Baseline** — project, milestone, candidate commit, roadmap section and design reference.
+- **Baseline** — project, milestone, integration branch, base and candidate commits, roadmap section and design reference.
 - **Work** — one row per issue with link, deliverable, agent role, model and reason.
 - **Order** — blockers, approval links, parallel groups and integration order.
 - **Ownership** — files or interfaces each worker owns, shared areas and forbidden changes.
@@ -57,8 +83,7 @@ publishing the brief, using `target.model` set to `gpt-6.3-astra` and `target.op
 `{"reasoningEffort":"high"}`. Record the model and effort in the planning claim and brief.
 If the chosen model or required effort is unavailable, record
 the blocker and request a routing decision. Never silently substitute a model.
-Use T3 worktree isolation for concurrent writers, one writer per checkout. Start from the
-recorded commit. Serialize changes to shared contracts, migrations, routes and layouts.
+Serialize changes to shared contracts, migrations, routes and layouts.
 Keep test databases and ports separate or serialize conflicting checks. Integrate in dependency
 order and give dependent agents the integrated commit. Workers return their own commits,
 checks, evidence and gaps to the lead. Only the lead advances the milestone.
