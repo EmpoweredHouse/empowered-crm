@@ -46,6 +46,9 @@ defmodule Crm.Contracts.Calendar do
     end
 
     event :meeting_imported, "Meeting imported",
+      description:
+        "After reconnect, skip verified repeats from the same calendar. Keep the original sharing and last valid meeting version at disconnect. " <>
+          "A calendar UID alone cannot prove a repeat. Defer ambiguous copies and record confirmed first imports on the same page under the new selection regardless of age.",
       recorded_by: :calendar_sync,
       depends_on: :calendar_provider do
       field(:connected_account_id, {:id, :connected_account})
@@ -63,6 +66,8 @@ defmodule Crm.Contracts.Calendar do
     end
 
     event :meeting_changed, "Meeting changed",
+      description:
+        "Apply changes only to meetings imported in the current connection. A later revision after reconnect leaves the retained snapshot unchanged.",
       recorded_by: :calendar_sync,
       depends_on: :calendar_provider do
       field(:organizer_id, :id, subject: :correspondent)
@@ -78,6 +83,8 @@ defmodule Crm.Contracts.Calendar do
     end
 
     event(:meeting_canceled, "Meeting cancelled",
+      description:
+        "Cancel only meetings imported in the current connection. A cancellation after reconnect cannot remove a retained meeting.",
       recorded_by: :calendar_sync,
       depends_on: :calendar_provider
     )

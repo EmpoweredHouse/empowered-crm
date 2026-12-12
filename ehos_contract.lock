@@ -15,6 +15,15 @@
         visibility: [type: {:enum, [:metadata, :share_everything]}]
       ]
     },
+    "crm.accounts.calendar_source_verified" => %{
+      1 => [
+        connected_account_id: [type: :id],
+        issuer: [type: :string, personal: :owner_id],
+        owner_id: [type: :id, subject: :workspace_member],
+        provider: [type: {:enum, [:google, :imap_smtp_caldav, :microsoft]}],
+        resource_id: [type: :string, personal: :owner_id]
+      ]
+    },
     "crm.accounts.connected" => %{
       1 => [
         connected_account_id: [type: :id],
@@ -47,6 +56,15 @@
         exclude_group_emails: [type: :boolean],
         exclude_non_professional_emails: [type: :boolean],
         visibility: [type: {:enum, [:metadata, :share_everything, :subject]}]
+      ]
+    },
+    "crm.accounts.mail_source_verified" => %{
+      1 => [
+        connected_account_id: [type: :id],
+        issuer: [type: :string, personal: :owner_id],
+        owner_id: [type: :id, subject: :workspace_member],
+        provider: [type: {:enum, [:google, :imap_smtp_caldav, :microsoft]}],
+        resource_id: [type: :string, personal: :owner_id]
       ]
     },
     "crm.attachments.attached" => %{
