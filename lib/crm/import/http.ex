@@ -6,10 +6,16 @@ defmodule Crm.Import.Http do
   kept is too old to go on from, which starts it again.
   """
 
+  @type credentials :: (-> {:ok, String.t()} | {:error, term()})
+
   @doc "GETs `url` with `params` as the account's token."
-  @spec get(String.t(), String.t(), keyword() | map(), keyword()) ::
+  @spec get(credentials(), String.t(), keyword() | map(), keyword()) ::
           {:ok, map()} | {:error, term()}
-  def get(token, url, params \\ [], headers \\ []) do
+  def get(credentials, url, params \\ [], headers \\ []) do
+    with {:ok, token} <- credentials.(), do: request(token, url, params, headers)
+  end
+
+  defp request(token, url, params, headers) do
     case Req.get(Crm.Accounts.Providers.req(),
            url: url,
            params: params,

@@ -79,12 +79,10 @@ defmodule CrmWeb.AccountsSettingsLive do
       )
 
   def handle_event("sync", %{"id" => id}, socket) do
-    if Enum.any?(socket.assigns.accounts, &(&1.account.connected_account_id == id)) do
-      Crm.Import.Job.enqueue(id, "mail")
-      Crm.Import.Job.enqueue(id, "calendar")
+    case CrmWeb.AccountConnection.sync(socket, id) do
+      {:ok, :queued} -> {:noreply, put_flash(socket, :info, "The account is syncing")}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "The account could not be synced.")}
     end
-
-    {:noreply, put_flash(socket, :info, "The account is syncing")}
   end
 
   def handle_event("block", %{"block" => %{"handle" => handle}}, socket),

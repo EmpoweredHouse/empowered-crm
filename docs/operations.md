@@ -21,6 +21,25 @@ What deploying and running this application takes beyond the cycle in
 - **The egress hosts** in `ehos.yaml` are part of the application's authority: the deployment that
   first names them needs `ehos.application.register`.
 
+## Disconnect and pending imports
+
+Disconnect removes the credentials and cursors in the same transaction. Each provider
+request checks the live connection under the append lock and releases it before network
+I/O. A request already handed off may finish. Contact batches, recordings, token rotation
+and cursor writes retake the lock and check the connection and credential generation.
+Import batches also check their starting cursor. A closed connection cannot write again.
+Earlier committed work stays in [the account’s history](data-model.md).
+
+OAuth sign-in expires after ten minutes. Restart it if accounts at that provider changed
+for the initiating member, including a disconnect during sign-in. An ambiguous address or
+a refused account lookup cannot create a new connection. Reauthorizing an active account
+retains its settings. Connecting a new ID starts with the normal defaults and can import
+a separate copy of older provider items.
+
+Keep affected reads and imports disabled during recovery until all workers and readers
+enforce these checks. Preserve account streams, receipts and imported records. Never
+restore deleted credentials from a backup to restart sync.
+
 ## Upgrading from the old contract engine
 
 Stop all old CRM nodes and workers before running the migration to engine storage 8 and
