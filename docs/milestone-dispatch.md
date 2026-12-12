@@ -214,8 +214,57 @@ Mark **Done** only after integration and verification, or a recorded decision fo
 issues. Summarize the integrated revision, issue links, tests, gaps and recovery on the
 stage gate. Stop for a human go/no-go. Record that decision before advancing.
 
+## Historical benchmarks
+
+Run benchmarks separately from delivery. They never claim live issues, post to Linear,
+contact customers or authorize a change to model routing. The coordinator uses a full
+clone with history and Python 3.10 or later.
+
+```sh
+python3 -B scripts/benchmark.py plan
+python3 -B scripts/benchmark.py report < .plans/trials.json
+```
+
+The plan checks that each historical revision contains the named test files and prints
+one job per task and model setting in `.factory/benchmarks/crm.json`. These first two
+tasks come from CRM preview regressions. Add representative contract and integration
+tasks after real milestones ship. Keep the starting revision and acceptance cases fixed
+across variants. Run this procedure only when a benchmark is requested.
+
+1. For each job use an isolated disposable checkout at the exact base SHA with synthetic
+   data, separate test databases and identical time limits, tools and permissions. Verify
+   HEAD before starting. Keep the later solution, other workers' output and live credentials
+   out of the trial. Use a fresh T3 worker with the requested model and effort. For the
+   default setting use the provider default and record the effective configuration.
+2. Give the worker the prompt, acceptance criteria and verification command. Require
+   regression tests. Have an independent reviewer apply the same criteria to each result
+   without seeing the model name. Run the listed tests and check the UI against the same
+   design. Keep a sanitized evidence reference and the candidate revision. Record failures
+   and timeouts too. Never discard an unsuccessful trial to improve a result.
+3. Save a JSON array in ignored `.plans/trials.json`. For each trial copy all fields from
+   its `identity` object into a flat row and add the following observations.
+
+```json
+{
+  "accepted": true, "seconds": 300, "costUsd": null, "reviews": 1,
+  "interventions": 0, "defects": 0, "design": 4, "evidence": "trial report reference"
+}
+```
+
+These numbers illustrate the format. Measure seconds from worker start through final
+verification or timeout. Count review rounds, human interventions and defects discovered
+during a common follow-up period. Rate design fidelity from 0 to 5. Use null for unknown
+cost. The report requires one result per task and variant, including failures. First-pass
+acceptance means acceptance in one review. Cost per accepted task includes failed runs
+and stays unknown if any cost is missing or no trial passed. Compare like batches before
+proposing a routing change. Two UI examples alone cannot establish a general winner.
+
 ## Decisions
 
+- Keep the [Open Factory](https://github.com/warpdotdev/open-factory-spec) ideas of stages,
+  workers and matched trials in a CRM-specific JSON format. Python reads it without extra
+  dependencies. T3 executes assignments and Linear stores history, so a separate runtime
+  and a second progress database would duplicate those responsibilities.
 - A single lead updates Linear so parallel workers cannot independently advance the same
   gate. A visible issue claim lets people distinguish an active run from a queue for review.
 - Use explicit milestone dispatch and independent review from the
