@@ -41,7 +41,7 @@ defmodule Crm.Import.GmailTest do
       end
     end)
 
-    assert {:ok, messages, "100"} = Gmail.fetch("token", nil)
+    assert {:ok, messages, "100"} = Gmail.fetch(fn -> {:ok, "token"} end, nil)
     assert ids(messages) == ["m1", "m2"]
   end
 
@@ -66,7 +66,7 @@ defmodule Crm.Import.GmailTest do
       end
     end)
 
-    assert {:ok, messages, "105"} = Gmail.fetch("token", "100")
+    assert {:ok, messages, "105"} = Gmail.fetch(fn -> {:ok, "token"} end, "100")
     assert ids(messages) == ["m1", "m2"]
   end
 end

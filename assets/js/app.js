@@ -26,10 +26,33 @@ import {hooks as colocatedHooks} from "phoenix-colocated/crm"
 import {hooks as designHooks} from "phoenix-colocated/ehos_design"
 import topbar from "../vendor/topbar"
 
+// Only the opaque submission travels across a reload. LiveView recovers the fields.
+// Save before dispatch so a dropped reply cannot turn a retry into a new submission.
+const submissionKey = operation => `crm:submission:${operation}:${location.pathname}`
+window.addEventListener("submit", ({target}) => {
+  if (target.matches("form[data-record-submission]")) {
+    sessionStorage.setItem(submissionKey(target.dataset.recordSubmission), target.elements.submission.value)
+  }
+}, true)
+window.addEventListener("phx:record-submission", ({detail: {operation, previous, pending}}) => {
+  const key = submissionKey(operation)
+  if (sessionStorage.getItem(key) !== previous) return
+  if (pending) sessionStorage.setItem(key, pending)
+  else sessionStorage.removeItem(key)
+})
+
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
-  params: {_csrf_token: csrfToken},
+  // The transport also calls params without an element to build its URL.
+  params: el => ({
+    _csrf_token: csrfToken,
+    ...(el && {
+      task_submission: sessionStorage.getItem(submissionKey("task")),
+      note_submission: sessionStorage.getItem(submissionKey("note")),
+      active_submission: el.querySelector("[data-record-submission]")?.dataset.recordSubmission,
+    }),
+  }),
   hooks: {...colocatedHooks, ...designHooks},
 })
 

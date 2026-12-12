@@ -22,4 +22,23 @@ defmodule CrmWeb.AccountsSettingsLiveTest do
 
     refute has_element?(view, "#block-form")
   end
+
+  test "a stale settings tab cannot queue a disconnected account", %{conn: conn} do
+    actor = EhosContract.Actor.credential("member-tim", member_capabilities())
+
+    {:ok, receipt} =
+      CrmWeb.ContractCall.command(actor, "crm.connect_account", %{
+        provider: :google,
+        handle: "tim@apple.dev"
+      })
+
+    id = receipt.identity.connected_account_id
+    {:ok, view, _} = live(signed_in(conn), ~p"/settings/accounts")
+
+    {:ok, _} =
+      CrmWeb.ContractCall.command(actor, "crm.disconnect_account", %{connected_account_id: id})
+
+    render_click(view, "sync", %{"id" => id})
+    refute Crm.Repo.exists?(Oban.Job)
+  end
 end

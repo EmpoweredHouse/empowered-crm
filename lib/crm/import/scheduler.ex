@@ -13,8 +13,7 @@ defmodule Crm.Import.Scheduler do
     from(t in "provider_tokens", select: t.connected_account_id)
     |> Crm.Repo.all()
     |> Enum.each(fn id ->
-      Crm.Import.Job.enqueue(id, "mail")
-      Crm.Import.Job.enqueue(id, "calendar")
+      Crm.Import.Job.enqueue(id, :scheduled)
     end)
   end
 end

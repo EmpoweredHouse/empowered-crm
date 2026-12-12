@@ -11,7 +11,8 @@ defmodule Crm.Import.OutlookCalendar do
   @pages 5
 
   @doc "The meetings since `cursor`, and the cursor to go on from."
-  @spec fetch(String.t(), String.t() | nil) :: {:ok, [map()], String.t()} | {:error, term()}
+  @spec fetch(Http.credentials(), String.t() | nil) ::
+          {:ok, [map()], String.t()} | {:error, term()}
   def fetch(token, nil) do
     now = DateTime.utc_now()
 

@@ -144,3 +144,8 @@ replaces one. The `ehos-app:elixir` skill has the examples.
 The development boot and local sign-in are checked outside ExUnit, in the actual development
 configuration: `python3 scripts/check_development.py` after `mix setup`, with the CRM stopped.
 [Local development](docs/local-development.md) describes its checks and local database effects.
+
+The disconnect races need independent PostgreSQL transactions. Run
+`MIX_TEST_PARTITION=race mix test integration/import_disconnect_test.exs` on a disposable
+local test partition. The tests commit synthetic account events and verify which session
+waits for the append lock. The ordinary suite uses rollback and excludes this file.

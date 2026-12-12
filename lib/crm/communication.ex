@@ -6,12 +6,12 @@ defmodule Crm.Communication do
   - **A record's** are those that name the record's people: the person themselves, or the people
     of a company, as Twenty's participant targets do, plus those a member linked by hand.
   - **What a member sees** is the account's visibility, as Twenty's channels set it: everything,
-    the subject alone, or only who and when. The member who owns the account sees everything.
+    the subject alone, or only who and when. The owner sees surviving content under current grants.
   """
 
   import Ecto.Query
 
-  alias Crm.ReadModels
+  alias Crm.{ReadModels, Repo}
 
   @doc "The people a record stands for: the person, or the active people of a company."
   @spec people_of(String.t()) :: [String.t()]
@@ -26,38 +26,46 @@ defmodule Crm.Communication do
     [record_id | people]
   end
 
-  @doc "Each connected account's owner and visibilities, by its id."
-  @spec accounts([String.t()]) :: %{String.t() => map()}
-  def accounts(ids) do
-    from(a in "connected_accounts",
-      where: a.connected_account_id in ^Enum.uniq(ids),
-      select: {a.connected_account_id, a.owner_id, a.data}
-    )
-    |> ReadModels.repo().all()
-    |> Map.new(fn {id, owner, data} ->
-      {id,
-       %{
-         owner_id: owner,
-         mail: data["mail_visibility"],
-         calendar: data["calendar_visibility"]
-       }}
-    end)
+  @doc "Apply current erasure to the final participants and sender or organizer in one batch."
+  @spec surviving([{struct(), atom()}], :sender_id | :organizer_id) :: [{struct(), atom()}]
+  def surviving(items, author) do
+    subjects =
+      for {row, _} <- items,
+          id <- [Map.fetch!(row, author) | Enum.map(row.participants, & &1.correspondent_id)],
+          uniq: true,
+          do: {:correspondent, id}
+
+    erased = EhosContract.Personal.erased_among(Repo, subjects)
+
+    for {row, level} <- items do
+      participants =
+        for p <- row.participants do
+          if {"correspondent", p.correspondent_id} in erased,
+            do: %{p | handle: nil, display_name: nil},
+            else: p
+        end
+
+      visibility =
+        if {"correspondent", Map.fetch!(row, author)} in erased, do: :metadata, else: level
+
+      {%{row | participants: participants}, visibility}
+    end
   end
 
-  @doc """
-  Whether `actor` sees an item of `account` whole, or what of it: `:everything`, `:subject` or
-  `:metadata`, by the visibility named `kind` (`:mail` or `:calendar`). An account that is gone,
-  disconnected, shares what was shared by default, everything.
-  """
-  @spec seen(map() | nil, atom(), term()) :: :everything | :subject | :metadata
-  def seen(nil, _kind, _actor), do: :everything
-  def seen(%{owner_id: owner}, _kind, %{subject: owner}), do: :everything
+  @doc "Read candidates, sharing, links and erasure together. Respect a caller's transaction."
+  @spec snapshot((-> result)) :: result when result: term()
+  def snapshot(read) do
+    # The sandbox owns an outer transaction even outside Repo.transact/1.
+    if Repo.in_transaction?() or Repo.config()[:pool] == Ecto.Adapters.SQL.Sandbox do
+      read.()
+    else
+      {:ok, result} =
+        Repo.transact(fn ->
+          Repo.query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+          {:ok, read.()}
+        end)
 
-  def seen(account, kind, _actor) do
-    case Map.fetch!(account, kind) do
-      "metadata" -> :metadata
-      "subject" -> :subject
-      _share_everything -> :everything
+      result
     end
   end
 end

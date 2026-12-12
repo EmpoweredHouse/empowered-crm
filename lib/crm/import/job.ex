@@ -13,55 +13,110 @@ defmodule Crm.Import.Job do
     max_attempts: 1,
     unique: [period: 60, keys: [:connected_account_id, :kind]]
 
-  alias Crm.Accounts.{ConnectedAccountsTable, Tokens}
-  alias Crm.Import.{Contacts, GoogleCalendar, Gmail, OutlookCalendar, OutlookMail, Recorder, Sync}
+  alias Crm.Accounts.{Active, Tokens}
+
+  alias Crm.Import.{
+    Contacts,
+    GoogleCalendar,
+    Gmail,
+    OutlookCalendar,
+    OutlookMail,
+    Recorder,
+    Run,
+    Sync
+  }
+
   alias Crm.ReadModels
 
   import Ecto.Query
 
   require Logger
 
-  @doc "Queues a run of the account's import of `kind`, `\"mail\"` or `\"calendar\"`."
-  def enqueue(account_id, kind) when kind in ~w(mail calendar),
-    do: Oban.insert(new(%{connected_account_id: account_id, kind: kind}))
+  @doc "Queues both imports for a live account, optionally restricted to its current owner."
+  @spec enqueue(String.t(), String.t() | :scheduled) :: {:ok, :queued} | {:error, term()}
+  def enqueue(id, owner) do
+    Active.locked(fn ->
+      with {:ok, account} <- Active.fetch(id),
+           true <- owner == :scheduled or account.owner_id == owner,
+           true <- Tokens.generation(id, account.provider) != nil,
+           {:ok, _} <- Oban.insert(new(%{connected_account_id: id, kind: "mail"})),
+           {:ok, _} <- Oban.insert(new(%{connected_account_id: id, kind: "calendar"})) do
+        {:ok, :queued}
+      else
+        false -> {:error, :not_connected}
+        error -> error
+      end
+    end)
+  end
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"connected_account_id" => id, "kind" => kind}}) do
-    kind = String.to_existing_atom(kind)
-
-    with %{} = account <- ReadModels.get(ConnectedAccountsTable.table(), id),
-         true <- Tokens.connected?(id) do
-      run(account, kind)
-    else
-      _gone -> :ok
+  def perform(%Oban.Job{args: %{"connected_account_id" => id, "kind" => kind}})
+      when kind in ~w(mail calendar) do
+    case Run.start(id, String.to_existing_atom(kind)) do
+      {:ok, run} -> complete(run, run(run))
+      {:error, :not_connected} -> :ok
     end
   end
 
-  defp run(account, kind) do
-    id = account.connected_account_id
-    cursor = Sync.cursor(id, kind)
+  # A sibling import can rotate the shared credentials mid-request. Discard
+  # the stale response and let Oban start again with a fresh cursor and token.
+  defp complete(run, {:error, :not_connected}) do
+    case Run.start(run.id, run.kind) do
+      {:ok, current} when current.generation != run.generation -> {:snooze, 1}
+      _ -> :ok
+    end
+  end
+
+  defp complete(_run, _result), do: :ok
+
+  defp run(run) do
+    case Tokens.access_token(run.id, run.generation) do
+      {:ok, token, generation} -> import_items(%{run | generation: generation}, token)
+      {:error, reason} -> failed(run, reason)
+    end
+  end
+
+  defp import_items(run, token) do
+    credentials = fn ->
+      with {:ok, _} <- Active.locked(fn -> Run.current(run) end), do: {:ok, token}
+    end
 
     result =
-      with {:ok, token} <- Tokens.access_token(id),
-           {:ok, items, next} <- fetch(account.provider, kind, token, cursor),
-           {:ok, _count} <- record(kind, account, items) do
-        {:ok, next}
-      end
+      with {:ok, items, next} <- fetch(run.provider, run.kind, credentials, run.cursor),
+           :ok <- batches(run, items, &contacts/4),
+           :ok <- batches(run, items, &record/4),
+           do: {:ok, next}
 
     case result do
-      {:ok, next} ->
-        Sync.done(id, kind, next)
-
-      # Started over in this run: a job queued from here would be the same as this one, which
-      # still runs, and Oban would drop it.
-      {:error, :expired_cursor} when cursor != nil ->
-        Sync.done(id, kind, nil)
-        run(account, kind)
-
-      {:error, reason} ->
-        Logger.warning("import #{kind} of account #{id} failed: #{Sync.kind_of(reason)}")
-        Sync.failed(id, kind, reason)
+      {:ok, next} -> Sync.done(run, next)
+      {:error, :expired_cursor} when run.cursor != nil -> restart(run)
+      {:error, reason} -> failed(run, reason)
     end
+  end
+
+  defp restart(run) do
+    with {:ok, :saved} <- Sync.done(run, nil), do: run(%{run | cursor: nil})
+  end
+
+  defp failed(_run, :not_connected), do: {:error, :not_connected}
+
+  defp failed(run, reason) do
+    with {:ok, :saved} <- Sync.failed(run, reason) do
+      Logger.warning("import #{run.kind} of account #{run.id} failed: #{Sync.kind_of(reason)}")
+    end
+  end
+
+  # Match even the first item to contacts discovered in the final batch.
+  # Each pass uses the current settings and blocklist under the append lock.
+  defp batches(run, items, apply_batch) do
+    items
+    |> Enum.chunk_every(10)
+    |> Enum.reduce_while(:ok, fn batch, :ok ->
+      case Run.write(run, &apply_batch.(run.kind, &1, batch, blocklist(&1))) do
+        {:ok, _} -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
   end
 
   defp fetch(:google, :mail, token, cursor), do: Gmail.fetch(token, cursor)
@@ -70,18 +125,21 @@ defmodule Crm.Import.Job do
   defp fetch(:microsoft, :calendar, token, cursor), do: OutlookCalendar.fetch(token, cursor)
   defp fetch(_provider, _kind, _token, _cursor), do: {:error, :unsupported_provider}
 
-  # The contacts first, so that what is recorded names the people it created.
-  defp record(:mail, account, messages) do
-    blocklist = blocklist(account)
+  defp contacts(:mail, account, messages, blocklist) do
     :ok = Contacts.from_emails(account, Recorder.kept_emails(account, messages, blocklist))
-    Recorder.emails(account, messages, blocklist)
+    {:ok, :processed}
   end
 
-  defp record(:calendar, account, events) do
-    blocklist = blocklist(account)
+  defp contacts(:calendar, account, events, blocklist) do
     :ok = Contacts.from_meetings(account, Recorder.kept_meetings(account, events, blocklist))
-    Recorder.meetings(account, events, blocklist)
+    {:ok, :processed}
   end
+
+  defp record(:mail, account, messages, blocklist),
+    do: Recorder.emails(account, messages, blocklist)
+
+  defp record(:calendar, account, events, blocklist),
+    do: Recorder.meetings(account, events, blocklist)
 
   defp blocklist(account),
     do:

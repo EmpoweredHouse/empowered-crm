@@ -119,7 +119,7 @@ defmodule Crm.Import.ImportTest do
   test "a mailbox whose history is too old to go on from is imported again at once", _ do
     brian = person("brian@airbnb.com")
     id = account(:google)
-    Crm.Import.Sync.done(id, :mail, "1")
+    advance(id, :mail, "1")
 
     Req.Test.stub(Crm.Accounts.Providers, fn conn ->
       case conn.request_path do
@@ -202,6 +202,47 @@ defmodule Crm.Import.ImportTest do
 
     assert {:ok, "new"} = Tokens.access_token(id)
     assert {:ok, "new"} = Tokens.access_token(id)
+  end
+
+  test "calendar retries from its cursor when mail wins a shared token refresh" do
+    id = account(:google)
+    advance(id, :calendar, "calendar-start")
+
+    :ok =
+      Tokens.put(id, :google, %{
+        refresh_token: "refresh",
+        access_token: "old",
+        expires_at: DateTime.utc_now()
+      })
+
+    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+      assert conn.host == "oauth2.googleapis.com"
+
+      Req.Test.stub(Crm.Accounts.Providers, fn mail ->
+        case mail.request_path do
+          "/token" -> Req.Test.json(mail, %{"access_token" => "winner", "expires_in" => 3600})
+          "/gmail/v1/users/me/profile" -> Req.Test.json(mail, %{"historyId" => "100"})
+          "/gmail/v1/users/me/messages" -> Req.Test.json(mail, %{"messages" => []})
+        end
+      end)
+
+      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
+      Req.Test.json(conn, %{"access_token" => "stale", "expires_in" => 3600})
+    end)
+
+    job = %{connected_account_id: id, kind: "calendar"}
+    assert {:snooze, 1} = perform_job(Job, job)
+    assert Crm.Import.Sync.cursor(id, :mail) == "100"
+    assert Crm.Import.Sync.cursor(id, :calendar) == "calendar-start"
+
+    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+      assert Plug.Conn.get_req_header(conn, "authorization") == ["Bearer winner"]
+      assert Plug.Conn.fetch_query_params(conn).query_params["syncToken"] == "calendar-start"
+      Req.Test.json(conn, %{"items" => [], "nextSyncToken" => "calendar-end"})
+    end)
+
+    assert :ok = perform_job(Job, job)
+    assert Crm.Import.Sync.cursor(id, :calendar) == "calendar-end"
   end
 
   defp google_calendar(items) do
@@ -365,5 +406,211 @@ defmodule Crm.Import.ImportTest do
 
     refute Tokens.connected?(id)
     assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
+  end
+
+  test "a refresh response cannot resurrect a disconnected account or replace later credentials" do
+    for action <- [:disconnect, :replace] do
+      id = account(:google)
+
+      :ok =
+        Tokens.put(id, :google, %{
+          access_token: "expired",
+          refresh_token: "old",
+          expires_at: DateTime.utc_now()
+        })
+
+      Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+        case action do
+          :disconnect -> disconnect(id)
+          :replace -> replace(id)
+        end
+
+        Req.Test.json(conn, %{"access_token" => "stale"})
+      end)
+
+      assert {:error, :not_connected} = Tokens.access_token(id)
+
+      if action == :disconnect do
+        assert_closed(id)
+      else
+        assert {:ok, "replacement"} = Tokens.access_token(id)
+      end
+    end
+  end
+
+  test "disconnect during a page prevents further requests, cursor restart, success and failure" do
+    for response <- [:next, :expired, :error, :empty] do
+      id = account(:google)
+      advance(id, :mail, "1")
+
+      Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+        assert conn.request_path == "/gmail/v1/users/me/history"
+        refute conn.params["pageToken"]
+        disconnect(id)
+
+        case response do
+          :next -> Req.Test.json(conn, %{"nextPageToken" => "2", "historyId" => "2"})
+          :expired -> Plug.Conn.send_resp(conn, 410, "")
+          :error -> Plug.Conn.send_resp(conn, 500, "")
+          :empty -> Req.Test.json(conn, %{"historyId" => "2"})
+        end
+      end)
+
+      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
+      assert_closed(id)
+    end
+
+    other = account(:google)
+    gmail([], %{})
+    assert :ok = perform_job(Job, %{connected_account_id: other, kind: "mail"})
+    assert Crm.Import.Sync.cursor(other, :mail) == "100"
+  end
+
+  test "changes and cancellations from a disconnected calendar cannot overwrite committed meetings" do
+    brian = person("brian@airbnb.com")
+
+    for patch <- [%{"summary" => "late"}, %{"status" => "cancelled"}] do
+      id = account(:google)
+      google_calendar([google_event(%{})])
+      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+      before = meetings(brian)
+
+      Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+        disconnect(id)
+        Req.Test.json(conn, %{"items" => [google_event(patch)], "nextSyncToken" => "late"})
+      end)
+
+      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+      assert_closed(id)
+      assert meetings(brian) == before
+    end
+  end
+
+  test "a stale calendar response loses to newer credentials, cursor or erasure" do
+    brian = person("brian@airbnb.com")
+
+    for action <- [:replace, :cursor, :erase] do
+      id = account(:google)
+
+      Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+        case action do
+          :replace ->
+            replace(id)
+
+          :cursor ->
+            advance(id, :calendar, "newer")
+
+          :erase ->
+            EhosContract.erase(:workspace_member, "member-tim",
+              actor: Actor.system(:calendar_sync)
+            )
+        end
+
+        Req.Test.json(conn, %{"items" => [google_event(%{})], "nextSyncToken" => "late"})
+      end)
+
+      outcome = if action == :replace, do: {:snooze, 1}, else: :ok
+      assert ^outcome = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+      assert meetings(brian) == []
+      expected = if action == :cursor, do: "newer"
+      assert Crm.Import.Sync.cursor(id, :calendar) == expected
+    end
+  end
+
+  test "manual and scheduled imports require a live account with matching tokens" do
+    id = account(:google)
+    other = account(:microsoft)
+    actor = Actor.credential("other", CrmWeb.LiveCase.member_capabilities())
+    assert {:error, :not_connected} = CrmWeb.AccountConnection.sync(actor, id)
+    denied = Actor.credential("member-tim", [])
+    assert {:error, :not_connected} = CrmWeb.AccountConnection.sync(denied, id)
+    refute_enqueued(worker: Job, args: %{connected_account_id: id, kind: "mail"})
+    assert {:ok, :queued} = CrmWeb.AccountConnection.sync(@tim, other)
+    assert_enqueued(worker: Job, args: %{connected_account_id: other, kind: "mail"})
+    table = Crm.Accounts.ConnectedAccountsTable.table()
+    stale = Crm.ReadModels.get(table, id)
+    disconnect(id)
+    Crm.ReadModels.put(table, stale)
+    assert {:error, :not_connected} = replace(id)
+    assert {:error, :not_connected} = Job.enqueue(id, :scheduled)
+    assert_closed(id)
+  end
+
+  test "a block and a changed calendar preference take effect before recording" do
+    brian = person("brian@airbnb.com")
+
+    for action <- [:block, :exclude] do
+      id = account(:google)
+
+      Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+        event =
+          case action do
+            :block ->
+              {:ok, _} =
+                ContractCall.command(@tim, "crm.block_handle", %{handle: "host@example.test"})
+
+              google_event(%{"organizer" => %{"email" => "host@example.test"}})
+
+            :exclude ->
+              {:ok, _} =
+                ContractCall.command(@tim, "crm.configure_calendar", %{
+                  connected_account_id: id,
+                  visibility: :metadata,
+                  contact_policy: :none,
+                  exclude_private_events: true
+                })
+
+              google_event(%{"visibility" => "private"})
+          end
+
+        Req.Test.json(conn, %{"items" => [event], "nextSyncToken" => "next"})
+      end)
+
+      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+      assert meetings(brian) == []
+      assert Crm.Import.Sync.cursor(id, :calendar) == "next"
+    end
+  end
+
+  test "a later sent message still creates the person matched by earlier batches" do
+    id = account(:google)
+    ids = Enum.map(1..11, &Integer.to_string/1)
+
+    messages =
+      Map.new(ids, fn key ->
+        if key == "11" do
+          {key, gmail_message(key, "tim@apple.dev", "future@airbnb.com")}
+        else
+          {key, gmail_message(key, "future@airbnb.com", "tim@apple.dev")}
+        end
+      end)
+
+    gmail(ids, messages)
+    assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
+    [%{person_id: person}] = ContractCall.rows(@tim, "crm.list_people")
+    assert length(emails(person)) == 11
+  end
+
+  defp replace(id),
+    do:
+      Tokens.put(id, :google, %{
+        access_token: "replacement",
+        refresh_token: "fresh",
+        expires_at: DateTime.add(DateTime.utc_now(), 3600)
+      })
+
+  defp disconnect(id) do
+    assert {:ok, _} =
+             ContractCall.command(@tim, "crm.disconnect_account", %{connected_account_id: id})
+  end
+
+  defp assert_closed(id) do
+    refute Tokens.connected?(id)
+    assert Crm.Import.Sync.status(id) == %{}
+  end
+
+  defp advance(id, kind, cursor) do
+    {:ok, run} = Crm.Import.Run.start(id, kind)
+    {:ok, :saved} = Crm.Import.Sync.done(run, cursor)
   end
 end

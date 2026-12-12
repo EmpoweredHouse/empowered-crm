@@ -8,6 +8,7 @@ defmodule Crm.Import.Sync do
   import Ecto.Query
 
   alias Crm.Repo
+  alias Crm.Import.Run
 
   @doc "The cursor the import of `kind` (`:mail`, `:calendar`) of the account goes on from."
   @spec cursor(String.t(), atom()) :: String.t() | nil
@@ -15,27 +16,31 @@ defmodule Crm.Import.Sync do
     do: Repo.one(from(s in query(account_id, kind), select: s.cursor))
 
   @doc "Records a run that got to `cursor`."
-  @spec done(String.t(), atom(), String.t() | nil) :: :ok
-  def done(account_id, kind, cursor),
-    do:
-      put(account_id, kind, %{
+  @spec done(Run.t(), String.t() | nil) :: {:ok, :saved} | {:error, term()}
+  def done(run, cursor) do
+    Run.write(run, fn _ ->
+      put(run.id, run.kind, %{
         cursor: cursor,
         synced_at: DateTime.utc_now(),
         failure: nil,
         failures: 0
       })
+    end)
+  end
 
   @doc "Records a run that failed, by the failure's kind."
-  @spec failed(String.t(), atom(), term()) :: :ok
-  def failed(account_id, kind, reason) do
-    failures = Repo.one(from(s in query(account_id, kind), select: s.failures)) || 0
+  @spec failed(Run.t(), term()) :: {:ok, :saved} | {:error, term()}
+  def failed(run, reason) do
+    Run.write(run, fn _ ->
+      failures = Repo.one(from(s in query(run.id, run.kind), select: s.failures)) || 0
 
-    put(account_id, kind, %{
-      cursor: cursor(account_id, kind),
-      failed_at: DateTime.utc_now(),
-      failure: kind_of(reason),
-      failures: failures + 1
-    })
+      put(run.id, run.kind, %{
+        cursor: run.cursor,
+        failed_at: DateTime.utc_now(),
+        failure: kind_of(reason),
+        failures: failures + 1
+      })
+    end)
   end
 
   @doc "How the account's imports stand, by kind."
@@ -64,7 +69,7 @@ defmodule Crm.Import.Sync do
       conflict_target: [:connected_account_id, :kind]
     )
 
-    :ok
+    {:ok, :saved}
   end
 
   defp query(account_id, kind),

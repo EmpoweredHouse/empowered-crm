@@ -76,6 +76,26 @@ defmodule Crm.Workflows.RunnerTest do
     assert [_one] = runs(w)
   end
 
+  test "a hidden thread link still triggers its workflow exactly once" do
+    {workflow, _} =
+      workflow(%{kind: :record_event, event: "thread.linked"}, [
+        %{kind: :create_record, capability: "crm.create_task", input: ~s({"title": "Call"})}
+      ])
+
+    set_cursor("events", 60)
+    cmd("crm.link_thread", %{message_thread_id: "unresolved", opportunity_id: "deal"})
+    EhosContract.Testing.drain()
+
+    assert {:ok, []} = ContractCall.query(@tim, "crm.timeline", %{record_id: "deal"})
+
+    for _ <- 1..2 do
+      perform_job(Crm.Workflows.Triggers, %{})
+      run_jobs()
+      assert [%{status: :completed}] = runs(workflow)
+      assert [%{title: "Call"}] = tasks()
+    end
+  end
+
   test "an event the timeline writes late, after the trigger read past its time, still starts a run" do
     {w, _v} =
       workflow(%{kind: :record_event, event: "company.added"}, [

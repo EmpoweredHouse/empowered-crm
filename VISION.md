@@ -70,9 +70,9 @@ The intended end of a pursuit is a recorded decision to proceed or stop. The rel
 continues either way. A renewal can start another pursuit without overwriting the first.
 Deleting a record tells us nothing about whether the customer declined.
 
-The company has yet to designate the process owner who approves the CRM contracts. That person
-sets the meaning of sales outcomes and the commitments the team agrees to make. Owning an
-account grants no authority to change those rules.
+Karol Wojtaszek is the [CRM process owner](https://linear.app/empoweredhouse/issue/GRO-51/decision-define-retained-communication-access-after-disconnect#comment-0828810d-04d9-47cb-bd90-583360d159dd).
+He approves CRM contracts and defines sales outcomes and the commitments the team agrees
+to make. Owning an account grants no authority to change those rules.
 
 ## Who it is for
 

@@ -447,3 +447,55 @@ And **never** do this:
 <!-- phoenix:liveview-end -->
 
 <!-- usage-rules-end -->
+
+## Retrying a CRM command
+
+Use `CrmWeb.ContractCall.command(socket, name, input, key)` for a retryable submission.
+Give each form a fresh UUID, retain it across retries and reconnects, and replace it after
+acceptance. Keep the key separate from command fields. Pass the socket or session on each
+attempt so the current sign-in and grants are checked. The three-argument call generates
+a fresh key on every call.
+
+EHOS returns the first accepted receipt with `duplicate: true` for the same subject, key and
+command, even if editable fields change. A different command cannot reuse that key.
+The helper checks supplied aggregate identities against the receipt and checks the linked
+record on task and note links and unlinks. Creation has no linked record in its receipt.
+A form that creates and links must bind the original subject and record to the submission
+across reconnects and keep separate keys for the two commands.
+
+### Recovering a task or note on a record
+
+On a company, person or opportunity, `CrmWeb.RecordSubmission` checks both grants
+before creating a task or note. Each command reads the session again. The encrypted
+token binds both keys to the member, operation and original record. A refused creation
+leaves the entered fields available for correction. If creation succeeds and the link
+fails, **Retry link** uses the saved ID from the receipt and requires only the link
+grant. A confirmed submission gets a new form with new keys.
+
+The browser tab saves a separate token for each operation and record in session
+storage before sending the form and removes only that token on confirmation.
+Reconnecting restores both pending steps without issuing a command. Switch between
+Notes and Tasks to finish each one. After a lost reply, retry with the original
+details. LiveView recovers the visible form on reconnect. A full reload can require
+re-entry because neither token contains form text. Phoenix filters titles, bodies, due dates
+and submission tokens from event logs while retaining task and note IDs. If the tab is closed or the token expires
+after a day, check Notes or Tasks for the saved item and link it from its page
+before adding another.
+
+A refused first creation clears the browser’s pending token and leaves the fields
+available for correction. After a lost reply, the browser keeps the token until
+confirmation because the original creation may already have succeeded. Retrying
+cannot edit a saved item. If the create grant is lost before its receipt reaches
+the browser, check Tasks or Notes and link the existing item from its page with
+the link grant. A received creation receipt still supports **Retry link** directly.
+
+## Reading a record tab
+
+Company, person and opportunity tabs and standalone Files render an empty state only
+when the contract returns an empty list. A missing grant hides the tab or section.
+A refused refresh drops stale rows and selects the first remaining readable tab.
+If none remain, the tab strip disappears. A meeting file refusal leaves the parent
+record’s Files tab available. Reload the page after a grant is restored to refresh
+previously refused tabs. An ended session offers sign-in, and a
+temporary failure offers **Try again**. Retry reads the open panel with a fresh actor
+and the server's target and trash selection. It never submits a form or repeats a command.

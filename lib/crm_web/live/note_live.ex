@@ -192,10 +192,10 @@ defmodule CrmWeb.NoteLive do
           </.panel>
 
           <CrmWeb.Live.Files.files
-            files={@files}
+            result={@panel_result}
             uploads={@uploads}
             trash={@files_trash}
-            actor={@actor}
+            actor={@panel_actor}
           />
 
           <section class="flex flex-col gap-3">

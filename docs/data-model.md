@@ -44,10 +44,34 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **Only the owner changes an account**, and only the member who blocked a handle unblocks it
   (`actor_is`). Who connects or blocks is the credential's subject, supplied by the host, never sent.
 - **Another member sees an email or a meeting as much as its account shares**: everything, the
-  subject alone, or who and when; its owner sees all of it. Twenty's defaults stand until the owner
-  changes them: everything shared, people created from sent mail, private meetings imported.
+  email subject, or who and when. Its owner sees all of it. The opening event retains Twenty’s
+  defaults (everything shared, people created from sent mail, private meetings imported).
+  [Initial sign-in](operations.md#disconnect-and-pending-imports) sets both sharing levels
+  before the first sync.
+- **Disconnect freezes each channel’s sharing for existing history.** The active list drops
+  the connection. The ordered account stream supplies the owner and final settings, including
+  the original defaults for an untouched channel. A new connection has an independent history.
+  A missing stream, erased owner or unverified setting grants no access, even to the owner.
+  Current query grants still apply. The private resolver checks them through the EHOS authorizer,
+  which records an authorization decision. It never grants synchronization rights.
 - **An email or a meeting is a record's** when it names one of the record's people (the person, or
   a company's people), or when a member linked its thread or it to the record by hand.
+  A thread link requires both thread and mail access and at least one visible email.
+  Only visible items count. Meeting metadata omits the title, description, location,
+  conference service and link. Cancellation excludes the meeting even after another change.
+- **The member timeline follows current record visibility.** An imported email or meeting
+  appears only if the corresponding record query still includes it. Thread links require
+  a visible thread on the record. Meeting links require a visible meeting there. Filtering
+  precedes counts and rendering. Workflow triggers and waits use the complete activity log.
+- **An import belongs to one connection.** The original system import must occur after it
+  opens and before it closes. The queries check typed event streams in batches using their
+  required identity tags. Missing or conflicting imports give no access. Matching provider
+  identifiers on another connection neither authorize nor suppress a separate copy.
+  A legacy change after closure cannot replace the last valid meeting. For an indexed
+  candidate, the query recovers its last in-window snapshot with current erasure and links,
+  then checks participants and ordering again. Before release, check for late changes that
+  removed participants from the index. If found, recover those associations before opening
+  reads. A lookup by a missing association alone cannot discover the candidate.
 
 - **The trash empties itself.** A record deleted to the trash is destroyed for good 30 days later
   unless it is restored (`process_manager :empty_trash` in each record contract); deleting it again
@@ -58,6 +82,12 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   and tasks are no longer linked to it. The log keeps that it was destroyed. A destroyed person is
   also erased (`EhosContract.erase/3`), so their details are unreadable in the log too.
 
+- **A meeting file requires full meeting access and the relevant file grant.** The active
+  list, trash, lookup and download check the verified target, even when a different kind
+  of record has the same ID. An unresolved claim grants nothing. A denied download has
+  the same response as a missing file. The record panel narrows the list to its exact
+  target and checks current meeting visibility again on navigation, retry and changes.
+  A title can be absent even when the member has full access.
 - **A file is stored, then claimed.** The page stores the bytes (`Crm.Attachments.FileStore`) and
   `attach_file` claims them by `file_id` in the same transaction; its size and checksum are the
   stored file's, supplied by the host, so a file over 25 MB is refused whoever calls, and a file is
@@ -138,6 +168,18 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   the application, so every download is asked as the person (`crm.find_attachment`). Rejected: a
   bucket over egress, a new outside system and its keys, and presigned links around EHOS's
   authorization. A recording bot is rejected too: a recording is an attachment on its meeting.
+- **An attachment keeps its target field privately.** Record IDs can coincide across kinds.
+  Only the initial projection writes `attachments.target_kind`. A duplicate leaves the current
+  claim alone. Old writers omit the nullable field. For a NULL kind, `AttachmentsTable.target/1`
+  checks the exact PostgreSQL stream against the current row, including trash. The store's
+  stream API has no limit, so the lookup reads at most 257 events through the engine schema
+  and refuses histories longer than 256. Missing or ambiguous evidence cannot establish a
+  target. The field proves neither parent existence nor access.
+  Inferring a kind from surviving parents can misclassify a file. Rebuilding the projection
+  can delete bytes. Recovery does neither and leaves old rows untouched. Keep the column on
+  rollback. Before using this evidence for access or deletion, reconcile all claims and files
+  with zero unexplained mismatches and keep incompatible readers and destructive writers,
+  including timers, offline during cutover or rollback.
 - **Favorites are a plain table, dashboards a contract.** A member's star is theirs alone and says
   nothing the business agreed on; a dashboard is shared, changed by anyone, and its history is
   worth keeping. Rejected: both plain, which leaves shared dashboards changed untraced, and both

@@ -8,7 +8,7 @@ defmodule CrmWeb.AccountsSettingsLive do
 
   use CrmWeb, :live_view
 
-  alias Crm.Accounts.Providers
+  alias Crm.Accounts.{Providers, Tokens}
   alias Crm.Import.Sync
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.{Labels, Records}
@@ -28,7 +28,11 @@ defmodule CrmWeb.AccountsSettingsLive do
     accounts =
       for account <-
             ContractCall.rows(socket, "crm.connected_accounts_of_member", %{owner_id: member}) do
-        %{account: account, status: Sync.status(account.connected_account_id)}
+        %{
+          account: account,
+          status: Sync.status(account.connected_account_id),
+          authorized: Tokens.connected?(account.connected_account_id)
+        }
       end
 
     socket
@@ -79,12 +83,10 @@ defmodule CrmWeb.AccountsSettingsLive do
       )
 
   def handle_event("sync", %{"id" => id}, socket) do
-    if Enum.any?(socket.assigns.accounts, &(&1.account.connected_account_id == id)) do
-      Crm.Import.Job.enqueue(id, "mail")
-      Crm.Import.Job.enqueue(id, "calendar")
+    case CrmWeb.AccountConnection.sync(socket, id) do
+      {:ok, :queued} -> {:noreply, put_flash(socket, :info, "The account is syncing")}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "The account could not be synced.")}
     end
-
-    {:noreply, put_flash(socket, :info, "The account is syncing")}
   end
 
   def handle_event("block", %{"block" => %{"handle" => handle}}, socket),
@@ -107,13 +109,82 @@ defmodule CrmWeb.AccountsSettingsLive do
 
   defp status_text(%{synced_at: at}), do: "Synced #{Records.at(at)}"
 
+  defp sharing_form(assigns) do
+    ~H"""
+    <.form
+      for={%{}}
+      id={@id}
+      action={~p"/settings/accounts/connect"}
+      method="post"
+      class="flex flex-col gap-3 p-4"
+    >
+      <input type="hidden" name="target" value={@target} />
+      <div class="space-y-1">
+        <h2 class="text-[15px] font-medium">
+          {if @target == "new", do: "Connect a new account", else: "Confirm sharing before sign-in"}
+        </h2>
+        <p class="text-fg-secondary">
+          Choose what colleagues can see, including older emails and meetings imported again.
+          Metadata shows who and when.
+        </p>
+        <p :if={@target != "new"} class="text-fg-secondary">
+          Your choices replace the sharing settings for this account, including its existing history.
+        </p>
+      </div>
+      <div class="grid gap-x-4 md:grid-cols-2">
+        <.input
+          :for={
+            {channel, label, visibility} <- [
+              {"mail", "Email", :mail_visibility},
+              {"calendar", "Calendar", :calendar_visibility}
+            ]
+          }
+          id={"#{@id}-#{channel}"}
+          type="select"
+          name={channel}
+          label={label}
+          prompt="Choose what to share"
+          value=""
+          options={Labels.options(visibility)}
+          required
+        />
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <.button
+          :for={provider <- @providers}
+          id={"#{@id}-#{provider}"}
+          name="provider"
+          value={provider}
+          type="submit"
+          variant="primary"
+        >
+          {if @target == "new", do: "Connect", else: "Sign in with"} {Labels.label(
+            :provider,
+            provider
+          )}
+        </.button>
+      </div>
+    </.form>
+    """
+  end
+
   @impl true
   def render(assigns) do
+    can_connect =
+      ContractCall.can?(assigns.actor, "crm.connect_account") and
+        ContractCall.can?(assigns.actor, "crm.connected_accounts_of_member")
+
+    can_configure =
+      ContractCall.can?(assigns.actor, "crm.configure_mail") and
+        ContractCall.can?(assigns.actor, "crm.configure_calendar")
+
+    providers = Enum.filter(Providers.providers(), &Providers.configured?/1)
+
     assigns =
-      assign(
-        assigns,
-        :providers,
-        for(p <- Providers.providers(), do: {p, Providers.configured?(p)})
+      assign(assigns,
+        providers: providers,
+        can_connect: can_connect,
+        can_start: can_connect and can_configure
       )
 
     ~H"""
@@ -142,32 +213,21 @@ defmodule CrmWeb.AccountsSettingsLive do
                 Your mailboxes and calendars, and what the CRM imports from them.
               </p>
             </div>
-            <div
-              :if={ContractCall.can?(@actor, "crm.connect_account")}
-              id="connect"
-              class="flex flex-wrap gap-2"
-            >
-              <.button
-                :for={{provider, configured} <- @providers}
-                :if={configured}
-                id={"connect-#{provider}"}
-                href={~p"/settings/accounts/connect/#{provider}"}
-                variant="primary"
-              >
-                <.icon name="hero-plus" /> Connect {Labels.label(:provider, provider)}
-              </.button>
-            </div>
           </div>
+
+          <.panel :if={@can_start and @providers != []} id="new-account">
+            <.sharing_form id="connect" target="new" providers={@providers} />
+          </.panel>
 
           <.empty :if={@accounts == []} id="accounts-empty">No account connected yet.</.empty>
 
           <.panel
-            :for={%{account: account, status: status} <- @accounts}
+            :for={%{account: account, status: status, authorized: authorized} <- @accounts}
             id={"account-#{account.connected_account_id}"}
           >
             <header class="flex flex-wrap items-center gap-3 border-b border-line-faint p-4">
               <.initial label={account.handle} shape={:round} />
-              <div class="flex min-w-0 flex-1 flex-col gap-1">
+              <div class="flex min-w-0 flex-1 basis-52 flex-col gap-1">
                 <h2 class="truncate text-[15px] font-medium">{account.handle}</h2>
                 <div class="flex flex-wrap gap-1.5">
                   <.chip>{Labels.label(:provider, account.provider)}</.chip>
@@ -175,8 +235,21 @@ defmodule CrmWeb.AccountsSettingsLive do
                   <.chip>Calendar: {status_text(status[:calendar])}</.chip>
                 </div>
               </div>
-              <div class="flex gap-2">
+              <div class="flex flex-wrap gap-2">
+                <.form
+                  :if={authorized and @can_connect and account.provider in @providers}
+                  id={"reauthorize-#{account.connected_account_id}"}
+                  for={%{}}
+                  action={~p"/settings/accounts/connect"}
+                  method="post"
+                >
+                  <input type="hidden" name="provider" value={account.provider} />
+                  <.button name="reauthorize" value={account.connected_account_id} type="submit">
+                    Sign in again
+                  </.button>
+                </.form>
                 <.button
+                  :if={authorized}
                   id={"sync-#{account.connected_account_id}"}
                   phx-click="sync"
                   phx-value-id={account.connected_account_id}
@@ -195,6 +268,13 @@ defmodule CrmWeb.AccountsSettingsLive do
                 </.button>
               </div>
             </header>
+
+            <.sharing_form
+              :if={not authorized and @can_start and account.provider in @providers}
+              id={"authorize-#{account.connected_account_id}"}
+              target={account.connected_account_id}
+              providers={[account.provider]}
+            />
 
             <div class="grid md:grid-cols-2">
               <.form

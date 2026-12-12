@@ -3,41 +3,42 @@ defmodule CrmWeb.OAuthController do
   Connecting a member's Google or Microsoft account, behind `:signed_in`: `connect` sends the
   browser to the provider with a state and a PKCE challenge kept in the session, and `callback`
   takes it back, refuses a state that is not the one it sent, exchanges the code for tokens and
-  connects the account as the member (`crm.connect_account`, through `CrmWeb.ContractCall`), its
-  tokens sealed in the same transaction (`Crm.Accounts.Tokens`). An account the member already
-  connected at that address keeps its id and takes the new tokens. Nothing of a token is logged
-  or put in a page.
+  installs tokens only after the member's initial sharing commands succeed. Reauthorization
+  targets a single connected account and keeps its settings.
   """
 
   use CrmWeb, :controller
 
   require Logger
 
-  alias Crm.Accounts.{Providers, Tokens}
-  alias CrmWeb.ContractCall
+  alias Crm.Accounts.Providers
+  alias CrmWeb.AccountConnection
 
   @session "crm_oauth"
 
   @doc "Sends the browser to sign in at the provider."
-  def connect(conn, %{"provider" => provider}) do
-    with {:ok, provider} <- provider(provider),
-         true <- Providers.configured?(provider) do
-      state = Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false)
-      verifier = Providers.verifier()
+  def connect(conn, _params) do
+    params = conn.body_params
 
+    with {:ok, provider} <- provider(params["provider"]),
+         true <- Providers.configured?(provider),
+         {:ok, pending} <- AccountConnection.begin_oauth(get_session(conn), provider, params) do
       conn
-      |> put_session(@session, %{
-        "state" => state,
-        "verifier" => verifier,
-        "provider" => Atom.to_string(provider)
-      })
+      |> put_session(@session, pending)
       |> redirect(
-        external: Providers.authorize_url(provider, state, verifier, redirect_uri(provider))
+        external:
+          Providers.authorize_url(
+            provider,
+            pending["state"],
+            pending["verifier"],
+            redirect_uri(provider)
+          )
       )
     else
       _not ->
         conn
-        |> put_flash(:error, "This provider cannot be connected here yet.")
+        |> delete_session(@session)
+        |> put_flash(:error, "Could not start sign-in. Check your account and sharing choices.")
         |> redirect(to: ~p"/settings/accounts")
     end
   end
@@ -53,63 +54,47 @@ defmodule CrmWeb.OAuthController do
          true <-
            is_binary(pending["state"]) and Plug.Crypto.secure_compare(state, pending["state"]),
          code when is_binary(code) <- params["code"] do
-      finish(conn, provider, code, pending["verifier"])
+      finish(conn, provider, code, pending)
     else
       _forged ->
         conn |> put_status(400) |> text("The sign-in at the provider could not be verified.")
     end
   end
 
-  defp finish(conn, provider, code, verifier) do
-    with {:ok, %{handle: handle, tokens: tokens}} <-
-           Providers.exchange(provider, code, verifier, redirect_uri(provider)),
-         {:ok, actor} <- ContractCall.actor(conn),
-         {:ok, account_id} <- connect_account(actor, provider, handle, tokens) do
-      Crm.Import.Job.enqueue(account_id, "mail")
-      Crm.Import.Job.enqueue(account_id, "calendar")
+  defp finish(conn, provider, code, pending) do
+    case AccountConnection.complete(
+           get_session(conn),
+           provider,
+           code,
+           pending,
+           redirect_uri(provider)
+         ) do
+      {:ok, :queued} ->
+        conn
+        |> put_flash(:info, "Account connected. Its email and meetings are on their way.")
+        |> redirect(to: ~p"/settings/accounts")
 
-      conn
-      |> put_flash(:info, "Account connected. Its email and meetings are on their way.")
-      |> redirect(to: ~p"/settings/accounts")
-    else
       {:error, reason} ->
         Logger.warning("connecting an account failed: #{Crm.Import.Sync.kind_of(reason)}")
 
         conn
         |> put_flash(
           :error,
-          if(is_binary(reason), do: reason, else: "The account could not be connected.")
+          failure(reason)
         )
         |> redirect(to: ~p"/settings/accounts")
     end
   end
 
-  defp connect_account(actor, provider, handle, tokens) do
-    existing =
-      actor
-      |> ContractCall.rows("crm.connected_accounts_of_member", %{owner_id: actor.subject})
-      |> Enum.find(&(&1.provider == provider and String.downcase(&1.handle || "") == handle))
+  defp failure(:sync_not_queued),
+    do: "Account connected. Use Sync now on this account to retry the import."
 
-    Crm.Repo.transaction(fn ->
-      id =
-        case existing do
-          %{connected_account_id: id} ->
-            id
+  defp failure(:account_mismatch),
+    do:
+      "Sign in with the address on the account. For an existing account, use its own sign-in button."
 
-          nil ->
-            case ContractCall.command(actor, "crm.connect_account", %{
-                   provider: provider,
-                   handle: handle
-                 }) do
-              {:ok, receipt} -> receipt.identity.connected_account_id
-              {:error, message} -> Crm.Repo.rollback(message)
-            end
-        end
-
-      :ok = Tokens.put(id, provider, tokens)
-      id
-    end)
-  end
+  defp failure(reason) when is_binary(reason), do: reason
+  defp failure(_), do: "The account could not be connected."
 
   defp provider("google"), do: {:ok, :google}
   defp provider("microsoft"), do: {:ok, :microsoft}

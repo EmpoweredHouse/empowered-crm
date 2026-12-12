@@ -10,6 +10,8 @@ defmodule CrmWeb.ContractCall do
   rejection carries none.
   """
 
+  @behaviour CrmWeb.RecordCommand
+
   alias EhosContract.Actor
   alias EhosContract.Auth.Session
 
@@ -18,29 +20,61 @@ defmodule CrmWeb.ContractCall do
 
   @doc "Sends the command `name` (`crm.<command>`) with `input`, as `as`."
   @spec command(as(), String.t(), map()) :: {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
-  def command(as, name, input) do
+  def command(as, name, input), do: command(as, name, input, Ecto.UUID.generate())
+
+  @impl true
+  @doc "Sends one submission. Keep its key for retries and issue a new one for the next submission."
+  @spec command(as(), String.t(), map(), String.t()) ::
+          {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
+  def command(as, name, input, key) do
     with {:ok, actor} <- actor(as),
+         true <- is_binary(key),
+         params = encode(input),
          {:ok, receipt} <-
-           EhosContract.call({:command, name}, encode(input),
-             actor: actor,
-             idempotency_key: Ecto.UUID.generate()
-           ) do
+           EhosContract.call({:command, name}, params, actor: actor, idempotency_key: key),
+         true <- same_target?(receipt, name, params) do
       {:ok, receipt}
     else
+      false -> {:error, "This submission is no longer valid."}
       {:error, reason} -> {:error, message(name, reason)}
     end
   end
+
+  # EHOS checks the actor and command but returns the first receipt regardless of new fields.
+  defp same_target?(%{duplicate: false}, _name, _params), do: true
+
+  defp same_target?(receipt, name, params) do
+    Enum.all?(receipt.identity, fn {field, id} -> Map.get(params, to_string(field), id) == id end) and
+      same_record?(name, receipt.events, params)
+  end
+
+  defp same_record?(name, events, params)
+       when name in ~w(crm.link_task crm.unlink_task crm.link_note crm.unlink_note) do
+    fields = ~w(company_id person_id opportunity_id)
+
+    case events do
+      [event] -> Map.take(encode(event), fields) == Map.take(params, fields)
+      _ -> false
+    end
+  end
+
+  defp same_record?(_name, _events, _params), do: true
 
   @doc "Asks the query `name` (`crm.<query>`) with `params`, as `as`."
   @spec query(as(), String.t(), map()) :: {:ok, term()} | {:error, String.t()}
   def query(as, name, params \\ %{}) do
     with {:ok, actor} <- actor(as),
-         {:ok, answer} <- EhosContract.call({:query, name}, encode(params), actor: actor) do
+         {:ok, answer} <- query_result(actor, name, params) do
       {:ok, answer}
     else
       {:error, reason} -> {:error, message(name, reason)}
     end
   end
+
+  @doc "Asks as a verified actor, retaining the engine reason for a caller that handles refusals."
+  @spec query_result(Actor.t(), String.t(), map()) :: {:ok, term()} | {:error, term()}
+  def query_result(actor, name, params),
+    do: EhosContract.call({:query, name}, encode(params), actor: actor)
 
   @doc "The rows `query/3` answers, or none when it is refused: a page shows what it may read."
   @spec rows(as(), String.t(), map()) :: [struct()]
