@@ -121,6 +121,16 @@ rewrites it. Write this application's own rules below it.
   [ShortcutHelpLiveTest](../../test/crm_web/live/shortcut_help_live_test.exs) and run the
   [browser regression](../../integration/shortcut_help_test.js) on a local Workflows list
   with create access and a synthetic record.
+- **Settings keeps account and blocklist access independent.** Show only readable personal
+  destinations and omit empty groups. A cancellation or connection failure while reading accounts,
+  sync status, credential status or the blocklist leaves the other section usable.
+  Retry refreshes reads without repeating a command. **Sync now** queues work.
+  The displayed result is from the last completed
+  attempt until a refresh reads a newer one. The return link
+  restores a permitted referring list and its filters or preview. A direct visit falls back
+  to the first permitted workspace list, then home. See
+  [AccountsSettingsLiveTest](../../test/crm_web/live/accounts_settings_live_test.exs) and
+  [OAuth recovery](../../docs/operations.md).
 - **Search, sorting and filters a query does not take are the page's**, over what the query
   answers (`CrmWeb.Live.Records`); a filter that must scale becomes a query parameter, in the
   contract.
