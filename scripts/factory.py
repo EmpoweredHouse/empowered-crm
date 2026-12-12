@@ -1,21 +1,15 @@
-"""Replay a Linear dispatch history without writing to Linear or starting agents."""
+"""Replay Linear history or authorize a build from a verified Git checkout."""
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
+from contract_gate import ContractGate, STRUCTURED, authorize, filled, require, run_checks, verify_graph
+
 ROOT = Path(__file__).resolve().parents[1] / ".factory"
 TERMINALS = {"done", "halt"}
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def filled(value):
-    return isinstance(value, str) and bool(value.strip())
 
 
 def validate(spec):
@@ -27,6 +21,7 @@ def validate(spec):
             "weights must total 100")
     for worker in spec["workers"].values():
         require(filled(worker["model"]) and filled(worker["task"]), "invalid worker")
+    verify_graph(spec["flows"]["issue"])
     for name, stages in spec["flows"].items():
         require("prepare" in stages and not TERMINALS.intersection(stages), name)
         reachable = {"prepare"}
@@ -77,6 +72,7 @@ def next_stage(spec, run):
     flow = run["flow"]
     if flow == "issue":
         require(re.fullmatch(r"GRO-[1-9][0-9]*", run["issue"]), "invalid Growth issue")
+    gate = ContractGate()
     stages = spec["flows"][flow]
     stage = "prepare"
     candidate = None
@@ -92,6 +88,8 @@ def next_stage(spec, run):
         require(outcome != "limit", "limit is automatic")
         require(outcome in rule["to"], f"invalid outcome at {stage}")
         for key in rule["requires"]:
+            if flow == "issue" and key in STRUCTURED.get(stage, ()):
+                continue
             if key == "issues":
                 ids = event[key]
                 require(isinstance(ids, list) and ids and len(set(ids)) == len(ids)
@@ -116,9 +114,11 @@ def next_stage(spec, run):
             require(filled(event.get(key)), f"{stage} needs {key}")
             if key in ("base", "sha"):
                 require(re.fullmatch("[0-9a-f]{40}", event[key]), "full SHA required")
+        if flow == "issue":
+            gate.apply(event)
         if stage in ("integrate", "build"):
             candidate = event["sha"]
-        elif "sha" in rule["requires"]:
+        elif stage in ("review", "playtest", "handoff"):
             require(event["sha"] == candidate, "stale candidate")
         if stage == "build":
             sessions = {event["session"]}
@@ -140,7 +140,8 @@ def next_stage(spec, run):
         escalation = routes.pop("limit")
         if failures + 1 >= spec["reviewLimit"]:
             routes["fail"] = escalation
-    return {"stage": stage, "candidate": candidate, "failures": failures, **rule,
+    checkpoint = gate.assignment() if stage == "build" else {}
+    return {"stage": stage, "candidate": candidate, "failures": failures, **rule, **checkpoint,
             "to": routes,
             **spec["workers"][rule["worker"]]}
 
@@ -161,17 +162,32 @@ def check_records(spec, run, issues, candidate, records):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["validate", "next", "score"])
+    parser.add_argument("command", choices=["validate", "next", "score", "authorize"])
     args = parser.parse_args()
     try:
         spec = load()
         result = {"valid": True}
-        if args.command == "next":
-            result = next_stage(spec, json.load(sys.stdin))
+        if args.command in ("next", "authorize"):
+            history = json.load(sys.stdin)
+            result = next_stage(spec, history)
+            if args.command == "authorize":
+                authorize(result)
+                if result["base"] != result["contractBase"]:
+                    run_checks()
+                    authorize(result)
+                result["authorized"] = True
+            elif result["stage"] == "build":
+                result = {"stage": "build", "authorized": False, "base": result["base"],
+                          "contractBase": result["contractBase"], "candidate": result["candidate"],
+                          "action": "Run authorize in the clean worker checkout before dispatch."}
+            elif result["stage"] == "review":
+                # Check the submitted build against the same checkpoint before review.
+                start = next_stage(spec, {**history, "events": history["events"][:-1]})
+                authorize({**start, "candidate": result["candidate"]})
         elif args.command == "score":
             result = {"quality": score(spec, json.load(sys.stdin))}
         print(json.dumps(result, indent=2))
-    except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.CalledProcessError) as exc:
         sys.exit(f"Dispatch refused: {exc}")
 
 

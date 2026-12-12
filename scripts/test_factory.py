@@ -49,7 +49,7 @@ class DispatchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.advance("prepare", claims=claims, blockers=blockers, brief="v1")
         self.run["events"] = []
-        self.assertEqual(self.advance("prepare", claims=["one"], blockers=[], brief="v1")["stage"], "build")
+        self.assertEqual(self.advance("prepare", claims=["one"], blockers=[], brief="v1")["stage"], "impact")
 
 
 class QualityTest(unittest.TestCase):
@@ -59,10 +59,11 @@ class QualityTest(unittest.TestCase):
         self.spec = factory.load()
         self.run = {**BASE, "flow": "issue", "issue": "GRO-53", "events": []}
         self.advance("prepare", claims=["start"], blockers=[], brief="v1")
+        self.advance("impact", base=SHA, assessment="layout only", changes=[])
         self.build()
 
     def build(self):
-        self.advance("build", sha=SHA, tests="test log", session="builder")
+        self.advance("build", contractBase=SHA, sha=SHA, tests="test log", session="builder")
 
     def card(self):
         return {

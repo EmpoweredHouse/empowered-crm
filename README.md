@@ -90,7 +90,9 @@ the full workflow.
 ### Check the workflow locally
 
 Both commands use the stage definitions in `.factory/factory.json`. The lead checks
-the next stage against Linear history. Independent review, playtesting and a scorecard
+the next stage against Linear history. Before each build, the factory requires a documented
+no-impact assessment or a reviewed contract revision with passing EHOS checks and any
+required process-owner approval. Independent review, playtesting and a scorecard
 precede handoff. Three failed checks across review and playtesting require human input.
 
 ```sh

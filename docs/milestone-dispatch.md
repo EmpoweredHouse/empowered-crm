@@ -96,9 +96,59 @@ Wait for every listed issue candidate before integration. Finish issue handoffs 
 integration checks. A terminal stage never grants permission to merge or change Linear status
 without the acceptance and session checks below.
 
-The CLI checks supplied records offline. The lead verifies identities, claims, dependency
+History replay checks supplied records locally. The lead verifies identities, claims, dependency
 clearance, actual check results and human authority in the source systems. The CLI has no
-credentials and makes no live calls. CI runs `python3 -B -m unittest discover -s scripts`.
+Linear credentials. Build authorization invokes local EHOS checks. CI runs `python3 -B -m unittest discover -s scripts`.
+
+## Contract checkpoint before every build
+
+Follow [Development](../DEVELOPMENT.md) and [the contract rules](../lib/crm/contracts/AGENTS.md).
+The lead records these issue events in order. Decision-only issues end at a human decision.
+A milestone go-ahead never replaces approval from the process owner. Stop if that owner
+is unknown and their approval is required.
+
+1. **impact** — Run `mix ehos_contract.view --details`. Record the issue starting commit
+   in `base` and explain the impact in `assessment`. Use `outcome: pass` with `changes: []`
+   only for work that leaves the contract unchanged. Otherwise use `outcome: change` and
+   list every applicable category in `changes`. See `OWNER` and `IMPACTS` in
+   `scripts/contract_gate.py`. Use `command` and `invariant` for new declarations.
+2. **specify** — Describe the proposal before editing. Record its versioned reference in
+   `proposal`, stored-event compatibility in `replay`, and the names of new `commands` and
+   `invariants` as arrays. Empty arrays mean none. Use `pass` to request approval.
+   Only use `internal` when no owner category applies. Commands, name, field or actor
+   changes to commands, publications, promises and deadlines require approval.
+3. **owner** — Record the same `proposal`, named process `owner` and `human` decision link.
+   Use `pass` only for explicit approval. Use `revise` to respecify or `stop` for no-go.
+4. **scenarios** — The architect changes the declaration and its scenarios before any
+   implementation. Record the approved `proposal`, author `session` and contract-only commit
+   `sha`. Map every new command to a passing scenario in `success` and every new invariant to
+   its refusal scenario in `rejected`. Supply empty objects if none apply. Include only
+   domain, contract, schema lock and contract test changes in this revision.
+5. **validate** — Record that same `sha`, the `report` link and actual integer exit codes
+   in `checks`. The keys `compile`, `contract`, `schema` and `scenarios` correspond to
+   `mix compile --warnings-as-errors`, `mix ehos_contract.check`, `mix ehos_contract.schema --check`
+   and `mix test test/crm/contracts`. All must exit zero for `pass`. If a check fails, stop
+   or use `revise` and repeat specification and applicable approvals. Never implement
+   a failing proposal to get past this checkpoint.
+6. **contract_review** — A separate reviewer checks the diff against the proposal, scenario
+   coverage and stored-event plan. Record their `session`, the same `sha` and `findings`.
+   Use `revise` for changes or `pass` to proceed to authorization.
+
+When `next` reports `build`, it withholds the worker assignment. From the clean worker
+checkout root, pass the same issue history to `python3 scripts/factory.py authorize`.
+Use the reviewed contract SHA (the assessed base for unchanged contracts) as HEAD on the
+first attempt and the preceding candidate on retry. The command checks ancestry, paths
+and contract drift, and reruns the four checks for changed contracts. Only exit zero
+with `authorized: true` releases the builder. Include the returned `contractBase` in
+every build event alongside the implementation SHA. Run `next` on that clean candidate
+to verify the contract still matches before review. Exercise each command through the
+credentialed API as [Testing](../TESTING.md) requires.
+
+If scope or the contract changes during implementation, stop, preserve the old history
+and start a new issue attempt from the original approved base with a fresh assessment.
+For older issues without an assessment, reconstruct the checkpoint from verified evidence
+or pause. The lead verifies the source of each approval and the accuracy of classification.
+The validator cannot authenticate those references or infer business intent from a diff.
 
 ## Route work by task
 

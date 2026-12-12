@@ -21,9 +21,15 @@
       "gate": {"worker":"foreman","requires":["human"],"to":{"pass":"done","revise":"brief","stop":"halt"}}
     },
     "issue": {
-      "prepare": {"worker":"foreman","requires":["claims","brief","blockers"],"to":{"pass":"build","decision":"decision"}},
+      "prepare": {"worker":"foreman","requires":["claims","brief","blockers"],"to":{"pass":"impact","decision":"decision"}},
       "decision": {"worker":"architect","requires":["human"],"to":{"pass":"done","stop":"halt"}},
-      "build": {"worker":"builder","requires":["sha","tests","session"],"to":{"pass":"review"}},
+      "impact": {"worker":"architect","requires":["base","assessment","changes"],"to":{"pass":"build","change":"specify"}},
+      "specify": {"worker":"architect","requires":["proposal","replay","commands","invariants"],"to":{"pass":"owner","internal":"scenarios"}},
+      "owner": {"worker":"foreman","requires":["proposal","owner","human"],"to":{"pass":"scenarios","revise":"specify","stop":"halt"}},
+      "scenarios": {"worker":"architect","requires":["proposal","sha","session","success","rejected"],"to":{"pass":"validate"}},
+      "validate": {"worker":"architect","requires":["sha","checks","report"],"to":{"pass":"contract_review","revise":"specify"}},
+      "contract_review": {"worker":"reviewer","requires":["sha","session","findings"],"to":{"pass":"build","revise":"specify"}},
+      "build": {"worker":"builder","requires":["sha","tests","session","contractBase"],"to":{"pass":"review"}},
       "review": {"worker":"reviewer","requires":["sha","findings","session"],"to":{"pass":"playtest","fail":"build","limit":"escalate"}},
       "playtest": {"worker":"playtester","requires":["sha","results","session"],"to":{"pass":"handoff","fail":"build","limit":"escalate"}},
       "escalate": {"worker":"foreman","requires":["human"],"to":{"pass":"build","stop":"halt"}},
