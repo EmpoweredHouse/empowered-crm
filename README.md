@@ -97,7 +97,7 @@ required process-owner approval. Independent review, playtesting and a scorecard
 precede handoff. Three failed checks across review and playtesting require human input.
 
 ```sh
-python3 scripts/factory.py validate
+python3 -B scripts/factory.py validate
 python3 -B -m unittest discover -s scripts
 python3 -B scripts/benchmark.py plan
 ```

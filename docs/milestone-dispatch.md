@@ -120,13 +120,13 @@ Report the coordination gate alongside the work count and reconcile both with Li
 
 ## Replay the workflow
 
-Both clients use the CRM definition in `.factory/factory.json`. Run `python3 scripts/factory.py validate`
+Both clients use the CRM definition in `.factory/factory.json`. Run `python3 -B scripts/factory.py validate`
 before claiming work. The lead verifies the actual worktree with T3 and Git. From the
 dedicated worktree, reconstruct the milestone history and one history per issue from
 the coordination and issue comments. Start a new milestone with an empty history.
 
 ```sh
-echo '{"flow":"milestone","milestone":"A1","branch":"milestone/a1","events":[]}' | python3 scripts/factory.py next
+echo '{"flow":"milestone","milestone":"A1","branch":"milestone/a1","events":[]}' | python3 -B scripts/factory.py next
 ```
 
 For issue work use `"flow":"issue"` and include `"issue":"GRO-53"`. The result names the
@@ -188,7 +188,7 @@ is unknown and their approval is required.
    Use `revise` for changes or `pass` to proceed to authorization.
 
 When `next` reports `build`, it withholds the worker assignment. From the clean worker
-checkout root, pass the same issue history to `python3 scripts/factory.py authorize`.
+checkout root, pass the same issue history to `python3 -B scripts/factory.py authorize`.
 Use the reviewed contract SHA (the assessed base for unchanged contracts) as HEAD on the
 first attempt and the preceding candidate on retry. The command checks ancestry, paths
 and contract drift, and reruns the four checks for changed contracts. Only exit zero
@@ -259,7 +259,7 @@ On failure return specific reproduction steps and rerun both checks on the fix. 
 third failed review or playtest in total, stop. A human can authorize a fresh round
 or stop the issue. No reviewer can approve their own build.
 
-Use `python3 scripts/factory.py score` with the following JSON shape on standard input.
+Use `python3 -B scripts/factory.py score` with the following JSON shape on standard input.
 Replace each example with verified evidence. Put the result and supporting links on
 the issue and include the input as `card` in the handoff event after closing sessions.
 

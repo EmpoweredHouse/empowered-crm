@@ -37,3 +37,6 @@ npm-debug.log
 
 # Working plans, which are history, not current truth.
 /.plans/
+
+# Local bytecode must not invalidate clean-checkout authorization.
+/scripts/__pycache__/
