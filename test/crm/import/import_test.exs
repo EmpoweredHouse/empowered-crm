@@ -204,6 +204,47 @@ defmodule Crm.Import.ImportTest do
     assert {:ok, "new"} = Tokens.access_token(id)
   end
 
+  test "calendar retries from its cursor when mail wins a shared token refresh" do
+    id = account(:google)
+    advance(id, :calendar, "calendar-start")
+
+    :ok =
+      Tokens.put(id, :google, %{
+        refresh_token: "refresh",
+        access_token: "old",
+        expires_at: DateTime.utc_now()
+      })
+
+    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+      assert conn.host == "oauth2.googleapis.com"
+
+      Req.Test.stub(Crm.Accounts.Providers, fn mail ->
+        case mail.request_path do
+          "/token" -> Req.Test.json(mail, %{"access_token" => "winner", "expires_in" => 3600})
+          "/gmail/v1/users/me/profile" -> Req.Test.json(mail, %{"historyId" => "100"})
+          "/gmail/v1/users/me/messages" -> Req.Test.json(mail, %{"messages" => []})
+        end
+      end)
+
+      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
+      Req.Test.json(conn, %{"access_token" => "stale", "expires_in" => 3600})
+    end)
+
+    job = %{connected_account_id: id, kind: "calendar"}
+    assert {:snooze, 1} = perform_job(Job, job)
+    assert Crm.Import.Sync.cursor(id, :mail) == "100"
+    assert Crm.Import.Sync.cursor(id, :calendar) == "calendar-start"
+
+    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+      assert Plug.Conn.get_req_header(conn, "authorization") == ["Bearer winner"]
+      assert Plug.Conn.fetch_query_params(conn).query_params["syncToken"] == "calendar-start"
+      Req.Test.json(conn, %{"items" => [], "nextSyncToken" => "calendar-end"})
+    end)
+
+    assert :ok = perform_job(Job, job)
+    assert Crm.Import.Sync.cursor(id, :calendar) == "calendar-end"
+  end
+
   defp google_calendar(items) do
     Req.Test.stub(Crm.Accounts.Providers, fn conn ->
       "/calendar/v3/calendars/primary/events" = conn.request_path
@@ -468,7 +509,8 @@ defmodule Crm.Import.ImportTest do
         Req.Test.json(conn, %{"items" => [google_event(%{})], "nextSyncToken" => "late"})
       end)
 
-      assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+      outcome = if action == :replace, do: {:snooze, 1}, else: :ok
+      assert ^outcome = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
       assert meetings(brian) == []
       expected = if action == :cursor, do: "newer"
       assert Crm.Import.Sync.cursor(id, :calendar) == expected

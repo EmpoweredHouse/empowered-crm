@@ -53,12 +53,21 @@ defmodule Crm.Import.Job do
   def perform(%Oban.Job{args: %{"connected_account_id" => id, "kind" => kind}})
       when kind in ~w(mail calendar) do
     case Run.start(id, String.to_existing_atom(kind)) do
-      {:ok, run} -> run(run)
+      {:ok, run} -> complete(run, run(run))
       {:error, :not_connected} -> :ok
     end
-
-    :ok
   end
+
+  # A sibling import can rotate the shared credentials mid-request. Discard
+  # the stale response and let Oban start again with a fresh cursor and token.
+  defp complete(run, {:error, :not_connected}) do
+    case Run.start(run.id, run.kind) do
+      {:ok, current} when current.generation != run.generation -> {:snooze, 1}
+      _ -> :ok
+    end
+  end
+
+  defp complete(_run, _result), do: :ok
 
   defp run(run) do
     case Tokens.access_token(run.id, run.generation) do
@@ -89,7 +98,7 @@ defmodule Crm.Import.Job do
     with {:ok, :saved} <- Sync.done(run, nil), do: run(%{run | cursor: nil})
   end
 
-  defp failed(_run, :not_connected), do: :ok
+  defp failed(_run, :not_connected), do: {:error, :not_connected}
 
   defp failed(run, reason) do
     with {:ok, :saved} <- Sync.failed(run, reason) do

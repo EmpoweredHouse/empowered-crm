@@ -28,6 +28,9 @@ request checks the live connection under the append lock and releases it before 
 I/O. A request already handed off may finish. Contact batches, recordings, token rotation
 and cursor writes retake the lock and check the connection and credential generation.
 Import batches also check their starting cursor. A closed connection cannot write again.
+If another import refreshes the same account’s credentials, the interrupted job discards
+its stale response and retries after one second from the current cursor. Each retry
+checks that the account is still connected.
 Earlier committed work stays in [the account’s history](data-model.md).
 
 OAuth sign-in expires after ten minutes. Restart it if accounts at that provider changed
