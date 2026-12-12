@@ -19,11 +19,12 @@ defmodule Crm.Import.GoogleCalendarTest do
   test "a calendar longer than a run's pages is read on by the next run, to its sync token" do
     calendar()
 
-    assert {:ok, first, cursor} = GoogleCalendar.fetch("token", nil)
+    assert {:ok, first, cursor} = GoogleCalendar.fetch(fn -> {:ok, "token"} end, nil)
     assert length(first) == 5
     assert is_binary(cursor)
 
-    assert {:ok, [%{provider_id: "e6"}], "sync-1"} = GoogleCalendar.fetch("token", cursor)
+    assert {:ok, [%{provider_id: "e6"}], "sync-1"} =
+             GoogleCalendar.fetch(fn -> {:ok, "token"} end, cursor)
   end
 
   test "a page Google no longer takes starts the calendar over" do
@@ -37,6 +38,6 @@ defmodule Crm.Import.GoogleCalendarTest do
     end)
 
     cursor = "page:" <> Jason.encode!(%{"syncToken" => "sync-1", "pageToken" => "stale"})
-    assert {:ok, [], "sync-2"} = GoogleCalendar.fetch("token", cursor)
+    assert {:ok, [], "sync-2"} = GoogleCalendar.fetch(fn -> {:ok, "token"} end, cursor)
   end
 end

@@ -29,6 +29,44 @@ defmodule Crm.Accounts.ConnectedAccountsTable do
       columns: &%{owner_id: &1.owner_id}
     }
 
+  @doc "Active identities and channel settings, excluding the personal handle."
+  @spec settings([String.t()]) :: map()
+  def settings(ids) do
+    import Ecto.Query
+
+    from(a in "connected_accounts",
+      where: a.connected_account_id in ^ids,
+      select: {a.connected_account_id, {a.owner_id, fragment("? - 'handle'::text", a.data)}}
+    )
+    |> ReadModels.repo().all()
+    |> Map.new()
+  end
+
+  @doc "An operational row must agree with the indexed identity and owner."
+  @spec operational(String.t()) :: map() | nil
+  def operational(id) do
+    import Ecto.Query
+
+    query =
+      from(a in "connected_accounts",
+        where: a.connected_account_id == ^id,
+        select: {a.owner_id, a.data}
+      )
+
+    with {owner, data} when is_map(data) <- ReadModels.repo().one(query),
+         {:ok, %{connected_account_id: ^id, owner_id: ^owner} = account} <- decode(data) do
+      account
+    else
+      _ -> nil
+    end
+  end
+
+  defp decode(data) do
+    model = EhosContract.Model.fetch(Crm.Contracts.Accounts)
+    row = Enum.find(model.read_models, &(&1.name == :connected_accounts))
+    EhosContract.Codec.decode(row.fields, data, EhosContract.Codec.values(model.domain))
+  end
+
   @impl true
   def connected(%Connected{} = event) do
     ReadModels.put(

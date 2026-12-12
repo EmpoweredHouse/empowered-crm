@@ -58,9 +58,9 @@ defmodule Crm.Accounts.Providers do
   def verifier, do: Base.url_encode64(:crypto.strong_rand_bytes(48), padding: false)
 
   @doc "Exchanges the code the provider returned for tokens and the address they are for."
-  @spec exchange(atom(), String.t(), String.t(), String.t()) ::
+  @spec exchange(atom(), String.t(), String.t(), String.t(), (-> tuple())) ::
           {:ok, %{handle: String.t(), tokens: map()}} | {:error, term()}
-  def exchange(provider, code, verifier, redirect_uri) do
+  def exchange(provider, code, verifier, redirect_uri, check) do
     form = %{
       grant_type: "authorization_code",
       code: code,
@@ -68,7 +68,9 @@ defmodule Crm.Accounts.Providers do
       redirect_uri: redirect_uri
     }
 
-    with {:ok, tokens} <- token(provider, form),
+    with {:ok, _, _} <- check.(),
+         {:ok, tokens} <- token(provider, form),
+         {:ok, _, _} <- check.(),
          {:ok, handle} <- whoami(provider, tokens.access_token) do
       {:ok, %{handle: handle, tokens: tokens}}
     end
@@ -129,7 +131,7 @@ defmodule Crm.Accounts.Providers do
     :crm
     |> Application.get_env(__MODULE__, [])
     |> Keyword.get(:req_options, [])
-    |> Keyword.merge(retry: false)
+    |> Keyword.merge(retry: false, redirect: false)
     |> Keyword.merge(options)
     |> Req.new()
     |> EhosContract.Auth.Egress.attach()

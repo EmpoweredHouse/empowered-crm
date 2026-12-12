@@ -12,7 +12,8 @@ defmodule Crm.Import.GoogleCalendar do
   @pages 5
 
   @doc "The meetings since `cursor`, and the cursor to go on from."
-  @spec fetch(String.t(), String.t() | nil) :: {:ok, [map()], String.t() | nil} | {:error, term()}
+  @spec fetch(Http.credentials(), String.t() | nil) ::
+          {:ok, [map()], String.t() | nil} | {:error, term()}
   def fetch(token, nil) do
     since = DateTime.utc_now() |> DateTime.add(-30, :day) |> DateTime.to_iso8601()
     pages(token, %{"singleEvents" => true, "timeMin" => since, "maxResults" => 250}, @pages, [])

@@ -9,58 +9,112 @@ defmodule Crm.Accounts.Tokens do
 
   import Ecto.Query
 
-  alias Crm.Accounts.Providers
+  alias Crm.Accounts.{Active, Providers}
   alias Crm.Repo
 
-  @doc "Keeps the tokens `tokens` (`refresh_token`, `access_token`, `expires_at`) of an account."
-  @spec put(String.t(), atom(), map()) :: :ok
-  def put(account_id, provider, tokens) do
-    sealed =
-      seal(
-        account_id,
-        :erlang.term_to_binary(Map.take(tokens, [:refresh_token, :access_token, :expires_at]))
-      )
+  @doc "Installs credentials for an active account after OAuth completion."
+  @spec put(String.t(), atom(), map()) :: :ok | {:error, :not_connected}
+  def put(id, provider, tokens) do
+    result =
+      Active.locked(fn ->
+        with {:ok, %{provider: ^provider}} <- Active.fetch(id) do
+          Repo.insert_all(
+            "provider_tokens",
+            [
+              %{
+                connected_account_id: id,
+                provider: Atom.to_string(provider),
+                sealed: sealed(id, tokens),
+                updated_at: DateTime.utc_now()
+              }
+            ],
+            on_conflict: {:replace, [:sealed, :provider, :updated_at]},
+            conflict_target: :connected_account_id
+          )
 
-    Repo.insert_all(
-      "provider_tokens",
-      [
-        %{
-          connected_account_id: account_id,
-          provider: Atom.to_string(provider),
-          sealed: sealed,
-          updated_at: DateTime.utc_now()
-        }
-      ],
-      on_conflict: {:replace, [:sealed, :updated_at]},
-      conflict_target: :connected_account_id
-    )
+          {:ok, :installed}
+        else
+          _ -> {:error, :not_connected}
+        end
+      end)
 
-    :ok
-  end
-
-  @doc """
-  An access token for the account, renewed when it expires within a minute: `{:ok, token}`, or
-  `{:error, :not_connected}` without tokens, or the provider's refusal.
-  """
-  @spec access_token(String.t()) :: {:ok, String.t()} | {:error, term()}
-  def access_token(account_id) do
-    case fetch(account_id) do
-      nil ->
-        {:error, :not_connected}
-
-      {provider, tokens} ->
-        if fresh?(tokens),
-          do: {:ok, tokens.access_token},
-          else: renew(account_id, provider, tokens)
+    case result do
+      {:ok, :installed} -> :ok
+      error -> error
     end
   end
 
-  defp renew(account_id, provider, tokens) do
-    with {:ok, renewed} <- Providers.refresh(provider, tokens.refresh_token) do
-      # A provider may answer without a new refresh token: the old one stays good.
-      renewed = Map.put_new(renewed, :refresh_token, tokens.refresh_token)
-      :ok = put(account_id, provider, renewed)
-      {:ok, renewed.access_token}
+  defp sealed(id, tokens),
+    do:
+      seal(
+        id,
+        :erlang.term_to_binary(Map.take(tokens, [:refresh_token, :access_token, :expires_at]))
+      )
+
+  @doc "An opaque identity for the exact sealed credentials used by a run."
+  @spec generation(String.t(), atom()) :: binary() | nil
+  def generation(id, provider) do
+    if sealed = Repo.one(from(t in query(id, provider), select: t.sealed)),
+      do: :crypto.hash(:sha256, sealed)
+  end
+
+  defp query(id, provider),
+    do:
+      from(t in "provider_tokens",
+        where: t.connected_account_id == ^id and t.provider == ^Atom.to_string(provider)
+      )
+
+  @doc "Returns a current token, refreshing only the exact credentials that expired."
+  @spec access_token(String.t()) :: {:ok, String.t()} | {:error, term()}
+  def access_token(id) do
+    with {:ok, account} <- Active.fetch(id),
+         {:ok, token, _generation} <- access_token(id, generation(id, account.provider)) do
+      {:ok, token}
+    end
+  end
+
+  @spec access_token(String.t(), binary() | nil) :: {:ok, String.t(), binary()} | {:error, term()}
+  def access_token(id, generation) do
+    with {:ok, {provider, sealed}} <- Active.locked(fn -> current(id, generation) end) do
+      tokens = :erlang.binary_to_term(unseal(id, sealed), [:safe])
+
+      if fresh?(tokens),
+        do: {:ok, tokens.access_token, generation},
+        else: renew(id, provider, tokens, sealed)
+    end
+  end
+
+  defp current(id, generation) do
+    with {:ok, %{provider: provider}} <- Active.fetch(id),
+         sealed when is_binary(sealed) <-
+           Repo.one(from(t in query(id, provider), select: t.sealed)),
+         ^generation <- :crypto.hash(:sha256, sealed) do
+      {:ok, {provider, sealed}}
+    else
+      _ -> {:error, :not_connected}
+    end
+  end
+
+  defp renew(id, provider, %{refresh_token: token} = tokens, previous)
+       when is_binary(token) and token != "" do
+    with {:ok, renewed} <- Providers.refresh(provider, tokens.refresh_token),
+         replacement = sealed(id, Map.put_new(renewed, :refresh_token, tokens.refresh_token)),
+         {:ok, :rotated} <- Active.locked(fn -> rotate(id, provider, previous, replacement) end) do
+      {:ok, renewed.access_token, :crypto.hash(:sha256, replacement)}
+    end
+  end
+
+  defp renew(_, _, _, _), do: {:error, :missing_refresh_token}
+
+  defp rotate(id, provider, previous, replacement) do
+    with {:ok, %{provider: ^provider}} <- Active.fetch(id),
+         {1, _} <-
+           Repo.update_all(from(t in query(id, provider), where: t.sealed == ^previous),
+             set: [sealed: replacement, updated_at: DateTime.utc_now()]
+           ) do
+      {:ok, :rotated}
+    else
+      _ -> {:error, :not_connected}
     end
   end
 
@@ -80,22 +134,6 @@ defmodule Crm.Accounts.Tokens do
   @spec connected?(String.t()) :: boolean()
   def connected?(account_id),
     do: Repo.exists?(from(t in "provider_tokens", where: t.connected_account_id == ^account_id))
-
-  defp fetch(account_id) do
-    from(t in "provider_tokens",
-      where: t.connected_account_id == ^account_id,
-      select: {t.provider, t.sealed}
-    )
-    |> Repo.one()
-    |> case do
-      nil ->
-        nil
-
-      {provider, sealed} ->
-        {String.to_existing_atom(provider),
-         :erlang.binary_to_term(unseal(account_id, sealed), [:safe])}
-    end
-  end
 
   defp seal(account_id, plain) do
     iv = :crypto.strong_rand_bytes(12)

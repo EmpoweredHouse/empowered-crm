@@ -229,4 +229,32 @@ defmodule Crm.Import.ContactsTest do
 
     assert "Airbnb" = Contacts.company_name("airbnb.com")
   end
+
+  test "disconnect before the last detail returns prevents both contacts and the message" do
+    id = account()
+
+    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+      case conn.request_path do
+        "/gmail/v1/users/me/profile" ->
+          Req.Test.json(conn, %{"historyId" => "100"})
+
+        "/gmail/v1/users/me/messages" ->
+          Req.Test.json(conn, %{"messages" => [%{"id" => "late"}]})
+
+        "/gmail/v1/users/me/messages/late" ->
+          assert {:ok, _} =
+                   ContractCall.command(@tim, "crm.disconnect_account", %{
+                     connected_account_id: id
+                   })
+
+          Req.Test.json(conn, message("late", {"tim@apple.dev", "late@airbnb.com"}))
+      end
+    end)
+
+    run(id)
+    assert people() == []
+    assert companies() == []
+    assert Crm.Repo.aggregate("emails", :count) == 0
+    assert Crm.Import.Sync.status(id) == %{}
+  end
 end

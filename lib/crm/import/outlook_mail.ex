@@ -13,7 +13,8 @@ defmodule Crm.Import.OutlookMail do
   @pages 5
 
   @doc "The messages since `cursor`, and the cursor to go on from."
-  @spec fetch(String.t(), String.t() | nil) :: {:ok, [map()], String.t()} | {:error, term()}
+  @spec fetch(Http.credentials(), String.t() | nil) ::
+          {:ok, [map()], String.t()} | {:error, term()}
   def fetch(token, cursor) do
     links = if cursor, do: Jason.decode!(cursor), else: %{}
 
