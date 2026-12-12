@@ -6,6 +6,9 @@ defmodule Crm.Contracts.Accounts do
   members see and whose emails and meetings create people, and disconnects it; only the member
   who connected an account changes it. A member blocks a handle once, and only they unblock it.
 
+  Disconnect stops mail and calendar sync. Imported history keeps the sharing in force at
+  disconnect, subject to current grants and erasure.
+
   The provider's tokens never enter the log: signing in to the provider is the application's
   own code, and an account here is what the business agreed about it.
   """
@@ -69,12 +72,13 @@ defmodule Crm.Contracts.Accounts do
       actor_is(:owner_id, or_rejects: :only_its_owner)
     end
 
-    command :disconnect_account, "Disconnect a mailbox and calendar",
-      by: :member,
-      emits: :disconnected,
-      rejects: [:only_its_owner, :only_a_connected_account],
-      from: :connected,
-      or_rejects: :only_a_connected_account do
+    command :disconnect_account,
+            "Stop mail and calendar sync and retain imported history under its existing sharing",
+            by: :member,
+            emits: :disconnected,
+            rejects: [:only_its_owner, :only_a_connected_account],
+            from: :connected,
+            or_rejects: :only_a_connected_account do
       actor_is(:owner_id, or_rejects: :only_its_owner)
     end
 
@@ -257,6 +261,41 @@ defmodule Crm.Contracts.Accounts do
     rejected(:only_a_connected_account)
   end
 
+  scenario "disconnect freezes mail settings", actor: :member, as: "member-tim" do
+    given(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+
+    given(:disconnected)
+
+    command(:configure_mail, %{
+      visibility: :subject,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    rejected(:only_a_connected_account)
+  end
+
+  scenario "disconnect freezes calendar settings", actor: :member, as: "member-tim" do
+    given(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+
+    given(:disconnected)
+
+    command(:configure_calendar, %{
+      visibility: :metadata,
+      contact_policy: :none,
+      exclude_private_events: true
+    })
+
+    rejected(:only_a_connected_account)
+  end
+
+  scenario "another member cannot disconnect an account", actor: :member, as: "member-ana" do
+    given(:connected, %{owner_id: "member-tim", provider: :google, handle: "tim@apple.dev"})
+    command(:disconnect_account)
+    rejected(:only_its_owner)
+  end
+
   scenario "a member blocks a domain" do
     command(:block_handle, %{
       handle: "@spam.example",
@@ -312,6 +351,137 @@ defmodule Crm.Contracts.Accounts do
         mail_visibility: :share_everything,
         mail_contact_policy: :sent,
         calendar_visibility: :share_everything
+      }
+    ])
+  end
+
+  scenario "mail and calendar settings change independently" do
+    given(:connected, %{
+      connected_account_id: "account-1",
+      owner_id: "member-tim",
+      provider: :google,
+      handle: "tim@apple.dev"
+    })
+
+    given(:mail_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :subject,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    given(:calendar_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :metadata,
+      contact_policy: :none,
+      exclude_private_events: true
+    })
+
+    given(:mail_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :metadata,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    query(:connected_accounts_of_member, %{owner_id: "member-tim"})
+
+    answers([
+      %{
+        connected_account_id: "account-1",
+        mail_visibility: :metadata,
+        calendar_visibility: :metadata,
+        calendar_contact_policy: :none
+      }
+    ])
+  end
+
+  scenario "a disconnected account leaves the active list" do
+    given(:connected, %{
+      connected_account_id: "account-1",
+      owner_id: "member-tim",
+      provider: :google,
+      handle: "tim@apple.dev"
+    })
+
+    given(:mail_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :subject,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    given(:calendar_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :metadata,
+      contact_policy: :none,
+      exclude_private_events: true
+    })
+
+    given(:mail_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :metadata,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    given(:disconnected, %{connected_account_id: "account-1"})
+    query(:connected_accounts_of_member, %{owner_id: "member-tim"})
+    answers([])
+  end
+
+  scenario "connecting the same address again starts with its own defaults" do
+    given(:connected, %{
+      connected_account_id: "account-1",
+      owner_id: "member-tim",
+      provider: :google,
+      handle: "tim@apple.dev"
+    })
+
+    given(:mail_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :subject,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    given(:calendar_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :metadata,
+      contact_policy: :none,
+      exclude_private_events: true
+    })
+
+    given(:mail_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :metadata,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    given(:disconnected, %{connected_account_id: "account-1"})
+
+    given(:connected, %{
+      connected_account_id: "account-2",
+      owner_id: "member-tim",
+      provider: :google,
+      handle: "tim@apple.dev"
+    })
+
+    query(:connected_accounts_of_member, %{owner_id: "member-tim"})
+
+    answers([
+      %{
+        connected_account_id: "account-2",
+        mail_visibility: :share_everything,
+        calendar_visibility: :share_everything,
+        calendar_contact_policy: :as_participant_and_organizer
       }
     ])
   end
