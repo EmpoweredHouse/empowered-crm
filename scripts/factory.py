@@ -21,6 +21,9 @@ def validate(spec):
             "weights must total 100")
     for worker in spec["workers"].values():
         require(filled(worker["model"]) and filled(worker["task"]), "invalid worker")
+    milestone = spec["flows"]["milestone"]
+    require({"brief", "scenarios", "issues"} <= set(milestone["brief"]["requires"])
+            and "issues" in milestone["dispatch"]["requires"], "missing approved scope")
     verify_graph(spec["flows"]["issue"])
     for name, stages in spec["flows"].items():
         require("prepare" in stages and not TERMINALS.intersection(stages), name)
@@ -95,7 +98,10 @@ def next_stage(spec, run):
                 require(isinstance(ids, list) and ids and len(set(ids)) == len(ids)
                         and all(re.fullmatch(r"GRO-[1-9][0-9]*", i) for i in ids),
                         "expected unique Growth issue IDs")
-                issues.update(ids)
+                if stage == "brief":
+                    issues = set(ids)
+                else:
+                    require(set(ids) == issues, "dispatch differs from the approved brief")
                 continue
             if key == "records":
                 check_records(spec, run, issues, candidate, event[key])

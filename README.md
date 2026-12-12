@@ -83,8 +83,9 @@ main checkout so its changes stay separate.
 The lead reads current progress from Linear, uses Astra 6.3 High for decomposition and
 contract or design decisions, then publishes a brief. Each cleared issue gets a separate
 agent and a visible session marker. Opus 5.5 independently reviews Astra changes.
-Each issue gets a summary, test results and screenshots for UI changes. The lead stops
-at the next human decision. See [Milestone dispatch](docs/milestone-dispatch.md) for
+Approve the business examples, scope and plan together. Routine phases then proceed
+automatically through independent checks to a final go/no-go. New decisions pause the
+affected work. The handoff separates milestone results from follow-ups and release risks. See [Milestone dispatch](docs/milestone-dispatch.md) for
 the full workflow.
 
 ### Check the workflow locally
@@ -96,7 +97,7 @@ required process-owner approval. Independent review, playtesting and a scorecard
 precede handoff. Three failed checks across review and playtesting require human input.
 
 ```sh
-python3 scripts/factory.py validate
+python3 -B scripts/factory.py validate
 python3 -B -m unittest discover -s scripts
 python3 -B scripts/benchmark.py plan
 ```
