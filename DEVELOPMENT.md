@@ -111,7 +111,8 @@ builds assets. `mise exec -- mix phx.server` serves the CRM on port **4100**, wi
 on **4101**, so it can run beside local EHOS. Production still uses the ports in `ehos.yaml`.
 
 - **Local sign-in needs no EHOS.** Open the token-bearing `/dev/sign-in` URL printed at startup
-  and choose `crm.member`. The platform's development mode issues and renews a local credential;
+  and choose `crm.member`, or run `python3 scripts/dev.py` to open it automatically.
+  The platform's development mode issues and renews a local credential;
   sessions and commands still pass normal authorization. Restarting the server requires opening
   the new startup URL. `pin_keys: true` is for tests alone.
 - **The development loop**, prerequisites, port changes and limitations are in
@@ -380,9 +381,6 @@ until it is updated or acknowledged ([TESTING.md](TESTING.md), "Dependency advis
 <!-- /ehos_app:development -->
 
 ## This application's notes
-
-The [CRM design](https://claude.ai/artifact/6dHBi9PYjZbTkJBEGt9yqw?sk=mHRSXAqG2ADp6jtQR8wpgw#play-8bdbed0b0908)
-is the source of truth for UI design decisions.
 
 What running this application takes beyond the template's cycle above (its secrets, its OAuth
 clients, its mail and egress) is in [docs/operations.md](docs/operations.md).
