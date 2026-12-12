@@ -41,12 +41,34 @@ defmodule CrmWeb.Live.Files do
 
   @doc "Points the files at another target, as the meetings of a record do."
   @spec target(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def target(socket, field, id), do: assign(socket, :files_target, {field, id})
+  def target(socket, field, id) do
+    socket
+    |> clear_uploads()
+    |> assign(files_target: {field, id}, files_trash: false)
+  end
+
+  defp clear_uploads(socket) do
+    Enum.reduce(socket.assigns.uploads.file.entries, socket, &cancel_upload(&2, :file, &1.ref))
+  end
 
   @doc "Reads the files again."
   @spec load(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
-  def load(%{assigns: %{files_target: {_field, id}, files_trash: trash}} = socket) do
-    RecordPanel.load(socket, "crm.attachments_of_record", %{record_id: id, in_trash: trash})
+  def load(socket), do: load(socket, ContractCall.actor(socket))
+
+  defp load(%{assigns: %{files_target: {_field, id}, files_trash: trash}} = socket, session) do
+    params = %{
+      record_id: id,
+      in_trash: trash,
+      target: socket.assigns.files_target,
+      parent: get_in(socket.assigns, [:tab_record, :id])
+    }
+
+    RecordPanel.load(
+      assign(socket, :files_title, "Files"),
+      "crm.attachments_of_record",
+      params,
+      session
+    )
   end
 
   @doc false
@@ -64,66 +86,94 @@ defmodule CrmWeb.Live.Files do
       when is_atom(state) and event in ~w(files_trash file_action attach_file),
       do: {:halt, socket}
 
-  def handle_event("validate_file", _params, socket), do: {:halt, socket}
-
-  def handle_event("attach_file", _params, socket) do
-    {field, id} = socket.assigns.files_target
-
-    results =
-      consume_uploaded_entries(socket, :file, fn %{path: path}, entry ->
-        {:ok, attach(socket, field, id, File.read!(path), entry)}
-      end)
-
-    socket =
-      case results do
-        [{:error, message}] -> put_flash(socket, :error, message)
-        [:ok] -> put_flash(socket, :info, "File attached")
-        [] -> put_flash(socket, :error, "Choose a file first.")
-      end
-
-    {:halt, load(socket)}
-  end
+  def handle_event("validate_file", _params, socket), do: {:halt, load(socket)}
 
   def handle_event("files_trash", _params, socket),
     do: {:halt, socket |> assign(:files_trash, !socket.assigns.files_trash) |> load()}
 
   def handle_event("cancel_file", %{"ref" => ref}, socket),
-    do: {:halt, cancel_upload(socket, :file, ref)}
+    do: {:halt, socket |> cancel_upload(:file, ref) |> load()}
 
   def handle_event("file_action", %{"action" => action, "id" => id}, socket)
       when action in ~w(delete restore destroy) do
-    {:halt,
-     socket
-     |> result(ContractCall.command(socket, "crm.#{action}_attachment", %{attachment_id: id}))
-     |> load()}
+    {:halt, change(socket, {:action, action, id})}
+  end
+
+  def handle_event("attach_file", _, socket) do
+    results =
+      consume_uploaded_entries(socket, :file, fn %{path: path}, entry ->
+        {:ok, {File.read!(path), entry}}
+      end)
+
+    case results do
+      [{bytes, entry}] -> {:halt, change(socket, {:upload, bytes, entry})}
+      [] -> {:halt, socket |> load() |> put_flash(:error, "Choose a file first.")}
+    end
   end
 
   def handle_event(_event, _params, socket), do: {:cont, socket}
 
-  defp attach(socket, field, id, bytes, entry) do
-    Crm.Repo.transaction(fn ->
-      {:ok, file_id} = FileStore.store(bytes, entry.client_type)
+  # Serialize the fresh panel check and command with sharing changes. Read the
+  # upload before taking the append lock and render only after commit.
+  defp change(socket, operation) do
+    session = ContractCall.actor(socket)
 
-      input =
-        Map.merge(%{field => id}, %{
-          file_id: file_id,
-          name: entry.client_name,
-          content_type: Records.blank(entry.client_type),
-          category: category(entry.client_type, entry.client_name)
-        })
+    outcome =
+      Crm.Repo.transact(fn ->
+        :ok = EhosContract.Store.lock(Crm.Repo)
+        checked = load(socket, session)
 
-      case ContractCall.command(socket, "crm.attach_file", input) do
-        {:ok, _receipt} -> :ok
-        {:error, message} -> Crm.Repo.rollback(message)
-      end
-    end)
-    |> case do
-      {:ok, :ok} -> :ok
-      {:error, message} -> {:error, message}
+        case checked.assigns.panel_result do
+          {:ok, _} -> apply_change(checked.assigns, operation)
+          _ -> {:ok, {:blocked, checked}}
+        end
+      end)
+
+    case outcome do
+      {:ok, {:blocked, checked}} -> checked
+      _ -> socket |> result(outcome) |> load()
     end
   end
 
-  defp result(socket, {:ok, _receipt}), do: socket
+  defp apply_change(
+         %{panel_result: {:ok, files}, files_trash: trash, panel_actor: actor},
+         {:action, action, id}
+       )
+       when (trash and action in ~w(restore destroy)) or (not trash and action == "delete") do
+    if Enum.any?(files, &(&1.attachment_id == id)) do
+      ContractCall.command(actor, "crm.#{action}_attachment", %{attachment_id: id})
+    else
+      {:ok, :ignored}
+    end
+  end
+
+  defp apply_change(
+         %{
+           panel_result: {:ok, _},
+           files_trash: false,
+           panel_actor: actor,
+           files_target: {field, id}
+         },
+         {:upload, bytes, entry}
+       ) do
+    {:ok, file_id} = FileStore.store(bytes, entry.client_type)
+
+    input = %{
+      field => id,
+      file_id: file_id,
+      name: entry.client_name,
+      content_type: Records.blank(entry.client_type),
+      category: category(entry.client_type, entry.client_name)
+    }
+
+    with {:ok, _receipt} <- ContractCall.command(actor, "crm.attach_file", input),
+         do: {:ok, :attached}
+  end
+
+  defp apply_change(_, _), do: {:ok, :ignored}
+
+  defp result(socket, {:ok, :attached}), do: put_flash(socket, :info, "File attached")
+  defp result(socket, {:ok, _}), do: socket
   defp result(socket, {:error, message}), do: put_flash(socket, :error, message)
 
   @doc "A file's category, as Twenty tells it from its type and its name."
@@ -207,7 +257,12 @@ defmodule CrmWeb.Live.Files do
           <span class="grid h-9 w-8 shrink-0 place-items-center rounded border border-line-strong text-[10px] font-medium uppercase">
             {extension(file.name)}
           </span>
+          <span
+            :if={!ContractCall.can?(@actor, "crm.find_attachment")}
+            class="min-w-0 flex-1 truncate font-medium"
+          >{file.name}</span>
           <a
+            :if={ContractCall.can?(@actor, "crm.find_attachment")}
             href={"/attachments/#{file.attachment_id}"}
             class="min-w-0 flex-1 truncate font-medium hover:underline"
             download

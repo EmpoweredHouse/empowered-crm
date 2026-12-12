@@ -153,6 +153,7 @@ defmodule CrmWeb.RecordTabsLiveTest do
     meeting = %{
       calendar_event_id: Ecto.UUID.generate(),
       title: "Review",
+      files_allowed?: true,
       starts_at: ~U[2026-10-01 09:00:00Z],
       participants: []
     }
@@ -194,6 +195,159 @@ defmodule CrmWeb.RecordTabsLiveTest do
     refute has_element?(view, "#files")
     refute has_element?(view, "#upload-form")
     refute has_element?(view, "#files-empty")
+  end
+
+  test "an untitled meeting keeps its own files separate from the record with the same ID", ctx do
+    {_, file} = meeting_file(ctx, nil)
+    {:ok, view, _} = live(signed_in(ctx.conn), ctx.person)
+    view |> element("#tab-files") |> render_click()
+    refute has_element?(view, "#file-#{file}")
+    render_click(view, "file_action", %{"action" => "delete", "id" => file})
+    view |> element("#tab-meetings") |> render_click()
+    view |> element("#meeting-files-#{ctx.person_id}") |> render_click()
+    assert has_element?(view, "#file-#{file} a", "discussion.pdf")
+    view |> element("#delete-file-#{file}") |> render_click()
+    view |> element("#files-trash") |> render_click()
+    view |> element("#restore-file-#{file}") |> render_click()
+    view |> element("#files-trash") |> render_click()
+    assert has_element?(view, "#file-#{file}")
+  end
+
+  test "metadata hides file navigation and stale meeting buttons cannot reopen the title", ctx do
+    {account, _} = meeting_file(ctx, "Private review")
+    {:ok, view, _} = live(signed_in(ctx.conn, "peer"), ctx.person)
+    view |> element("#tab-meetings") |> render_click()
+    assert has_element?(view, "#meeting-files-#{ctx.person_id}")
+    restrict(account)
+    view |> element("#meeting-files-#{ctx.person_id}") |> render_click()
+    refute render(view) =~ "Private review"
+    refute has_element?(view, "#files")
+    view |> element("#tab-meetings") |> render_click()
+    assert has_element?(view, "#meeting-#{ctx.person_id}")
+    refute has_element?(view, "#meeting-files-#{ctx.person_id}")
+    render_click(view, "meeting_files", %{"id" => ctx.person_id})
+    refute has_element?(view, "#upload-form")
+    view |> element("#tab-files") |> render_click()
+    assert has_element?(view, "#files-empty")
+  end
+
+  test "retrying a failed meeting file read cannot revive a restricted panel", ctx do
+    {account, _} = meeting_file(ctx, "Private review")
+    {:ok, view, _} = live(signed_in(ctx.conn, "peer"), ctx.person)
+    view |> element("#tab-meetings") |> render_click()
+    view |> element("#meeting-files-#{ctx.person_id}") |> render_click()
+
+    Hammox.expect(CrmWeb.RecordQueryMock, :read, fn _, "crm.attachments_of_record", _ ->
+      {:error, :ehos_unavailable}
+    end)
+    |> Hammox.stub_with(CrmWeb.RecordQueryImpl)
+
+    view |> element("#files-trash") |> render_click()
+    refute render(view) =~ "Private review"
+    restrict(account)
+    view |> element("#retry-panel") |> render_click()
+    refute has_element?(view, "#files")
+    refute render(view) =~ "Private review"
+  end
+
+  test "file list access alone does not render download or change controls", ctx do
+    {_, file} = meeting_file(ctx, "Review")
+    grants = ~w(crm.find_person crm.meetings_of_record crm.attachments_of_record)
+    {:ok, view, _} = live(signed_in(ctx.conn, "peer", grants), ctx.person)
+    view |> element("#meeting-files-#{ctx.person_id}") |> render_click()
+    assert has_element?(view, "#file-#{file}", "discussion.pdf")
+    refute has_element?(view, "#file-#{file} a")
+    refute has_element?(view, "#delete-file-#{file}")
+    refute has_element?(view, "#upload-form")
+    render_click(view, "file_action", %{"id" => file, "action" => "delete"})
+    assert has_element?(view, "#file-#{file}")
+  end
+
+  for action <- ~w(delete restore destroy upload) do
+    test "an open meeting panel rechecks sharing before #{action}", ctx do
+      {account, file} = meeting_file(ctx, "Private review")
+      trash = unquote(action) in ~w(restore destroy)
+      if trash, do: given("crm.delete_attachment", %{attachment_id: file})
+      {:ok, view, _} = live(signed_in(ctx.conn, "peer"), ctx.person)
+      view |> element("#tab-meetings") |> render_click()
+      view |> element("#meeting-files-#{ctx.person_id}") |> render_click()
+      if trash, do: view |> element("#files-trash") |> render_click()
+      assert has_element?(view, "#file-#{file}")
+
+      if unquote(action) == "upload" do
+        upload =
+          file_input(view, "#upload-form", :file, [
+            %{name: "late.txt", content: "late", type: "text/plain"}
+          ])
+
+        render_upload(upload, "late.txt")
+      end
+
+      restrict(account)
+
+      if unquote(action) == "upload" do
+        view |> form("#upload-form") |> render_submit()
+      else
+        render_click(view, "file_action", %{"id" => file, "action" => unquote(action)})
+      end
+
+      refute render(view) =~ "Private review"
+      refute has_element?(view, "#files")
+      owner = EhosContract.Actor.credential("member-tim", member_capabilities())
+
+      assert [%{attachment_id: ^file}] =
+               CrmWeb.ContractCall.rows(owner, "crm.attachments_of_record", %{
+                 record_id: ctx.person_id,
+                 in_trash: trash
+               })
+    end
+  end
+
+  defp meeting_file(ctx, title) do
+    account =
+      given(
+        "crm.connect_account",
+        %{provider: "google", handle: "tim@example.test"},
+        :connected_account_id
+      )
+
+    event = %Crm.Contracts.Calendar.Events.MeetingImported{
+      calendar_event_id: ctx.person_id,
+      connected_account_id: account,
+      organizer_id: "organizer",
+      title: title,
+      full_day: false,
+      starts_at: ~U[2026-10-01 09:00:00Z],
+      participants: []
+    }
+
+    {:ok, _} =
+      EhosContract.record(Crm.Contracts.Calendar, event,
+        actor: EhosContract.Actor.system(:calendar_sync)
+      )
+
+    given("crm.link_meeting", %{calendar_event_id: ctx.person_id, person_id: ctx.person_id})
+    {:ok, bytes} = Crm.Attachments.FileStore.store("private", "application/pdf")
+
+    file =
+      given(
+        "crm.attach_file",
+        %{calendar_event_id: ctx.person_id, file_id: bytes, name: "discussion.pdf"},
+        :attachment_id
+      )
+
+    {account, file}
+  end
+
+  defp restrict(account) do
+    given("crm.configure_calendar", %{
+      connected_account_id: account,
+      visibility: "metadata",
+      contact_policy: "none",
+      exclude_private_events: true
+    })
+
+    given("crm.disconnect_account", %{connected_account_id: account})
   end
 
   defp mock_meeting(meeting) do

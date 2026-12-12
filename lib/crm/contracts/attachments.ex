@@ -5,6 +5,9 @@ defmodule Crm.Contracts.Attachments do
   transcript is such a file. It is renamed, deleted to the trash, restored, and destroyed for
   good, by a member or 30 days after it was deleted.
 
+  Both queries require a verified target. Reading a meeting file, including in the trash,
+  requires full access to the meeting alongside the grant for that file query.
+
   The bytes are not in the log. The page stores them first (`Crm.Attachments.FileStore`), and
   `attach_file` claims them by `file_id`: their size and checksum, and whether they are there to
   claim, are the host's to say, so a file is at most 25 MB whoever calls. An attachment of a
@@ -157,7 +160,7 @@ defmodule Crm.Contracts.Attachments do
     field(:deleted_at, :timestamp, optional: true)
   end
 
-  query :attachments_of_record, "The files of a record, newest first",
+  query :attachments_of_record, "Visible files of a record, newest first",
     reads: :attachments,
     by: :member do
     param(:record_id, :id,
@@ -167,7 +170,10 @@ defmodule Crm.Contracts.Attachments do
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end
 
-  query :find_attachment, "An attachment", reads: :attachments, by: :member, returns: :one do
+  query :find_attachment, "One visible attachment",
+    reads: :attachments,
+    by: :member,
+    returns: :one do
     param(:attachment_id, {:id, :attachment})
   end
 
