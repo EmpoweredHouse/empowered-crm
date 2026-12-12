@@ -10,8 +10,17 @@ defmodule Crm.Contracts.Attachments do
 
   The bytes are not in the log. The page stores them first (`Crm.Attachments.FileStore`), and
   `attach_file` claims them by `file_id`: their size and checksum, and whether they are there to
-  claim, are the host's to say, so a file is at most 25 MB whoever calls. An attachment of a
-  record destroyed for good goes with it, its bytes included.
+  claim, are the host's to say, so a file is at most 25 MB whoever calls. Destroying an
+  attachment itself removes its claim and bytes in the same transaction.
+
+  When a member or the trash timer destroys a company, person, opportunity, note or task,
+  the same transaction removes only the active and trashed attachments proven to target
+  that kind of record and that ID. A person and a company can share an ID. Destroying the
+  company leaves the person's attachments intact, as it does any meeting files.
+
+  An uncertain target leaves the claim and its file intact without delaying destruction
+  of the parent. Parent cleanup deletes bytes only if the removed claims exclusively own
+  the file.
   """
 
   use EhosContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.attachments"
@@ -131,8 +140,8 @@ defmodule Crm.Contracts.Attachments do
     event(:destroyed, "Attachment destroyed for good")
   end
 
-  # It keeps the stored bytes in step with the rows: an attachment destroyed, or one of a record
-  # destroyed, loses its file in the same transaction (docs/data-model.md, "Decisions").
+  # Each parent callback identifies the target field on :attached. The projected
+  # record_id alone cannot distinguish the five parent kinds or exclude a meeting.
   read_model :attachments, "Attachments",
     delivery: :in_transaction,
     projects: [
@@ -362,6 +371,110 @@ defmodule Crm.Contracts.Attachments do
     given(:person_destroyed, %{person_id: "person-brian"})
     query(:attachments_of_record, %{record_id: "company-airbnb"})
     answers([%{attachment_id: "attachment-1", name: "contract.pdf"}])
+  end
+
+  scenario "destroying a company removes its attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      company_id: "company-1"
+    })
+
+    given(:company_destroyed, %{company_id: "company-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "destroying a person removes its trashed attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      person_id: "person-1"
+    })
+
+    given(:deleted, %{attachment_id: "attachment-1"})
+    given(:person_destroyed, %{person_id: "person-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "destroying an opportunity removes its attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      opportunity_id: "opportunity-1"
+    })
+
+    given(:opportunity_destroyed, %{opportunity_id: "opportunity-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "destroying a note removes its trashed attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      note_id: "note-1"
+    })
+
+    given(:deleted, %{attachment_id: "attachment-1"})
+    given(:note_destroyed, %{note_id: "note-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "destroying a task removes its attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      task_id: "task-1"
+    })
+
+    given(:task_destroyed, %{task_id: "task-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "a company and a person with the same ID have distinct file claims" do
+    given(:attached, %{
+      attachment_id: "company-attachment",
+      file_id: "company-file",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      company_id: "shared-id"
+    })
+
+    given(:attached, %{
+      attachment_id: "person-attachment",
+      file_id: "person-file",
+      name: "portrait.png",
+      category: :image,
+      size: 1,
+      person_id: "shared-id"
+    })
+
+    query(:attachments_of_record, %{record_id: "shared-id"})
+
+    answers([
+      %{attachment_id: "company-attachment", file_id: "company-file"},
+      %{attachment_id: "person-attachment", file_id: "person-file"}
+    ])
   end
 
   scenario "one attachment" do
