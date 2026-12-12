@@ -57,6 +57,10 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   A thread link requires both thread and mail access and at least one visible email.
   Only visible items count. Meeting metadata omits the title, description, location,
   conference service and link. Cancellation excludes the meeting even after another change.
+- **The member timeline follows current record visibility.** An imported email or meeting
+  appears only if the corresponding record query still includes it. Thread links require
+  a visible thread on the record. Meeting links require a visible meeting there. Filtering
+  precedes counts and rendering. Workflow triggers and waits use the complete activity log.
 - **An import belongs to one connection.** The original system import must occur after it
   opens and before it closes. The queries check typed event streams in batches using their
   required identity tags. Missing or conflicting imports give no access. Matching provider
@@ -76,6 +80,12 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   and tasks are no longer linked to it. The log keeps that it was destroyed. A destroyed person is
   also erased (`EhosContract.erase/3`), so their details are unreadable in the log too.
 
+- **A meeting file requires full meeting access and the relevant file grant.** The active
+  list, trash, lookup and download check the verified target, even when a different kind
+  of record has the same ID. An unresolved claim grants nothing. A denied download has
+  the same response as a missing file. The record panel narrows the list to its exact
+  target and checks current meeting visibility again on navigation, retry and changes.
+  A title can be absent even when the member has full access.
 - **A file is stored, then claimed.** The page stores the bytes (`Crm.Attachments.FileStore`) and
   `attach_file` claims them by `file_id` in the same transaction; its size and checksum are the
   stored file's, supplied by the host, so a file over 25 MB is refused whoever calls, and a file is

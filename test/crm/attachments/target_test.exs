@@ -30,6 +30,10 @@ defmodule Crm.Attachments.TargetTest do
         for {_, {aid, _}} <- fixtures, do: legacy_insert(aid)
       end
 
+      expected = for {kind, {aid, _}} <- fixtures, kind != :calendar_event_id, do: aid
+      listed = rows(query(token, "crm.attachments_of_record", %{record_id: id}))
+      assert Enum.sort(Enum.map(listed, & &1["attachment_id"])) == Enum.sort(expected)
+
       before = snapshot(fixtures, spare)
 
       for _ <- 1..2 do
@@ -205,6 +209,8 @@ defmodule Crm.Attachments.TargetTest do
       changed = if column == "deleted", do: true, else: Ecto.UUID.generate()
       Repo.query!("UPDATE attachments SET #{column} = $1 WHERE attachment_id = $2", [changed, id])
       assert AttachmentsTable.target(id) == :unresolved
+      assert row(query(token, "crm.find_attachment", %{attachment_id: id})) == nil
+      assert rows(query(token, "crm.attachments_of_record", %{record_id: "same"})) == []
     end
   end
 

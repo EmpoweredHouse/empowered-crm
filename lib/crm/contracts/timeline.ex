@@ -5,7 +5,8 @@ defmodule Crm.Contracts.Timeline do
   writes one activity on each record an event is about: a company's, a person's or an
   opportunity's own changes, a note's, a task's, an email thread's or a meeting's link to it, an
   email or a meeting with one of its people. Who acted is the event's actor, so the timeline needs
-  no `createdBy` of its own.
+  no `createdBy` of its own. Members see communication activity only while the source is
+  visible on this record. Workflow history retains all activities.
   """
 
   use EhosContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.timeline"
@@ -180,7 +181,9 @@ defmodule Crm.Contracts.Timeline do
     )
   end
 
-  query :timeline, "A record's timeline, newest first", reads: :activities, by: :member do
+  query :timeline, "Visible activity on a record, newest first",
+    reads: :activities,
+    by: :member do
     param(:record_id, :id,
       label: "A company, a person, an opportunity, a note, a task or a dashboard"
     )

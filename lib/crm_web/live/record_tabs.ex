@@ -132,10 +132,10 @@ defmodule CrmWeb.Live.RecordTabs do
     %{panel_actor: actor, denied_queries: denied} = socket.assigns
 
     with true <- List.keymember?(visible_tabs(actor, denied), "files", 0),
-         meeting when not is_nil(meeting) <- Enum.find(meetings, &(&1.calendar_event_id == id)) do
+         %{files_allowed?: true} <- Enum.find(meetings, &(&1.calendar_event_id == id)) do
       {:halt,
        socket
-       |> assign(tab: "files", files_title: "Files of #{meeting.title || "the meeting"}")
+       |> assign(tab: "files", files_title: "Files")
        |> Files.target(:calendar_event_id, id)
        |> load()}
     else
@@ -672,7 +672,7 @@ defmodule CrmWeb.Live.RecordTabs do
             </span>
           </span>
           <button
-            :if={@show_files}
+            :if={@show_files && meeting.files_allowed?}
             id={"meeting-files-#{meeting.calendar_event_id}"}
             type="button"
             phx-click="meeting_files"

@@ -482,6 +482,183 @@ defmodule CrmWeb.CommunicationApiTest do
 
   def measure(_, _, _, _), do: :ok
 
+  test "retained meeting files need full sharing and the requested file grant even in trash",
+       ctx do
+    import_meeting(ctx.account, ctx.person, ctx.company)
+    company = attach(ctx.tim, :company_id, ctx.company)
+    meeting = attach(ctx.tim, :calendar_event_id, ctx.company)
+    share(ctx, "metadata", "metadata")
+    disconnect(ctx)
+    connect(ctx.tim)
+    files_only = credential("member-tim", ~w(crm.attachments_of_record crm.find_attachment))
+
+    for trash <- [false, true] do
+      if trash do
+        for id <- [company, meeting],
+            do: accepted(command(ctx.tim, "crm.delete_attachment", %{attachment_id: id}))
+      end
+
+      assert Enum.sort(listed(ctx.tim, ctx.company, trash)) == Enum.sort([company, meeting])
+      assert found(ctx.tim, meeting)["name"] == "private.pdf"
+
+      for token <- [ctx.ana, files_only] do
+        assert listed(token, ctx.company, trash) == [company]
+        assert found(token, company)["name"] == "company.pdf"
+        assert found(token, meeting) == nil
+      end
+    end
+  end
+
+  test "a saved recording URL becomes indistinguishable from missing after a sharing change",
+       ctx do
+    import_meeting(ctx.account, ctx.person)
+    id = attach(ctx.tim, :calendar_event_id, "event-1")
+    grants = ~w(crm.find_attachment crm.meetings_of_record)
+    assert response(download(ctx.conn, id, grants), 200) == "protected bytes"
+    share(ctx, "metadata", "metadata")
+    disconnect(ctx)
+
+    for permissions <- [grants, ["crm.find_attachment"], ["crm.meetings_of_record"]] do
+      denied = download(ctx.conn, id, permissions)
+      missing = download(ctx.conn, "missing", permissions)
+      assert response(denied, 404) == response(missing, 404)
+      assert denied.resp_body == "No such file."
+      assert get_resp_header(denied, "content-disposition") == []
+      assert get_resp_header(denied, "content-type") == get_resp_header(missing, "content-type")
+      refute inspect(denied.resp_headers) =~ "private.pdf"
+    end
+  end
+
+  test "absent, late and canceled meetings cannot authorize files", ctx do
+    import_meeting(ctx.account, ctx.person)
+    disconnect(ctx)
+    import_meeting(ctx.account, ctx.person, "late")
+
+    {:ok, _} =
+      EhosContract.record(
+        Calendar,
+        %Calendar.Events.MeetingCanceled{calendar_event_id: "event-1"},
+        actor: Actor.system(:calendar_sync)
+      )
+
+    EhosContract.Testing.drain()
+    assert activity(ctx.tim, ctx.person) == [{"person.added", nil}]
+
+    for target <- ~w(missing late event-1) do
+      id = attach(ctx.tim, :calendar_event_id, target)
+      assert found(ctx.tim, id) == nil
+      assert listed(ctx.tim, target, false) == []
+    end
+  end
+
+  test "full sharing survives disconnect until organizer erasure", ctx do
+    import_meeting(ctx.account, ctx.person)
+    id = attach(ctx.tim, :calendar_event_id, "event-1")
+    disconnect(ctx)
+    assert listed(ctx.ana, "event-1", false) == [id]
+    assert found(ctx.ana, id)["name"] == "private.pdf"
+
+    assert {:ok, :erased} =
+             EhosContract.erase(:correspondent, "correspondent-tim",
+               actor: Actor.system(:calendar_sync)
+             )
+
+    assert found(ctx.tim, id) == nil
+    assert listed(ctx.ana, "event-1", false) == []
+  end
+
+  test "timeline includes only current visible imports and links even with delayed delivery",
+       ctx do
+    import_email(ctx.account, ctx.person)
+    import_meeting(ctx.account, ctx.person)
+    share(ctx, "metadata", "metadata")
+    disconnect(ctx)
+    import_email(ctx.account, ctx.person, "late", "late-thread")
+    import_email(ctx.account, ctx.person, "late-in-visible-thread", "thread-1")
+    import_meeting(ctx.account, ctx.person, "late")
+    for thread <- ~w(thread-1 late-thread), do: link(ctx.tim, "deal", thread)
+
+    for id <- ~w(event-1 late),
+        do:
+          accepted(
+            command(ctx.tim, "crm.link_meeting", %{calendar_event_id: id, opportunity_id: "deal"})
+          )
+
+    EhosContract.Testing.drain()
+
+    assert activity(ctx.ana, ctx.person) == [
+             {"email.imported", "message-1"},
+             {"meeting.imported", "event-1"},
+             {"person.added", nil}
+           ]
+
+    assert activity(ctx.ana, "deal") == [
+             {"meeting.linked", "event-1"},
+             {"thread.linked", "thread-1"}
+           ]
+
+    basic = credential("member-tim", ["crm.timeline"])
+    assert activity(basic, ctx.person) == [{"person.added", nil}]
+    assert activity(basic, "deal") == []
+    assert activity(credential("member-ana", ~w(crm.timeline crm.emails_of_record)), "deal") == []
+
+    accepted(
+      command(ctx.tim, "crm.unlink_thread", %{
+        message_thread_id: "thread-1",
+        opportunity_id: "deal"
+      })
+    )
+
+    accepted(
+      command(ctx.tim, "crm.unlink_meeting", %{
+        calendar_event_id: "event-1",
+        opportunity_id: "deal"
+      })
+    )
+
+    EhosContract.Testing.drain()
+    assert activity(ctx.ana, "deal") == []
+
+    assert {:ok, :erased} =
+             EhosContract.erase(:workspace_member, "member-tim", actor: Actor.system(:mail_sync))
+
+    assert activity(ctx.ana, ctx.person) == [{"person.added", nil}]
+  end
+
+  defp activity(token, record) do
+    query(token, "crm.timeline", %{record_id: record})
+    |> rows()
+    |> Enum.map(&{&1["name"], &1["linked_record_id"]})
+    |> Enum.sort()
+  end
+
+  defp attach(token, kind, id) do
+    {:ok, file} = Crm.Attachments.FileStore.store("protected bytes", "application/pdf")
+    name = if kind == :company_id, do: "company.pdf", else: "private.pdf"
+
+    create(
+      token,
+      "crm.attach_file",
+      %{kind => id, file_id: file, name: name, content_type: "application/pdf"},
+      "attachment_id"
+    )
+  end
+
+  defp found(token, id), do: row(query(token, "crm.find_attachment", %{attachment_id: id}))
+
+  defp listed(token, id, trash) do
+    query(token, "crm.attachments_of_record", %{record_id: id, in_trash: trash})
+    |> rows()
+    |> Enum.map(& &1["attachment_id"])
+  end
+
+  defp download(conn, id, grants) do
+    conn
+    |> recycle()
+    |> CrmWeb.LiveCase.signed_in("member-ana", grants)
+    |> get(~p"/attachments/#{id}")
+  end
+
   defp assert_content(token, id, mail, calendar) do
     [email] = emails(token, id)
     assert email["subject"] == if(mail != "metadata", do: "Renewal")

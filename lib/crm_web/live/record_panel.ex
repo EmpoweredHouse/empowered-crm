@@ -5,8 +5,19 @@ defmodule CrmWeb.Live.RecordPanel do
   alias CrmWeb.ContractCall
 
   @spec load(Phoenix.LiveView.Socket.t(), String.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def load(socket, query, params) do
-    {actor, result} = read(socket, query, params)
+  def load(socket, query, params), do: load(socket, query, params, ContractCall.actor(socket))
+
+  @doc "Use the session refreshed for this event before entering a write transaction."
+  @spec load(
+          Phoenix.LiveView.Socket.t(),
+          String.t(),
+          map(),
+          {:ok, EhosContract.Actor.t()} | {:error, term()}
+        ) :: Phoenix.LiveView.Socket.t()
+  def load(socket, query, params, session) do
+    {actor, result} = read(session, query, params)
+
+    {socket, result} = unpack(socket, result)
 
     assign(socket,
       panel_actor: actor || Map.get(socket.assigns, :panel_actor, socket.assigns.actor),
@@ -14,8 +25,13 @@ defmodule CrmWeb.Live.RecordPanel do
     )
   end
 
-  defp read(socket, name, params) do
-    case ContractCall.actor(socket) do
+  defp unpack(socket, {:ok, %{files: rows, title: title}}),
+    do: {assign(socket, :files_title, title), {:ok, rows}}
+
+  defp unpack(socket, result), do: {socket, result}
+
+  defp read(session, name, params) do
+    case session do
       {:ok, actor} ->
         answer = CrmWeb.RecordQuery.current().read(actor, name, params)
         {actor, panel_result(answer)}
@@ -25,6 +41,7 @@ defmodule CrmWeb.Live.RecordPanel do
     end
   end
 
+  defp panel_result({:ok, %{files: rows}} = result) when is_list(rows), do: result
   defp panel_result({:ok, rows}) when is_list(rows), do: {:ok, rows}
   defp panel_result({:error, reason}) when reason in [:signed_out, :expired], do: :signed_out
 
