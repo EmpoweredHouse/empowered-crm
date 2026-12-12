@@ -29,6 +29,19 @@ defmodule Crm.Accounts.ConnectedAccountsTable do
       columns: &%{owner_id: &1.owner_id}
     }
 
+  @doc "Active identities and channel settings, excluding the personal handle."
+  @spec settings([String.t()]) :: map()
+  def settings(ids) do
+    import Ecto.Query
+
+    from(a in "connected_accounts",
+      where: a.connected_account_id in ^ids,
+      select: {a.connected_account_id, {a.owner_id, fragment("? - 'handle'::text", a.data)}}
+    )
+    |> ReadModels.repo().all()
+    |> Map.new()
+  end
+
   @impl true
   def connected(%Connected{} = event) do
     ReadModels.put(

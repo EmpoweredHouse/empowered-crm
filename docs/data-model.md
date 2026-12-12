@@ -46,6 +46,12 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **Another member sees an email or a meeting as much as its account shares**: everything, the
   subject alone, or who and when; its owner sees all of it. Twenty's defaults stand until the owner
   changes them: everything shared, people created from sent mail, private meetings imported.
+- **Disconnect freezes each channel’s sharing for existing history.** The active list drops
+  the connection. The ordered account stream supplies the owner and final settings, including
+  the original defaults for an untouched channel. A new connection has an independent history.
+  A missing stream, erased owner or unverified setting grants no access, even to the owner.
+  Current query grants still apply. The private resolver checks them through the EHOS authorizer,
+  which records an authorization decision. It never grants synchronization rights.
 - **An email or a meeting is a record's** when it names one of the record's people (the person, or
   a company's people), or when a member linked its thread or it to the record by hand.
 
