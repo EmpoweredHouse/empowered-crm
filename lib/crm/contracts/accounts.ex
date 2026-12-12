@@ -9,6 +9,9 @@ defmodule Crm.Contracts.Accounts do
   Disconnect stops mail and calendar sync. Imported history keeps the sharing in force at
   disconnect, subject to current grants and erasure.
 
+  A connection alone uses the original channel defaults. Before first sync, the OAuth
+  flow records the member's choices with configure_mail and configure_calendar.
+
   The provider's tokens never enter the log: signing in to the provider is the application's
   own code, and an account here is what the business agreed about it.
   """
@@ -351,6 +354,42 @@ defmodule Crm.Contracts.Accounts do
         mail_visibility: :share_everything,
         mail_contact_policy: :sent,
         calendar_visibility: :share_everything
+      }
+    ])
+  end
+
+  scenario "initial sharing can show email subjects and only meeting metadata" do
+    given(:connected, %{
+      connected_account_id: "account-1",
+      owner_id: "member-tim",
+      provider: :google,
+      handle: "tim@apple.dev"
+    })
+
+    given(:mail_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :subject,
+      contact_policy: :sent,
+      exclude_non_professional_emails: true,
+      exclude_group_emails: true
+    })
+
+    given(:calendar_settings_changed, %{
+      connected_account_id: "account-1",
+      visibility: :metadata,
+      contact_policy: :as_participant_and_organizer,
+      exclude_private_events: false
+    })
+
+    query(:connected_accounts_of_member, %{owner_id: "member-tim"})
+
+    answers([
+      %{
+        connected_account_id: "account-1",
+        mail_visibility: :subject,
+        calendar_visibility: :metadata,
+        mail_contact_policy: :sent,
+        calendar_contact_policy: :as_participant_and_organizer
       }
     ])
   end

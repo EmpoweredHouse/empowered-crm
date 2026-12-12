@@ -3,10 +3,8 @@ defmodule CrmWeb.OAuthController do
   Connecting a member's Google or Microsoft account, behind `:signed_in`: `connect` sends the
   browser to the provider with a state and a PKCE challenge kept in the session, and `callback`
   takes it back, refuses a state that is not the one it sent, exchanges the code for tokens and
-  connects the account as the member (`crm.connect_account`, through `CrmWeb.ContractCall`), its
-  tokens sealed in the same transaction (`Crm.Accounts.Tokens`). An account the member already
-  connected at that address keeps its id and takes the new tokens. Nothing of a token is logged
-  or put in a page.
+  installs tokens only after the member's initial sharing commands succeed. Reauthorization
+  targets a single connected account and keeps its settings.
   """
 
   use CrmWeb, :controller
@@ -19,29 +17,28 @@ defmodule CrmWeb.OAuthController do
   @session "crm_oauth"
 
   @doc "Sends the browser to sign in at the provider."
-  def connect(conn, %{"provider" => provider}) do
-    with {:ok, provider} <- provider(provider),
-         true <- Providers.configured?(provider),
-         {:ok, pending} <- AccountConnection.begin_oauth(get_session(conn), provider) do
-      state = Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false)
-      verifier = Providers.verifier()
+  def connect(conn, _params) do
+    params = conn.body_params
 
+    with {:ok, provider} <- provider(params["provider"]),
+         true <- Providers.configured?(provider),
+         {:ok, pending} <- AccountConnection.begin_oauth(get_session(conn), provider, params) do
       conn
-      |> put_session(
-        @session,
-        Map.merge(pending, %{
-          "state" => state,
-          "verifier" => verifier,
-          "provider" => Atom.to_string(provider)
-        })
-      )
+      |> put_session(@session, pending)
       |> redirect(
-        external: Providers.authorize_url(provider, state, verifier, redirect_uri(provider))
+        external:
+          Providers.authorize_url(
+            provider,
+            pending["state"],
+            pending["verifier"],
+            redirect_uri(provider)
+          )
       )
     else
       _not ->
         conn
-        |> put_flash(:error, "This provider cannot be connected here yet.")
+        |> delete_session(@session)
+        |> put_flash(:error, "Could not start sign-in. Check your account and sharing choices.")
         |> redirect(to: ~p"/settings/accounts")
     end
   end
@@ -83,11 +80,21 @@ defmodule CrmWeb.OAuthController do
         conn
         |> put_flash(
           :error,
-          if(is_binary(reason), do: reason, else: "The account could not be connected.")
+          failure(reason)
         )
         |> redirect(to: ~p"/settings/accounts")
     end
   end
+
+  defp failure(:sync_not_queued),
+    do: "Account connected. Use Sync now on this account to retry the import."
+
+  defp failure(:account_mismatch),
+    do:
+      "Sign in with the address on the account. For an existing account, use its own sign-in button."
+
+  defp failure(reason) when is_binary(reason), do: reason
+  defp failure(_), do: "The account could not be connected."
 
   defp provider("google"), do: {:ok, :google}
   defp provider("microsoft"), do: {:ok, :microsoft}

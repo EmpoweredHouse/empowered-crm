@@ -34,7 +34,7 @@ defmodule CrmWeb.Router do
     pipe_through [:browser, :signed_in]
 
     get "/attachments/:id", AttachmentController, :download
-    get "/settings/accounts/connect/:provider", OAuthController, :connect
+    post "/settings/accounts/connect", OAuthController, :connect
     get "/settings/accounts/callback/:provider", OAuthController, :callback
 
     live_session :crm, on_mount: CrmWeb.Live.SignedIn do

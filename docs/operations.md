@@ -33,11 +33,22 @@ its stale response and retries after one second from the current cursor. Each re
 checks that the account is still connected.
 Earlier committed work stays in [the account’s history](data-model.md).
 
-OAuth sign-in expires after ten minutes. Restart it if accounts at that provider changed
-for the initiating member, including a disconnect during sign-in. An ambiguous address or
-a refused account lookup cannot create a new connection. Reauthorizing an active account
-retains its settings. Connecting a new ID starts with the normal defaults and can import
-a separate copy of older provider items.
+Choose mail and calendar sharing before signing in to a new account or one without
+credentials. The member needs the connect and account list grants and both configuration
+grants. A connection created through the API also needs this step. OAuth records both
+choices before installing credentials in one transaction. Other channel preferences stay
+as configured. A refusal rolls back the whole setup. If only scheduling fails, use
+**Sync now** on the saved account.
+
+Use **Sign in again** on an authorized account to rotate credentials without changing
+sharing or cursors. The address must match that account alone at that provider for the
+member. A different or ambiguous address cannot switch the target or create an account.
+Sign-in expires after ten minutes. Restart it after a change to the member’s connections
+at that provider or after an upgrade from the previous sign-in flow.
+
+A new connection can import another copy of an older item under the new choices.
+Matching an address does not establish a provider identity across sync periods.
+Keep rollout on hold until the treatment of those copies is resolved.
 
 Keep affected reads and imports disabled during recovery until all workers and readers
 enforce these checks. Preserve account streams, receipts and imported records. Never

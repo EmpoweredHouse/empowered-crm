@@ -21,16 +21,53 @@ defmodule CrmWeb.AccountConnection do
     end
   end
 
-  @spec begin_oauth(map(), atom()) :: {:ok, map()} | {:error, term()}
-  def begin_oauth(session, provider) do
-    with {:ok, actor, _, snapshot} <- inspect_accounts(session, provider) do
+  @spec begin_oauth(map(), atom(), map()) :: {:ok, map()} | {:error, term()}
+  def begin_oauth(session, provider, params) do
+    intent = Map.take(params, ~w(target mail calendar reauthorize))
+
+    with {:ok, actor, rows, snapshot} <- inspect_accounts(session, provider),
+         :ok <- authorize(actor, rows, intent) do
       {:ok,
        %{
          "owner" => actor.subject,
+         "provider" => Atom.to_string(provider),
          "snapshot" => snapshot,
+         "intent" => intent,
+         "keys" =>
+           Map.new(
+             ~w(crm.connect_account crm.configure_mail crm.configure_calendar),
+             &{&1, Ecto.UUID.generate()}
+           ),
+         "state" => Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false),
+         "verifier" => Providers.verifier(),
          "issued_at" => System.system_time(:second)
        }}
     end
+  end
+
+  defp authorize(
+         actor,
+         rows,
+         %{"target" => target, "mail" => mail, "calendar" => calendar} = intent
+       )
+       when map_size(intent) == 3 and is_binary(target) and
+              mail in ~w(metadata subject share_everything) and
+              calendar in ~w(metadata share_everything) do
+    with :ok <- may(actor, "crm.configure_mail"),
+         :ok <- may(actor, "crm.configure_calendar") do
+      if target == "new" or target?(rows, target, false), do: :ok, else: {:error, :invalid_target}
+    end
+  end
+
+  defp authorize(_, rows, %{"reauthorize" => id} = intent)
+       when map_size(intent) == 1 and is_binary(id) do
+    if target?(rows, id, true), do: :ok, else: {:error, :invalid_target}
+  end
+
+  defp authorize(_, _, _), do: {:error, :invalid_selection}
+
+  defp target?(rows, id, connected?) do
+    Enum.any?(rows, &(&1.connected_account_id == id)) and Tokens.connected?(id) == connected?
   end
 
   @spec complete(map(), atom(), String.t(), map(), String.t()) ::
@@ -41,15 +78,27 @@ defmodule CrmWeb.AccountConnection do
     with {:ok, result} <- Providers.exchange(provider, code, pending["verifier"], uri, check),
          {:ok, actor} <- ContractCall.actor(session),
          {:ok, id} <- Active.locked(fn -> install(actor, provider, pending, result) end) do
-      Job.enqueue(id, pending["owner"])
+      enqueue(id, pending["owner"])
+    end
+  end
+
+  # Installation already committed. A scheduling failure must not prompt a second connection.
+  defp enqueue(id, owner) do
+    case Job.enqueue(id, owner) do
+      {:ok, :queued} -> {:ok, :queued}
+      {:error, _} -> {:error, :sync_not_queued}
     end
   end
 
   defp verify(session, provider, pending) do
     with time when is_integer(time) <- pending["issued_at"],
          true <- (System.system_time(:second) - time) in 0..600,
+         true <- pending["provider"] == Atom.to_string(provider),
+         state when is_binary(state) and byte_size(state) == 32 <- pending["state"],
+         verifier when is_binary(verifier) and byte_size(verifier) == 64 <- pending["verifier"],
          {:ok, actor, rows, snapshot} <- inspect_accounts(session, provider),
-         true <- actor.subject == pending["owner"] and snapshot == pending["snapshot"] do
+         true <- actor.subject == pending["owner"] and snapshot == pending["snapshot"],
+         :ok <- authorize(actor, rows, pending["intent"]) do
       {:ok, actor, rows}
     else
       _ -> {:error, :stale_connection}
@@ -64,7 +113,7 @@ defmodule CrmWeb.AccountConnection do
 
   defp inspect_accounts(session, provider) do
     with {:ok, actor} <- ContractCall.actor(session),
-         :ok <- may_connect(actor),
+         :ok <- may(actor, "crm.connect_account"),
          true <- Active.intact?(actor.subject),
          {:ok, rows} <- accounts(actor),
          matching = Enum.filter(rows, &(&1.provider == provider)),
@@ -75,12 +124,12 @@ defmodule CrmWeb.AccountConnection do
     end
   end
 
-  defp may_connect(actor) do
+  defp may(actor, capability) do
     model = Model.fetch(Crm.Contracts.Accounts)
 
     Authorizer.run(actor, %Authorizer.Request{
       kind: :command,
-      capability: "crm.connect_account",
+      capability: capability,
       contract: model.module,
       contract_id: model.id,
       version: model.version
@@ -126,22 +175,71 @@ defmodule CrmWeb.AccountConnection do
   defp install(actor, provider, pending, %{handle: handle, tokens: tokens}) do
     with {:ok, ^actor, rows} <- verify(actor, provider, pending),
          matches = Enum.filter(rows, &(String.downcase(&1.handle) == handle)),
-         {:ok, id} <- account_id(matches, actor, provider, handle),
+         {:ok, id} <- prepare(matches, actor, provider, handle, pending),
          :ok <- Tokens.put(id, provider, tokens) do
       {:ok, id}
     end
   end
 
-  defp account_id([row], _, _, _), do: {:ok, row.connected_account_id}
+  defp prepare([%{connected_account_id: id}], _, _, _, %{"intent" => %{"reauthorize" => id}}),
+    do: {:ok, id}
 
-  defp account_id([], actor, provider, handle) do
-    with {:ok, receipt} <-
-           ContractCall.command(actor, "crm.connect_account", %{
-             provider: provider,
-             handle: handle
-           }),
-         do: {:ok, receipt.identity.connected_account_id}
+  defp prepare([], actor, provider, handle, %{"intent" => %{"target" => "new"}} = pending) do
+    with {:ok, id} <-
+           submit(actor, "crm.connect_account", %{provider: provider, handle: handle}, pending),
+         {:ok, row} <- Active.fetch(id) do
+      configure(actor, row, pending)
+    end
   end
 
-  defp account_id(_, _, _, _), do: {:error, :ambiguous}
+  defp prepare(
+         [%{connected_account_id: id} = row],
+         actor,
+         _,
+         _,
+         %{"intent" => %{"target" => id}} = pending
+       ),
+       do: configure(actor, row, pending)
+
+  defp prepare(_, _, _, _, _), do: {:error, :account_mismatch}
+
+  defp configure(actor, row, pending) do
+    id = row.connected_account_id
+
+    mail = %{
+      connected_account_id: id,
+      visibility: pending["intent"]["mail"],
+      contact_policy: row.mail_contact_policy,
+      exclude_non_professional_emails: row.exclude_non_professional_emails,
+      exclude_group_emails: row.exclude_group_emails
+    }
+
+    calendar = %{
+      connected_account_id: id,
+      visibility: pending["intent"]["calendar"],
+      contact_policy: row.calendar_contact_policy,
+      exclude_private_events: row.exclude_private_events
+    }
+
+    with {:ok, ^id} <- submit(actor, "crm.configure_mail", mail, pending),
+         {:ok, ^id} <- submit(actor, "crm.configure_calendar", calendar, pending),
+         {:ok, saved} <- Active.fetch(id),
+         true <- Atom.to_string(saved.mail_visibility) == mail.visibility,
+         true <- Atom.to_string(saved.calendar_visibility) == calendar.visibility do
+      {:ok, id}
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :settings_mismatch}
+    end
+  end
+
+  # Unlike a standalone form, a completed exchange always changes the snapshot.
+  # A duplicate receipt here cannot prove that this selection was applied.
+  defp submit(actor, name, input, pending) do
+    case ContractCall.command(actor, name, input, pending["keys"][name]) do
+      {:ok, %{duplicate: false, identity: %{connected_account_id: id}}} -> {:ok, id}
+      {:ok, _} -> {:error, :stale_connection}
+      error -> error
+    end
+  end
 end

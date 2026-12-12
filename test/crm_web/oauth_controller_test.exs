@@ -4,8 +4,14 @@ defmodule CrmWeb.OAuthControllerTest do
 
   alias Crm.Accounts.Tokens
 
-  defp start(conn) do
-    conn = conn |> signed_in() |> get(~p"/settings/accounts/connect/google")
+  @selection %{"target" => "new", "mail" => "subject", "calendar" => "metadata"}
+
+  defp start(conn, params \\ @selection) do
+    conn =
+      conn
+      |> signed_in()
+      |> post(~p"/settings/accounts/connect", Map.put(params, "provider", "google"))
+
     location = redirected_to(conn, 302)
     assert location =~ "https://accounts.google.com/o/oauth2/v2/auth?"
     %{"state" => state} = location |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
@@ -43,7 +49,15 @@ defmodule CrmWeb.OAuthControllerTest do
 
     actor = EhosContract.Actor.credential("member-tim", member_capabilities())
 
-    assert [%{connected_account_id: id, handle: "tim@apple.dev", provider: :google}] =
+    assert [
+             %{
+               connected_account_id: id,
+               handle: "tim@apple.dev",
+               provider: :google,
+               mail_visibility: :subject,
+               calendar_visibility: :metadata
+             }
+           ] =
              CrmWeb.ContractCall.rows(actor, "crm.connected_accounts_of_member", %{
                owner_id: "member-tim"
              })
@@ -53,7 +67,7 @@ defmodule CrmWeb.OAuthControllerTest do
     assert_enqueued(worker: Crm.Import.Job, args: %{connected_account_id: id, kind: "calendar"})
 
     # Connecting the same address again keeps the account, with the new tokens.
-    {conn, state} = start(build_conn())
+    {conn, state} = start(build_conn(), %{"reauthorize" => id})
 
     conn
     |> recycle_session()
@@ -89,6 +103,12 @@ defmodule CrmWeb.OAuthControllerTest do
     {:ok, view, _html} = live(signed_in(conn), ~p"/settings/accounts")
     assert render(view) =~ "tim@apple.dev"
     assert has_element?(view, "#connect-google")
+    assert has_element?(view, "#connect select[name=mail][required] option[value='']")
+    assert has_element?(view, "#connect select[name=calendar][required] option[value='']")
+    refute has_element?(view, "#connect option[selected]:not([value=''])")
+    assert has_element?(view, "#connect-microsoft")
+    assert has_element?(view, "form[id^=authorize-] select[name=mail]")
+    refute has_element?(view, "[name=reauthorize]")
 
     view |> form("#block-form", block: %{handle: "@spam.example"}) |> render_submit()
     assert view |> element("#blocked") |> render() =~ "@spam.example"
@@ -135,7 +155,7 @@ defmodule CrmWeb.OAuthControllerTest do
         :connected_account_id
       )
 
-    {conn, state} = start(conn)
+    {conn, state} = start(conn, %{@selection | "target" => id})
 
     Req.Test.stub(Crm.Accounts.Providers, fn conn ->
       case conn.host do
@@ -173,6 +193,8 @@ defmodule CrmWeb.OAuthControllerTest do
     for {subject, grants, pending} <- [
           {"member-ana", member_capabilities(), pending},
           {"member-tim", without(["crm.connect_account"]), pending},
+          {"member-tim", without(["crm.configure_mail"]), pending},
+          {"member-tim", without(["crm.configure_calendar"]), pending},
           {"member-tim", without(["crm.connected_accounts_of_member"]), pending},
           {"member-tim", member_capabilities(), Map.put(pending, "issued_at", 0)}
         ] do
@@ -204,7 +226,8 @@ defmodule CrmWeb.OAuthControllerTest do
       exclude_private_events: true
     })
 
-    {conn, state} = start(conn)
+    :ok = Tokens.put(id, :google, %{access_token: "fixture"})
+    {conn, state} = start(conn, %{"reauthorize" => id})
     provider_stub()
     callback = ~p"/settings/accounts/callback/google?code=c1&state=#{state}"
     completed = conn |> recycle_session() |> get(callback)

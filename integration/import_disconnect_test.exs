@@ -111,7 +111,7 @@ defmodule Crm.Import.DisconnectRaceTest do
       operation: operation
     } do
       install(id, :success)
-      {:ok, pending} = AccountConnection.begin_oauth(actor, :google)
+      {:ok, pending} = AccountConnection.begin_oauth(actor, :google, %{"reauthorize" => id})
       parent = self()
 
       worker =
@@ -133,7 +133,7 @@ defmodule Crm.Import.DisconnectRaceTest do
               actor,
               :google,
               "code",
-              Map.put(pending, "verifier", "fixture"),
+              pending,
               "https://example.test/callback"
             )
           end)
@@ -172,6 +172,158 @@ defmodule Crm.Import.DisconnectRaceTest do
                  owner_id: actor.subject
                })
     end
+  end
+
+  for outcome <- [:install, :refuse] do
+    @tag outcome: outcome
+    test "manual and scheduled imports cannot race initial sharing before #{outcome}", %{
+      actor: actor,
+      id: id,
+      outcome: outcome
+    } do
+      choices = %{"target" => id, "mail" => "subject", "calendar" => "metadata"}
+      {:ok, pending} = AccountConnection.begin_oauth(actor, :google, choices)
+      if outcome == :refuse, do: reserve_calendar_key(actor, id, pending)
+      assert {:error, :not_connected} = AccountConnection.sync(actor, id)
+      parent = self()
+      handler = make_ref()
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      worker =
+        Task.async(fn ->
+          Sandbox.unboxed_run(Repo, fn ->
+            stub_oauth()
+            # Hold the last successful projection write open before installing credentials.
+            pause_at = if outcome == :install, do: 2, else: 1
+
+            :ok =
+              :telemetry.attach(
+                handler,
+                [:crm, :repo, :query],
+                &__MODULE__.pause_write/4,
+                {self(), parent, pause_at}
+              )
+
+            AccountConnection.complete(
+              actor,
+              :google,
+              "code",
+              pending,
+              "https://example.test/callback"
+            )
+          end)
+        end)
+
+      assert_receive {:projected, pid}, 5000
+      refute Tokens.connected?(id)
+      assert :ok = Crm.Import.Scheduler.perform(%Oban.Job{})
+
+      for kind <- ~w(mail calendar) do
+        assert :ok = Job.perform(%Oban.Job{args: %{"connected_account_id" => id, "kind" => kind}})
+      end
+
+      assert Sync.status(id) == %{}
+
+      assert {:ok, %{mail_visibility: :share_everything, calendar_visibility: :share_everything}} =
+               Crm.Accounts.Active.fetch(id)
+
+      manual =
+        Task.async(fn ->
+          Sandbox.unboxed_run(Repo, fn ->
+            send(parent, {:manual, backend()})
+            AccountConnection.sync(actor, id)
+          end)
+        end)
+
+      assert_receive {:manual, backend}, 5000
+      wait_until_blocked(backend, System.monotonic_time(:millisecond) + 3000)
+      send(pid, :resume)
+
+      if outcome == :refuse do
+        assert {:error, :stale_connection} = Task.await(worker)
+        assert {:error, :not_connected} = Task.await(manual)
+        refute Tokens.connected?(id)
+
+        assert {:ok,
+                %{mail_visibility: :share_everything, calendar_visibility: :share_everything}} =
+                 Crm.Accounts.Active.fetch(id)
+
+        assert Sync.status(id) == %{}
+        stub_oauth()
+        {:ok, retry} = AccountConnection.begin_oauth(actor, :google, choices)
+
+        assert {:ok, :queued} =
+                 AccountConnection.complete(
+                   actor,
+                   :google,
+                   "retry",
+                   retry,
+                   "https://example.test/callback"
+                 )
+      else
+        assert {:ok, :queued} = Task.await(worker)
+        assert {:ok, :queued} = Task.await(manual)
+      end
+
+      assert {:ok, %{mail_visibility: :subject, calendar_visibility: :metadata}} =
+               Crm.Accounts.Active.fetch(id)
+
+      assert Tokens.connected?(id)
+      disconnect(actor, id)
+    end
+  end
+
+  @doc false
+  @spec pause_write(list(), map(), map(), tuple()) :: :ok
+  def pause_write(_, _, %{query: query}, {pid, parent, pause_at}) when pid == self() do
+    if String.starts_with?(query, "INSERT INTO \"connected_accounts\"") do
+      count = Process.get(:projection_count, 0) + 1
+      Process.put(:projection_count, count)
+
+      if count == pause_at do
+        send(parent, {:projected, self()})
+        assert_receive :resume, 8000
+      end
+    end
+
+    :ok
+  end
+
+  def pause_write(_, _, _, _), do: :ok
+
+  defp wait_until_blocked(backend, deadline) do
+    assert System.monotonic_time(:millisecond) < deadline
+
+    case Repo.query!("SELECT cardinality(pg_blocking_pids($1)) > 0", [backend]).rows do
+      [[true]] -> :blocked
+      [[false]] -> wait_until_blocked(backend, deadline)
+    end
+  end
+
+  defp stub_oauth do
+    Req.Test.stub(Providers, fn conn ->
+      case conn.host do
+        "oauth2.googleapis.com" -> Req.Test.json(conn, %{"access_token" => "fixture"})
+        "www.googleapis.com" -> Req.Test.json(conn, %{"email" => "race@example.test"})
+      end
+    end)
+  end
+
+  defp reserve_calendar_key(actor, id, pending) do
+    key = pending["keys"]["crm.configure_calendar"]
+
+    assert {:ok, _} =
+             ContractCall.command(
+               actor,
+               "crm.configure_calendar",
+               %{
+                 connected_account_id: id,
+                 visibility: :share_everything,
+                 contact_policy: :as_participant_and_organizer,
+                 exclude_private_events: false
+               },
+               key
+             )
   end
 
   defp backend do

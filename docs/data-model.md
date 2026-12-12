@@ -44,8 +44,10 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **Only the owner changes an account**, and only the member who blocked a handle unblocks it
   (`actor_is`). Who connects or blocks is the credential's subject, supplied by the host, never sent.
 - **Another member sees an email or a meeting as much as its account shares**: everything, the
-  subject alone, or who and when; its owner sees all of it. Twenty's defaults stand until the owner
-  changes them: everything shared, people created from sent mail, private meetings imported.
+  email subject, or who and when. Its owner sees all of it. The opening event retains Twenty’s
+  defaults (everything shared, people created from sent mail, private meetings imported).
+  [Initial sign-in](operations.md#disconnect-and-pending-imports) sets both sharing levels
+  before the first sync.
 - **Disconnect freezes each channel’s sharing for existing history.** The active list drops
   the connection. The ordered account stream supplies the owner and final settings, including
   the original defaults for an untouched channel. A new connection has an independent history.
