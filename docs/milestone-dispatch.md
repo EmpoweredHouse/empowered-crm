@@ -144,6 +144,51 @@ A solo agent acts as lead. Link the issue in T3 with `link_issue` as well.
    a candidate awaiting review **In Review**. On restart reconcile abandoned claims first.
    A reviewer or resumed worker claims a fresh session. Never leave a waiting gate active.
 
+## Independent checks and scorecards
+
+The milestone dispatch event lists unique Growth IDs in `issues`. Each build, review
+and playtest event identifies its T3 run in `session`. Use a fresh, read-only Opus
+session for review and another for playtesting. Test the same SHA, including permission,
+failure and retry paths. For a nonvisual change exercise the API or applicable checks.
+On failure return specific reproduction steps and rerun both checks on the fix. At the
+third failed review or playtest in total, stop. A human can authorize a fresh round
+or stop the issue. No reviewer can approve their own build.
+
+Use `python3 scripts/factory.py score` with the following JSON shape on standard input.
+Replace each example with verified evidence. Put the result and supporting links on
+the issue and include the input as `card` in the handoff event after closing sessions.
+
+```json
+{
+  "acceptance": "criteria with observed results",
+  "checks": "passing tests and verification report",
+  "review": "independent review link",
+  "contract": "compatibility evidence or why unchanged",
+  "docs": "updated guide or why unchanged",
+  "recovery": "failure and recovery evidence",
+  "integration": "integrated build report",
+  "integratedSha": "<40 lowercase hex digits>",
+  "claims": [], "unresolved": [],
+  "evidence": {"ui": true, "desktop": "image link", "narrow": "image link",
+               "keyboard": "observed result", "pointer": "observed result"},
+  "ratings": {"correctness": 5, "maintainability": 4, "coverage": 5,
+              "design": 4, "efficiency": 3}
+}
+```
+
+For nonvisual work replace `evidence` with `{"ui":false,"reason":"why","log":"test link"}`.
+List every remaining active claim or unresolved finding. Both arrays must be empty.
+The independent reviewer rates each dimension from 0 (unacceptable) through 3 (meets
+requirements) to 5 (exemplary), with reasons in Linear. Rate design against the applicable
+interface or architectural requirements. The weighted score out of 100 is advisory.
+A high score cannot override a failed check. The lead opens every link and verifies results.
+
+For milestone handoff, supply `records` as the complete issue histories reconstructed from
+Linear for every dispatched ID. The validator replays them, checks exact coverage and rejects
+cards for another integrated SHA. Decision-only histories require the human decision instead.
+If integration changes, refresh the affected checks and record a new handoff for that revision.
+Keep earlier evidence in Linear and reconstruct the applicable history for each candidate.
+
 ## Prove the result on each issue
 
 Start with a failing example. Follow [Development](../DEVELOPMENT.md) and

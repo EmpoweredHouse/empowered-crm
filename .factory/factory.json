@@ -1,5 +1,7 @@
 {
   "version": 1,
+  "reviewLimit": 3,
+  "weights": {"correctness":35,"maintainability":20,"coverage":20,"design":15,"efficiency":10},
   "workers": {
     "foreman": {"model":"gpt-6.3-astra","effort":"high","task":"Coordinate Linear claims, resolve blockers and record decisions."},
     "architect": {"model":"gpt-6.3-astra","effort":"high","task":"Decompose scope and identify contract, replay and design risks."},
@@ -15,15 +17,17 @@
       "approval": {"worker":"foreman","requires":["human"],"to":{"pass":"dispatch","revise":"brief","stop":"halt"}},
       "dispatch": {"worker":"foreman","requires":["issues"],"to":{"pass":"integrate"}},
       "integrate": {"worker":"integrator","requires":["sha","checks"],"to":{"pass":"handoff","fail":"dispatch"}},
-      "handoff": {"worker":"foreman","requires":["sha","summary"],"to":{"pass":"gate"}},
+      "handoff": {"worker":"foreman","requires":["sha","summary","records"],"to":{"pass":"gate"}},
       "gate": {"worker":"foreman","requires":["human"],"to":{"pass":"done","revise":"brief","stop":"halt"}}
     },
     "issue": {
       "prepare": {"worker":"foreman","requires":["claims","brief","blockers"],"to":{"pass":"build","decision":"decision"}},
       "decision": {"worker":"architect","requires":["human"],"to":{"pass":"done","stop":"halt"}},
-      "build": {"worker":"builder","requires":["sha","tests"],"to":{"pass":"review"}},
-      "review": {"worker":"reviewer","requires":["sha","findings"],"to":{"pass":"handoff","fail":"build"}},
-      "handoff": {"worker":"foreman","requires":["sha","summary"],"to":{"pass":"done"}}
+      "build": {"worker":"builder","requires":["sha","tests","session"],"to":{"pass":"review"}},
+      "review": {"worker":"reviewer","requires":["sha","findings","session"],"to":{"pass":"playtest","fail":"build","limit":"escalate"}},
+      "playtest": {"worker":"playtester","requires":["sha","results","session"],"to":{"pass":"handoff","fail":"build","limit":"escalate"}},
+      "escalate": {"worker":"foreman","requires":["human"],"to":{"pass":"build","stop":"halt"}},
+      "handoff": {"worker":"foreman","requires":["sha","summary","card"],"to":{"pass":"done"}}
     }
   }
 }

@@ -50,3 +50,83 @@ class DispatchTest(unittest.TestCase):
                 self.advance("prepare", claims=claims, blockers=blockers, brief="v1")
         self.run["events"] = []
         self.assertEqual(self.advance("prepare", claims=["one"], blockers=[], brief="v1")["stage"], "build")
+
+
+class QualityTest(unittest.TestCase):
+    advance = DispatchTest.advance
+
+    def setUp(self):
+        self.spec = factory.load()
+        self.run = {**BASE, "flow": "issue", "issue": "GRO-53", "events": []}
+        self.advance("prepare", claims=["start"], blockers=[], brief="v1")
+        self.build()
+
+    def build(self):
+        self.advance("build", sha=SHA, tests="test log", session="builder")
+
+    def card(self):
+        return {
+            "acceptance": "criteria link", "checks": "checks link", "review": "review link",
+            "contract": "no change", "docs": "guide link", "integration": "build link", "integratedSha": SHA,
+            "recovery": "retry log", "claims": [], "unresolved": [],
+            "evidence": {"ui": True, "desktop": "image1", "narrow": "image2",
+                         "keyboard": "passed", "pointer": "passed"},
+            "ratings": dict.fromkeys(self.spec["weights"], 5),
+        }
+
+    def reviewed(self):
+        self.advance("review", sha=SHA, findings="review link", session="reviewer")
+        self.advance("playtest", sha=SHA, results="test link", session="tester")
+
+    def test_refuse_stale_review_and_self_review(self):
+        for sha, session in [(SHA, "builder"), ("b" * 40, "reviewer")]:
+            with self.assertRaises(ValueError):
+                self.advance("review", sha=sha, findings="review", session=session)
+            self.run["events"].pop()
+
+    def test_retry_limit_needs_human(self):
+        for attempt in range(3):
+            result = self.advance("review", "fail", sha=SHA, session="reviewer", findings="bug")
+            if attempt < 2:
+                self.build()
+        self.assertEqual(result["stage"], "escalate")
+        self.assertEqual(self.advance("escalate", human="decision")["stage"], "build")
+
+    def test_visual_handoff(self):
+        self.reviewed()
+        card = self.card()
+        result = self.advance("handoff", sha=SHA, summary="change", card=card)
+        self.assertEqual(result["stage"], "done")
+        self.assertEqual(result["quality"], 100)
+        for key in ["acceptance", "checks", "review", "recovery", "contract", "docs", "claims"]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                factory.score(self.spec, {**card, key: False})
+        for key in ["desktop", "narrow", "keyboard", "pointer"]:
+            with self.assertRaises(ValueError):
+                factory.score(self.spec, {**card, "evidence": {**card["evidence"], key: ""}})
+
+    def test_nonvisual_and_advisory_score(self):
+        card = self.card()
+        card["evidence"] = {"ui": False, "reason": "API only", "log": "test report"}
+        card["ratings"]["correctness"] = 0
+        self.assertEqual(factory.score(self.spec, card), 65)
+        card["ratings"]["correctness"] = True
+        with self.assertRaises(ValueError):
+            factory.score(self.spec, card)
+
+    def test_milestone_requires_every_issue_on_integrated_revision(self):
+        self.reviewed()
+        self.advance("handoff", sha=SHA, summary="change", card=self.card())
+        issue = self.run
+        self.run = {**BASE, "events": []}
+        self.advance("prepare", base=SHA, coordination="GRO-1")
+        self.advance("brief", brief="v1")
+        self.advance("approval", human="approval link")
+        self.advance("dispatch", issues=["GRO-53"])
+        self.advance("integrate", sha=SHA, checks="CI")
+        for records in [[], [issue, issue], [{**issue, "events": issue["events"][:-1]}]]:
+            with self.assertRaises(ValueError):
+                self.advance("handoff", sha=SHA, summary="summary", records=records)
+            self.run["events"].pop()
+        self.assertEqual(self.advance("handoff", sha=SHA, summary="summary", records=[issue])["stage"], "gate")
+        self.assertEqual(self.advance("gate", human="gate link")["stage"], "done")
