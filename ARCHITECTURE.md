@@ -294,8 +294,12 @@ log's form, and the columns its queries filter on beside it (`Crm.ReadModels`). 
 timeline are written in the transaction of the command that changes them, so a query sees a
 command's effect as soon as it returns, and `Crm.Supplier` decides uniqueness on them. The
 timeline (`timeline_activities`) is written after the commit, from every contract's events.
-Attachments' bytes are in `attachment_files` (`Crm.Attachments.FileStore`), beside their read
-model and deleted with it when an attachment, or what it is attached to, is destroyed for good.
+`Crm.Attachments.AttachmentsTable` locks candidate claims and checks
+[ownership](docs/data-model.md) in the destruction transaction. The unique index on
+`attachments.file_id` gives each claimed file exactly one owner. Only file IDs returned by
+the claim deletion reach `Crm.Attachments.FileStore` for removal from `attachment_files`.
+The projection omits the optional `reset/0` so EHOS refuses a rebuild that could replay
+byte deletion. A stale declaration needs separate reconciliation before recovery.
 `favorites` is no read model: each member's starred records, written by `Crm.Favorites`.
 
 People's details, correspondents' handles and what imported email and meetings say are personal

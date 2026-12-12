@@ -77,9 +77,9 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   unless it is restored (`process_manager :empty_trash` in each record contract); deleting it again
   starts the 30 days over. A member destroys one sooner with `destroy_*`. Thirty days is Twenty's
   number, and **awaits the process owner's confirmation**.
-- **Destroyed is gone.** A destroyed record leaves every read model, and every link to it goes with
-  it: its people work at no company, an opportunity loses its company or point of contact, notes
-  and tasks are no longer linked to it. The log keeps that it was destroyed. A destroyed person is
+- **Destroyed is gone.** A destroyed record leaves its read model. Its people work at no
+  company. An opportunity loses its company or point of contact. Notes and tasks lose
+  their links to it. The log keeps that it was destroyed. A destroyed person is
   also erased (`EhosContract.erase/3`), so their details are unreadable in the log too.
 
 - **A meeting file requires full meeting access and the relevant file grant.** The active
@@ -92,6 +92,11 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   `attach_file` claims them by `file_id` in the same transaction; its size and checksum are the
   stored file's, supplied by the host, so a file over 25 MB is refused whoever calls, and a file is
   claimed once. A file an upload left unclaimed is not attached to anything.
+- **A parent takes only its proven files with it.** Manual destruction and the trash
+  timer remove active and trashed claims only when both the target field and ID match.
+  A company can share an ID with a person or meeting without sharing its files. Uncertain
+  claims and bytes remain for reconciliation. They delay neither destruction nor person
+  erasure. Destroying an attachment directly still removes its claim and bytes.
 
 - **A widget shows what its viewer may read.** It names a list (`crm.list_*`), the list's own
   parameters and a field to group by, which `crm.dashboards` holds to the lists' declarations
@@ -158,7 +163,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   beside it** (`Crm.ReadModels`). A query answers exactly what the contract declares, and a table
   changes only when a query does. Rejected: a column per field, which would duplicate every
   value type in SQL.
-- **Links to a destroyed record are cleared in the transaction that destroys it**: the read models
+- **Verified links are cleared in the transaction that destroys the record**. The read models
   of opportunities, notes, tasks and attachments (with their files) take another context's
   `destroyed` delivered `:in_transaction`, which `mix ehos_contract.check` warns of
   (`in-transaction-across-contexts`), on purpose, so that no page ever shows a link to a record
@@ -175,6 +180,9 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   stream API has no limit, so the lookup reads at most 257 events through the engine schema
   and refuses histories longer than 256. Missing or ambiguous evidence cannot establish a
   target. The field proves neither parent existence nor access.
+  Under the append lock, each parent destruction checks at most 32 legacy claims for that
+  record ID in attachment ID order. This bounds history reads independently of typed
+  cleanup. Unchecked claims stay intact even if a separate lookup could resolve them.
   Inferring a kind from surviving parents can misclassify a file. Rebuilding the projection
   can delete bytes. Recovery does neither and leaves old rows untouched. Keep the column on
   rollback. Before using this evidence for access or deletion, reconcile all claims and files
