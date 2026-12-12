@@ -23,7 +23,12 @@ defmodule CrmWeb.Live.Files do
   and `id` the target itself.
   """
   @spec mount(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def mount(socket, field, id), do: socket |> setup(field, id) |> load()
+  def mount(socket, field, id) do
+    socket
+    |> setup(field, id)
+    |> attach_hook(:files, :handle_event, &handle_event/3)
+    |> load()
+  end
 
   @doc "Prepares uploads without reading files until the tab opens."
   @spec setup(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
@@ -32,7 +37,6 @@ defmodule CrmWeb.Live.Files do
     |> assign(:files_target, {field, id})
     |> assign(:files_trash, false)
     |> allow_upload(:file, accept: :any, max_entries: 1, max_file_size: FileStore.max_size())
-    |> attach_hook(:files, :handle_event, &handle_event/3)
   end
 
   @doc "Points the files at another target, as the meetings of a record do."

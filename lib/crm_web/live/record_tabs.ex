@@ -47,6 +47,7 @@ defmodule CrmWeb.Live.RecordTabs do
 
     socket
     |> assign(:tab_record, %{kind: kind, id: record_id})
+    |> assign(:denied_queries, MapSet.new())
     |> assign(:tab, tab)
     |> assign(:note_form, to_form(%{"title" => "", "body" => ""}, as: :note))
     |> assign(:task_form, to_form(%{"title" => "", "due" => ""}, as: :task))
@@ -58,18 +59,36 @@ defmodule CrmWeb.Live.RecordTabs do
 
   @doc "Reads the open tab's rows again."
   @spec load(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
-  def load(%{assigns: %{tab: nil}} = socket),
-    do:
-      assign(socket,
-        panel_actor: socket.assigns.actor,
-        panel_result: :denied,
-        denied_queries: MapSet.new()
-      )
+  def load(socket), do: socket |> read_tab() |> select_readable()
 
-  def load(%{assigns: %{tab: "files"}} = socket), do: Files.load(socket)
+  defp read_tab(%{assigns: %{tab: nil}} = socket),
+    do: assign(socket, panel_actor: socket.assigns.actor, panel_result: :denied)
 
-  def load(%{assigns: %{tab: tab, tab_record: %{id: id}}} = socket),
+  defp read_tab(%{assigns: %{tab: "files"}} = socket), do: Files.load(socket)
+
+  defp read_tab(%{assigns: %{tab: tab, tab_record: %{id: id}}} = socket),
     do: RecordPanel.load(socket, Map.fetch!(@queries, tab), %{record_id: id})
+
+  defp select_readable(%{assigns: %{tab: nil}} = socket), do: socket
+
+  defp select_readable(%{assigns: %{panel_result: :denied} = assigns} = socket) do
+    denied = deny_target(assigns)
+    socket = assign(socket, :denied_queries, denied)
+
+    case visible_tabs(assigns.panel_actor, denied) do
+      [{key, _, _} | _] -> open_tab(socket, key)
+      [] -> assign(socket, :tab, nil)
+    end
+  end
+
+  defp select_readable(socket), do: socket
+
+  # Meeting attachments and record files share a query but have different targets.
+  defp deny_target(%{tab: "files", files_target: {:calendar_event_id, _}} = assigns),
+    do: assigns.denied_queries
+
+  defp deny_target(assigns),
+    do: MapSet.put(assigns.denied_queries, Map.fetch!(@queries, assigns.tab))
 
   defp visible_tabs(actor, denied) do
     for {_, _, query} = tab <- @tabs,
@@ -147,7 +166,12 @@ defmodule CrmWeb.Live.RecordTabs do
     {:halt, socket |> result(ContractCall.command(socket, "crm.unlink_#{what}", input)) |> load()}
   end
 
-  def handle_event(_event, _params, socket), do: {:cont, socket}
+  def handle_event(event, params, socket) do
+    case Files.handle_event(event, params, socket) do
+      {:halt, updated} -> {:halt, select_readable(updated)}
+      {:cont, _} = next -> next
+    end
+  end
 
   defp open_tab(socket, "files") do
     %{kind: kind, id: id} = socket.assigns.tab_record

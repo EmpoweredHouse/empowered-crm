@@ -467,6 +467,9 @@ across reconnects and keep separate keys for the two commands.
 
 Company, person and opportunity tabs and standalone Files render an empty state only
 when the contract returns an empty list. A missing grant hides the tab or section.
-A refused refresh removes the previous rows. An ended session offers sign-in, and a
+A refused refresh drops stale rows and selects the first remaining readable tab.
+If none remain, the tab strip disappears. A meeting file refusal leaves the parent
+record’s Files tab available. Reload the page after a grant is restored to refresh
+previously refused tabs. An ended session offers sign-in, and a
 temporary failure offers **Try again**. Retry reads the open panel with a fresh actor
 and the server's target and trash selection. It never submits a form or repeats a command.

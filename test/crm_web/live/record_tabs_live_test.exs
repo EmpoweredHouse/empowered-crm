@@ -72,6 +72,8 @@ defmodule CrmWeb.RecordTabsLiveTest do
         view |> element("#tab-emails") |> render_click()
         refute has_element?(view, "#tab-emails")
         refute has_element?(view, "#tab-panel-emails")
+        assert has_element?(view, "#tab-timeline[aria-selected=true]")
+        assert has_element?(view, "#tab-panel-timeline")
         refute render(view) =~ "Review proposal"
         refute has_element?(view, "#retry-panel")
       end
@@ -117,6 +119,42 @@ defmodule CrmWeb.RecordTabsLiveTest do
     assert has_element?(view, "#tab-panel-tasks")
   end
 
+  test "a refusal on the last tab hides the strip", context do
+    member = signed_in(context.conn, "member-tim", ["crm.find_company", "crm.timeline"])
+    {:ok, view, _} = live(member, context.company)
+    mock_read("crm.timeline", :outside_scope)
+    view |> element("#tab-timeline") |> render_click()
+    refute has_element?(view, "#record-tabs")
+  end
+
+  test "a missing meeting does not hide the company's files", context do
+    {:ok, view, _} = live(signed_in(context.conn), context.company)
+
+    meeting = %{
+      calendar_event_id: Ecto.UUID.generate(),
+      title: "Review",
+      starts_at: ~U[2026-10-01 09:00:00Z],
+      participants: []
+    }
+
+    mock_meeting(meeting)
+    view |> element("#tab-meetings") |> render_click()
+    mock_read("crm.attachments_of_record", :not_found)
+    view |> element("#meeting-files-#{meeting.calendar_event_id}") |> render_click()
+    assert has_element?(view, "#tab-timeline[aria-selected=true]")
+    view |> element("#tab-files") |> render_click()
+    assert has_element?(view, "#files-empty")
+  end
+
+  test "a refused trash refresh selects a readable panel", context do
+    {:ok, view, _} = live(signed_in(context.conn), context.company)
+    view |> element("#tab-files") |> render_click()
+    mock_read("crm.attachments_of_record", :outside_scope)
+    view |> element("#files-trash") |> render_click()
+    refute has_element?(view, "#tab-files")
+    assert has_element?(view, "#tab-timeline[aria-selected=true]")
+  end
+
   test "a failed files read keeps the trash selection and retries without an upload", context do
     {:ok, view, _} = live(signed_in(context.conn), context.company)
     view |> element("#tab-files") |> render_click()
@@ -136,6 +174,13 @@ defmodule CrmWeb.RecordTabsLiveTest do
     refute has_element?(view, "#files")
     refute has_element?(view, "#upload-form")
     refute has_element?(view, "#files-empty")
+  end
+
+  defp mock_meeting(meeting) do
+    Hammox.expect(CrmWeb.RecordQueryMock, :read, fn _, "crm.meetings_of_record", _ ->
+      {:ok, [meeting]}
+    end)
+    |> Hammox.stub_with(CrmWeb.RecordQueryImpl)
   end
 
   defp mock_read(query, reason) do

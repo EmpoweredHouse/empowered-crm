@@ -7,13 +7,10 @@ defmodule CrmWeb.Live.RecordPanel do
   @spec load(Phoenix.LiveView.Socket.t(), String.t(), map()) :: Phoenix.LiveView.Socket.t()
   def load(socket, query, params) do
     {actor, result} = read(socket, query, params)
-    denied = Map.get(socket.assigns, :denied_queries, MapSet.new())
-    denied = if result == :denied, do: MapSet.put(denied, query), else: denied
 
     assign(socket,
       panel_actor: actor || Map.get(socket.assigns, :panel_actor, socket.assigns.actor),
-      panel_result: result,
-      denied_queries: denied
+      panel_result: result
     )
   end
 
