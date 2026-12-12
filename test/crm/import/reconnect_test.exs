@@ -4,7 +4,7 @@ defmodule Crm.Import.ReconnectTest do
   use Oban.Testing, repo: Crm.Repo
 
   alias Crm.Accounts.{Providers, RetainedHistory, Tokens}
-  alias Crm.Import.{Ids, Job, Run, Sync}
+  alias Crm.Import.{Ids, Job, Retry, Run, Sync}
   alias CrmWeb.{AccountConnection, ContractCall}
   alias EhosContract.{Actor, Key, Store}
 
@@ -264,6 +264,178 @@ defmodule Crm.Import.ReconnectTest do
     assert pending_refs(id) == []
   end
 
+  @consumer "9188040d-6c67-4c5b-b112-36a304b66dad"
+  @object "00000000-0000-0000-1234-56789abcdef0"
+
+  test "Microsoft personal tenant accepts identical opaque object IDs" do
+    Crm.ProviderFixture.stub(@address, @object, %{}, @consumer)
+    assert {:ok, :queued} = microsoft_sign_in()
+    [account] = accounts()
+    assert {:ok, _} = Run.start(account.connected_account_id, :mail)
+  end
+
+  test "Microsoft personal tenant refuses a Graph ID matching only the object suffix" do
+    profile = %{"id" => "123456789abcdef0", "mail" => @address}
+    Crm.ProviderFixture.stub(@address, @object, %{"/v1.0/me" => profile}, @consumer)
+    assert {:error, :invalid_issuer} = microsoft_sign_in()
+    assert accounts() == []
+    refute_enqueued(worker: Job)
+  end
+
+  for status <- [404, 410] do
+    @status status
+    test "Graph retry checks sent items after inbox #{status} and records the clarified copy once" do
+      {a, b} = reconnect(:microsoft, :mail, :metadata, :share_everything)
+      sync(b, :mail, ["moved"])
+      assert [_] = pending_refs(b)
+
+      graph_retry(b, fn
+        "inbox", "moved" -> @status
+        "sentitems", "moved" -> Map.put(outlook("resolved"), "id", "moved")
+      end)
+
+      assert bindings([a, b], :mail, "moved") == [{b, :everything}]
+      assert pending_refs(b) == []
+    end
+  end
+
+  for status <- [401, 403, 429] do
+    @status status
+    test "Graph #{status} stops the entire retry pass without losing untried work" do
+      {_, b} = reconnect(:microsoft, :mail, :metadata, :share_everything)
+      sync(b, :mail, ["moved", "other-copy"])
+
+      graph_retry(b, fn "inbox", key ->
+        send(self(), {:attempt, key})
+        @status
+      end)
+
+      assert_received {:attempt, first}
+      refute_received {:attempt, _}
+
+      graph_retry(b, fn "inbox", key ->
+        send(self(), {:attempt, key})
+        Map.put(outlook("resolved"), "id", key)
+      end)
+
+      assert_received {:attempt, second}
+      assert first != second
+      assert pending_refs(b) == []
+    end
+  end
+
+  test "ambiguous and unavailable references park sealed, while another delta can clarify one" do
+    {a, b} = reconnect(:microsoft, :mail, :metadata, :share_everything)
+    sync(b, :mail, ["moved", "other-copy"])
+
+    for _ <- 1..4 do
+      graph_retry(b, fn
+        "inbox", "moved" ->
+          send(self(), :ambiguous)
+          outlook("moved")
+
+        "inbox", "other-copy" ->
+          send(self(), :missing)
+          404
+
+        "sentitems", "other-copy" ->
+          410
+      end)
+    end
+
+    for _ <- 1..3 do
+      assert_received :ambiguous
+      assert_received :missing
+    end
+
+    refute_received :ambiguous
+    refute_received :missing
+    sync(b, :mail, ["moved", "new"])
+    assert bindings([a, b], :mail, "new") == [{b, :everything}]
+    assert bindings([a, b], :mail, "moved") == []
+    assert [%{"$eh" => "enc1"}, %{"$eh" => "enc1"}] = pending_refs(b)
+    sync(b, :mail, ["no-hint"])
+    assert bindings([a, b], :mail, "moved") == []
+    sync(b, :mail, ["clarified"])
+    assert bindings([a, b], :mail, "moved") == [{b, :everything}]
+    assert [_] = pending_refs(b)
+    given("crm.disconnect_account", %{connected_account_id: b})
+    assert pending_refs(b) == []
+  end
+
+  test "the eleventh reference gets a turn before a second pass over failed lookups" do
+    {_, id} = reconnect(:microsoft, :mail, :metadata, :share_everything)
+    keys = for n <- 1..11, do: "copy-#{n}"
+    sync(id, :mail, keys)
+
+    graph_retry(id, fn "inbox", key ->
+      send(self(), {:failed, key})
+      503
+    end)
+
+    tried =
+      for _ <- 1..10 do
+        assert_received {:failed, key}
+        key
+      end
+
+    refute_received {:failed, _}
+    [waiting] = keys -- tried
+
+    recover = fn "inbox", key ->
+      send(self(), {:recovered, key})
+      Map.put(outlook("resolved-#{key}"), "id", key)
+    end
+
+    graph_retry(id, recover)
+    assert_received {:recovered, first}
+    assert first == waiting
+    assert [_] = pending_refs(id)
+    graph_retry(id, recover)
+    assert pending_refs(id) == []
+    for key <- keys, do: assert(bindings([id], :mail, key) == [{id, :everything}])
+  end
+
+  test "erasure during a keyless fetch leaves the last committed cursor intact" do
+    id = authorized(:google, @address, "source-a")
+    sync(id, :calendar, [])
+    before = Sync.cursor(id, :calendar)
+
+    Req.Test.stub(Providers, fn conn ->
+      EhosContract.erase(:workspace_member, @owner.subject, actor: Actor.system(:mail_sync))
+      Req.Test.json(conn, %{"items" => [meeting("missing")], "nextSyncToken" => "unsafe"})
+    end)
+
+    assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+    assert Sync.cursor(id, :calendar) == before
+    assert pending_refs(id) == []
+  end
+
+  test "an empty replay cannot prove a keyless item resolved" do
+    id = authorized(:google, @address, "source-a")
+    sync(id, :calendar, ["missing"])
+    for _ <- 1..4, do: sync(id, :calendar, [])
+
+    assert [3] ==
+             Crm.Repo.all(
+               from r in "import_retries",
+                 where: r.connected_account_id == ^id,
+                 select: r.attempts
+             )
+
+    assert [%{"$eh" => "enc1"}] = pending_refs(id)
+  end
+
+  test "refusing to seal a reference after erasure returns an error" do
+    id = authorized(:google, @address, "source-a")
+    {:ok, run} = Run.start(id, :calendar)
+    {:ok, account} = Crm.Accounts.Active.fetch(id)
+    EhosContract.erase(:workspace_member, @owner.subject, actor: Actor.system(:mail_sync))
+    assert {:error, :subject_erased} = Retry.remember(run, account, [%{"page" => nil}])
+    assert pending_refs(id) == []
+    assert Sync.cursor(id, :calendar) == nil
+  end
+
   test "Microsoft requires a tenant and the same object at Graph and sign-in" do
     for overrides <- [
           %{"/token" => %{"access_token" => "fixture"}},
@@ -299,6 +471,30 @@ defmodule Crm.Import.ReconnectTest do
              %{}
 
     Req.Test.stub(Providers, fn _ -> flunk("erased owner reached provider") end)
+    assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
+  end
+
+  defp microsoft_sign_in do
+    AccountConnection.complete(
+      @owner,
+      :microsoft,
+      "code",
+      begin_flow(:microsoft),
+      "https://crm.example.test/callback"
+    )
+  end
+
+  defp graph_retry(id, response) do
+    Req.Test.stub(Providers, fn conn ->
+      ["v1.0", "me", "mailFolders", folder, "messages", key] = conn.path_info
+      body = if key == "delta", do: %{"value" => []}, else: response.(folder, key)
+
+      case body do
+        status when is_integer(status) -> Plug.Conn.send_resp(conn, status, "")
+        message -> Req.Test.json(conn, message)
+      end
+    end)
+
     assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
   end
 
@@ -490,7 +686,11 @@ defmodule Crm.Import.ReconnectTest do
       Map.put(outlook("backfill"), "id", "unseen")
       |> Map.put("receivedDateTime", "2023-01-01T00:00:00Z")
 
-  defp outlook("moved"), do: Map.put(outlook("known"), "id", "moved")
+  defp outlook("copy-" <> _ = key), do: Map.put(outlook("known"), "id", key)
+
+  defp outlook(key) when key in ["moved", "other-copy"], do: Map.put(outlook("known"), "id", key)
+  defp outlook("no-hint"), do: Map.delete(outlook("moved"), "internetMessageId")
+  defp outlook("clarified"), do: Map.put(outlook("resolved"), "id", "moved")
 
   defp outlook(key) do
     %{

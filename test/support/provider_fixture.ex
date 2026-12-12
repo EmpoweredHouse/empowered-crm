@@ -27,9 +27,8 @@ defmodule Crm.ProviderFixture do
     )
   end
 
-  @spec stub(String.t(), String.t(), map()) :: :ok
-  def stub(address, source, overrides \\ %{}) do
-    tid = @tenant
+  @spec stub(String.t(), String.t(), map(), String.t()) :: :ok
+  def stub(address, source, overrides \\ %{}, tid \\ @tenant) do
     encode = fn value -> Base.url_encode64(Jason.encode!(value), padding: false) end
 
     claims = %{

@@ -101,15 +101,31 @@ defmodule Crm.Import.Job do
     seen = items |> Enum.filter(&Retry.readable?/1) |> MapSet.new(& &1.provider_id)
 
     Enum.reduce_while(refs, :ok, fn ref, _ ->
-      case retry_one(run, credentials, ref, seen) do
+      case attempt(run, credentials, ref, seen) do
         :ok -> {:cont, :ok}
+        :stop -> {:halt, :ok}
         error -> {:halt, error}
       end
     end)
   end
 
+  defp attempt(run, credentials, ref, seen) do
+    case Retry.claim(run, ref) do
+      {:ok, true} -> retry_one(run, credentials, ref, seen)
+      {:ok, false} -> :ok
+      error -> error
+    end
+  end
+
   defp retry_one(run, credentials, %{"key" => key}, seen) do
-    if key in seen, do: :ok, else: ingest(run, Retry.refetch(run, credentials, key))
+    if key in seen do
+      :ok
+    else
+      case Retry.refetch(run, credentials, key) do
+        {:ok, items} -> ingest(run, items)
+        {:error, reason} -> lookup_failure(reason)
+      end
+    end
   end
 
   defp retry_one(%{cursor: cursor}, _, %{"page" => cursor}, _), do: :ok
@@ -119,10 +135,19 @@ defmodule Crm.Import.Job do
       {:ok, items, _} ->
         process(run, Enum.reject(items, &(&1.provider_id in seen)), cursor, :replay)
 
-      _ ->
-        :ok
+      {:error, reason} ->
+        lookup_failure(reason)
     end
   end
+
+  # A lookup failure leaves its reference sealed. Stop account-wide failures
+  # before another request, preserving the already persisted delta.
+  defp lookup_failure(:not_connected), do: {:error, :not_connected}
+
+  defp lookup_failure(reason) when reason in [:unauthorized, :rate_limited, {:http, 403}],
+    do: :stop
+
+  defp lookup_failure(_), do: :ok
 
   defp process(run, items, cursor, mode \\ :delta) do
     {keyed, missing} = Enum.split_with(items, &Retry.readable?/1)
@@ -137,11 +162,12 @@ defmodule Crm.Import.Job do
     with :ok <- batches(run, keyed, {:contacts, mode}), do: batches(run, keyed, {:record, mode})
   end
 
-  defp page(run, cursor, missing) do
+  # Without a key we cannot prove which item a changed page used to contain.
+  defp page(_, _, []), do: {:ok, :saved}
+
+  defp page(run, cursor, _missing) do
     Run.write(run, fn account ->
-      ref = %{"page" => cursor}
-      if missing == [], do: Retry.resolve(run, [ref]), else: Retry.remember(run, account, [ref])
-      {:ok, :saved}
+      with :ok <- Retry.remember(run, account, [%{"page" => cursor}]), do: {:ok, :saved}
     end)
   end
 
@@ -171,9 +197,25 @@ defmodule Crm.Import.Job do
   end
 
   defp apply_batch({pass, mode}, run, account, batch) do
-    classified = History.classify(account, run.kind, batch, mode)
+    classified = History.classify(account, run.kind, batch, mode) |> retain_uncertain(run)
     kept = for {item, :keep} <- classified, do: item
     apply_items(pass, run, account, classified, kept)
+  end
+
+  # A missing secondary identifier cannot clarify a previous conflict.
+  # Mail normalizers fall back to the provider key when Message-ID is absent.
+  defp retain_uncertain(classified, run) do
+    incomplete = for {item, :keep} <- classified, missing_hint?(item), do: item.provider_id
+    held = Retry.unresolved(run, incomplete)
+
+    for {item, action} <- classified do
+      {item, if(item.provider_id in held, do: :defer, else: action)}
+    end
+  end
+
+  defp missing_hint?(item) do
+    hint = item[:header_message_id] || item[:ical_uid]
+    not is_binary(hint) or String.trim(hint) == "" or hint == item.provider_id
   end
 
   defp apply_items(:contacts, run, account, _, kept),

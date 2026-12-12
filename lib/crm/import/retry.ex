@@ -9,6 +9,8 @@ defmodule Crm.Import.Retry do
   alias Crm.Repo
   alias EhosContract.Personal
 
+  @limit 3
+
   @spec pending(Run.t()) :: {:ok, [map()]} | {:error, term()}
   def pending(run) do
     Run.write(run, fn account ->
@@ -16,7 +18,7 @@ defmodule Crm.Import.Retry do
 
       rows =
         Repo.all(
-          from r in query(run),
+          from r in eligible(run),
             order_by: [r.checked_at, r.digest],
             limit: 10,
             select: {r.digest, r.reference}
@@ -27,14 +29,36 @@ defmodule Crm.Import.Retry do
       retries =
         for {digest, sealed} <- rows, {:ok, ref} <- [open.(digest, subject, sealed)], do: ref
 
-      digests = Enum.map(rows, &elem(&1, 0))
-
-      Repo.update_all(from(r in query(run), where: r.digest in ^digests),
-        set: [checked_at: DateTime.utc_now()]
-      )
-
       {:ok, retries}
     end)
+  end
+
+  defp eligible(run), do: from(r in query(run), where: r.attempts < @limit)
+
+  # Reserve only the next attempt, under the same lock as disconnect. A
+  # concurrent run may already have resolved or parked it since selection.
+  @spec claim(Run.t(), map()) :: {:ok, boolean()} | {:error, term()}
+  def claim(run, ref) do
+    Run.write(run, fn _ ->
+      {count, _} =
+        Repo.update_all(from(r in eligible(run), where: r.digest == ^digest(run, ref)),
+          inc: [attempts: 1],
+          set: [checked_at: DateTime.utc_now()]
+        )
+
+      {:ok, count == 1}
+    end)
+  end
+
+  @spec unresolved(Run.t(), [String.t()]) :: MapSet.t()
+  def unresolved(_, []), do: MapSet.new()
+
+  def unresolved(run, keys) do
+    keyed = Map.new(keys, &{digest(run, %{"key" => &1}), &1})
+
+    from(r in query(run), where: r.digest in ^Map.keys(keyed), select: r.digest)
+    |> Repo.all()
+    |> MapSet.new(&Map.fetch!(keyed, &1))
   end
 
   @spec readable?(map()) :: boolean()
@@ -43,13 +67,19 @@ defmodule Crm.Import.Retry do
 
   def readable?(_), do: false
 
-  @spec remember(Run.t(), map(), [map()]) :: :ok
+  @spec remember(Run.t(), map(), [map()]) :: :ok | {:error, :subject_erased}
   def remember(_, _, []), do: :ok
 
   def remember(run, account, refs) do
     subject = {:workspace_member, account.owner_id}
     prepared = Personal.prepare(Repo, [subject])
-    {:ok, keys} = Personal.for_writing(Repo, prepared)
+
+    with {:ok, keys} <- Personal.for_writing(Repo, prepared) do
+      insert(run, subject, refs, keys)
+    end
+  end
+
+  defp insert(run, subject, refs, keys) do
     seal = Personal.sealer(keys, context(run))
 
     rows =
@@ -87,16 +117,17 @@ defmodule Crm.Import.Retry do
         where: r.connected_account_id == ^run.id and r.kind == ^to_string(run.kind)
       )
 
-  @spec refetch(Run.t(), Http.credentials(), String.t()) :: [map()]
+  @spec refetch(Run.t(), Http.credentials(), String.t()) :: {:ok, [map()]} | {:error, term()}
   def refetch(run, credentials, key) do
     path = URI.encode(key, &URI.char_unreserved?/1)
     {urls, params, headers, module} = lookup(run.provider, run.kind, path)
 
-    Enum.find_value(urls, [], fn url ->
+    Enum.find_value(urls, {:ok, []}, fn url ->
       case Http.get(credentials, url, params, headers) do
-        {:ok, %{"id" => ^key} = body} -> normalize(module, body)
+        {:ok, %{"id" => ^key} = body} -> {:ok, normalize(module, body)}
         {:error, :expired_cursor} -> nil
-        _ -> []
+        {:error, _} = error -> error
+        _ -> {:ok, []}
       end
     end)
   end

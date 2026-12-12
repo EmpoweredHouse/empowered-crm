@@ -52,7 +52,20 @@ Microsoft matches the tenant and object from the code exchange to Graph, then re
 inbox, sent folder and default calendar. The `profile` scope supplies the object claim.
 The issuer and resource IDs are sealed for the owner. Sign-in again requires both
 bindings to match. A channel without valid proof cannot start sync.
-For an older connection without proof, disconnect and connect anew.
+
+### Rolling out verified connections
+
+Pause imports and drain old workers before migrating. Deploy the new checks on every
+node before resuming imports. Existing retry rows start with zero counted attempts.
+Confirm the Microsoft client has the scopes above. For personal and organizational
+accounts the ID token object and Graph user ID must match exactly. A shared suffix,
+an address or a different representation cannot establish identity. If the check
+fails, verify the selected account and tenant and restart sign-in. Escalate a
+persistent mismatch without collecting tokens or profile data.
+
+Notify members that older connections without proof stop syncing even with working
+credentials. **Sign in again** cannot bind an old history. Have the member disconnect,
+connect anew and explicitly choose both sharing levels. Confirm each channel syncs.
 The old history remains readable under its existing policy. Never infer a binding from an
 address or backfill one over historical imports.
 
@@ -62,13 +75,44 @@ or cancels it. New items in the provider's sync window use the new choices regar
 age or thread. A matching Message-ID or calendar UID under another key suggests a copy
 but cannot prove one. Conflicting or missing evidence leaves a possible copy unshared.
 
+### Unresolved imports
+
 Before advancing the cursor, sync saves an owner-sealed provider lookup key in
 `import_retries`, or the starting cursor when the provider omitted the key. It keeps no
-message or meeting content there. Each run retries up to ten references in turn,
-including on **Sync now**. A failed lookup stays pending. A successful sync can still
-have pending items. If the provider can no longer serve the item or page, the reference
-alone cannot reconstruct it. Disconnect clears pending lookups. Owner erasure makes
-the sealed references unreadable.
+message or meeting content there. A refusal to seal leaves the cursor unchanged.
+Each run, including **Sync now**, considers up to ten references, least recently
+checked first. A fresh delta containing the same key or page counts as a check and
+avoids a second lookup. Each attempt is reserved before lookup, so a failed request
+or interrupted worker can consume a turn. An authorization failure or throttling stops
+the retry pass without charging untried references. The main sync can still succeed.
+
+After three checks a remaining reference is parked. It stays sealed and leaves the
+automatic queue. An unchanged conflict never restarts the counter. Count parked
+references by channel through authorized read-only monitoring, without opening them.
+
+```sql
+SELECT kind, count(*) AS parked
+FROM import_retries
+WHERE attempts >= 3
+GROUP BY kind;
+```
+
+These counts include page references and can include unreadable rows after erasure.
+They cannot tell how many messages or meetings are missing. Disconnect clears active
+and parked references. Owner erasure makes the sealed references unreadable.
+
+If access has expired, use **Sign in again** on the same verified account. Run
+**Sync now** for fresh changes. Neither action resets parked work. A later normal
+sync can resolve a keyed reference through a verified repeat or fresh evidence
+that clears the original conflict. A missing Message-ID or calendar UID alone cannot
+clear it. An empty or changed page cannot establish what happened to a keyless item,
+so its reference remains even if a later page supplies importable records.
+
+Providers may never return an item again. A reference alone cannot reconstruct it.
+There is no manual release or force-retry command. For persistent ambiguity escalate
+the channel, counts and sync status to the CRM process owner for clarification.
+Leave the copy unshared pending an approved recovery path. Never edit counters,
+disconnect to force a replay or copy provider content into the report.
 
 Keep affected reads and imports disabled during recovery until all workers and readers
 enforce these checks. Preserve account streams, receipts and imported records. Never
