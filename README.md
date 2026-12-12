@@ -66,6 +66,23 @@ How a change is made, built and deployed, step by step: [DEVELOPMENT.md](DEVELOP
 The paths are under `deps/`, at the versions `mix.lock` holds, once `mix deps.get` has run.
 <!-- /ehos_app:readme -->
 
+## Dispatch a CRM milestone
+
+Open this checkout in T3 Code with access to the [CRM project in Linear](https://linear.app/empoweredhouse/project/crm-03b6567e089b/overview)
+and both model providers. Replace `A1` with the milestone code you want to start or resume.
+
+| Client | Command |
+| --- | --- |
+| Claude Code | `/dispatch-milestone A1` |
+| Codex | `$dispatch-milestone A1` |
+
+The lead reads current progress from Linear, uses Astra 6.3 High for decomposition and
+contract or design decisions, then publishes a brief. Each cleared issue gets a separate
+agent and a visible session marker. Opus 5.5 independently reviews Astra changes.
+Each issue gets a summary, test results and screenshots for UI changes. The lead stops
+at the next human decision. See [Milestone dispatch](docs/milestone-dispatch.md) for
+the full workflow.
+
 ## License
 
 See [LICENSE](LICENSE).
