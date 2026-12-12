@@ -156,6 +156,7 @@ This part of the file is the application's own. The installer wrote it once and 
 | The data model, and how Twenty's became it | [docs/data-model.md](docs/data-model.md) |
 | The web layer | [lib/crm_web/AGENTS.md](lib/crm_web/AGENTS.md), and Phoenix's rules in [docs/phoenix.md](docs/phoenix.md) |
 | Running the CRM without EHOS | [docs/local-development.md](docs/local-development.md) |
+| Linear progress, agent sessions and evidence | [Milestone dispatch](docs/milestone-dispatch.md) |
 | Writing Elixir and its tests | [docs/elixir.md](docs/elixir.md) |
 | What this application asked of the platform, and what changes here once it is fixed | [docs/platform-issues.md](docs/platform-issues.md) |
 
@@ -170,9 +171,11 @@ Each has a `CLAUDE.md` beside it that loads it: with a `CLAUDE.md` at the root, 
 a nested `AGENTS.md` only through one. A new nested `AGENTS.md` gets its `CLAUDE.md`, and a line
 here.
 
-## Boundaries
+## Mandatory Linear workflow
 
-<!-- What holds across the whole application, beyond EHOS's rules above: breaking it is a design change. -->
+Linear owns progress. Follow [Milestone dispatch](docs/milestone-dispatch.md). Brief first, then delegate
+each cleared issue to a separate Astra 6.3 or Opus 5.5 agent. Verify its active session on the
+issue before work and clear it on exit. Post tests, summary and UI screenshots. Honor human gates.
 
 ## Key patterns
 
@@ -193,8 +196,5 @@ here.
 
 ## Review-proven rules
 
-<!-- Empty until this application has a review history. Distil them from the `## Review`
-sections and review threads of its merged PRs: the defects reviews found again and again, and
-authors agreed with on sight. `/ehos-app:pre-pr-review` proposes one when a finding repeats, and
-looks for every rule here on purpose. Each rule is one bold sentence, then how to apply it, then
-the PRs it came from. Not style. -->
+<!-- With author agreement, add recurring defects from merged PR reviews. Give each rule
+a bold sentence, how to apply it and the PRs that found it. Exclude style and one-offs. -->
