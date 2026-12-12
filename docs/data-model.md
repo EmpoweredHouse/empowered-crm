@@ -140,6 +140,37 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   before that, a timeline written again, starts nothing. A schedule missed while the trigger did
   not run fires once, at its latest minute due, an hour back at most.
 
+## Directory search
+
+A member needs permission to search, list and open records of the requested kind on every
+page. [Crm.Authorizer](../lib/crm/authorizer.ex) asks EHOS for each decision up to the first
+refusal, including on direct API calls. Someone with only a shared record can still open it.
+The current grants apply to a whole kind. A restricted grant for any of the three calls
+refuses the search because a name supplies no record ID to authorize. Other kinds are
+independent. Changed grants take effect with the credential presented on the next request.
+
+Search returns only kind, ID and display name as label. An absent credential gets 401 and a
+denied search gets 403, with no records, counts or snippets. Active records need a nonblank
+name. Erasure clears the person's name, and email never substitutes for it. Search reads the
+current directory tables through separate result declarations, so no search index or copy of
+personal data needs rebuilding or erasing.
+
+The [company](../lib/crm/contracts/companies.ex) and [person](../lib/crm/contracts/people.ex)
+queries define the bounds and ranking. Omit the page to start at 1. Missing or mistyped
+parameters follow EHOS validation. Blank or overlong terms and out-of-range page numbers
+return an empty page without reading directory rows. PostgreSQL lowercases both sides using
+the `und-x-icu` collation, which the database must provide. Wildcards are literal. A short
+page ends traversal. Ties are stable while data and grants stay unchanged. Concurrent edits
+can move a result between pages. SQL bounds the rows decoded, though a substring search
+can still scan the directory.
+
+Phoenix filters the term, the endpoint clears the raw query string and redacts the Bandit
+span, and the bound search query disables Ecto logging. Clients, proxies and PostgreSQL
+operators must also keep request URLs and bind values out of logs. The
+[credentialed API tests](../test/crm_web/directory_search_api_test.exs) exercise the grants,
+output, lifecycle, page boundaries and log filtering. The two `reaction-without-scenario`
+warnings remain visible because the engine's scenario runner supplies no credential.
+
 ## What is not here yet
 
 - **Workflow steps that run code, call any URL or ask an AI**, and a drag-and-drop canvas: the

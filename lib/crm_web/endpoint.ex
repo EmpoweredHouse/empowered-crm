@@ -47,6 +47,8 @@ defmodule CrmWeb.Endpoint do
     plug Phoenix.Ecto.CheckRepoStatus, otp_app: :crm
   end
 
+  plug :protect_directory_search
+
   plug Phoenix.LiveDashboard.RequestLogger,
     param_key: "request_logger",
     cookie_key: "request_logger"
@@ -63,4 +65,19 @@ defmodule CrmWeb.Endpoint do
   plug Plug.Head
   plug Plug.Session, @session_options
   plug CrmWeb.Router
+
+  # Bandit starts its span before Phoenix filters parameters. Keep only the
+  # decoded scalar parameters EHOS reads, without the URL copy in request logs.
+  defp protect_directory_search(%{path_info: [_, _, _]} = conn, _opts) do
+    case Enum.map(conn.path_info, &URI.decode/1) do
+      ["api", "queries", name] when name in ["crm.search_companies", "crm.search_people"] ->
+        OpenTelemetry.Tracer.set_attribute(:"url.query", "[FILTERED]")
+        %{Plug.Conn.fetch_query_params(conn) | query_string: ""}
+
+      _ ->
+        conn
+    end
+  end
+
+  defp protect_directory_search(conn, _opts), do: conn
 end

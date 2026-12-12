@@ -1,0 +1,41 @@
+defmodule Crm.Authorizer do
+  @moduledoc """
+  A directory search requires the grant to search, list and open the records it names.
+  EHOS decides and records each check, including the first refusal.
+  """
+
+  @behaviour EhosContract.Authorizer
+
+  alias EhosContract.{Actor, Auth, Authorizer, Model}
+
+  @impl true
+  @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
+  def authorize(actor, %{kind: :query, capability: "crm.search_companies"} = request),
+    do: search(actor, request, "company_id", "crm.list_companies", "crm.find_company")
+
+  def authorize(actor, %{kind: :query, capability: "crm.search_people"} = request),
+    do: search(actor, request, "person_id", "crm.list_people", "crm.find_person")
+
+  def authorize(actor, request), do: Auth.authorize(actor, request)
+
+  defp search(actor, request, dimension, list, find) do
+    declared = Model.capabilities(request.contract)
+
+    with :ok <- check(actor, request, dimension, declared),
+         :ok <- check(actor, %{request | capability: list}, dimension, declared) do
+      check(actor, %{request | capability: find}, dimension, declared)
+    end
+  end
+
+  # No ID is supplied by a name search. EHOS refuses a missing value for a scoped
+  # request. Never pass a restricted credential as an unrestricted request, even
+  # when the directory contract does not yet declare that scope.
+  defp check(actor, request, dimension, declared) do
+    unrestricted =
+      is_nil(request.scope) and match?(%{kind: :query, scope: nil}, declared[request.capability]) and
+        not Map.has_key?(actor.scopes, request.capability)
+
+    scope = if unrestricted, do: nil, else: {dimension, nil}
+    Auth.authorize(actor, %{request | scope: scope})
+  end
+end
