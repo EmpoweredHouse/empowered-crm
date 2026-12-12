@@ -477,10 +477,17 @@ storage before sending the form and removes only that token on confirmation.
 Reconnecting restores both pending steps without issuing a command. Switch between
 Notes and Tasks to finish each one. After a lost reply, retry with the original
 details. LiveView recovers the visible form on reconnect. A full reload can require
-re-entry because neither token contains form text. Phoenix filters note parameters
-and submission tokens from event logs. If the tab is closed or the token expires
+re-entry because neither token contains form text. Phoenix filters titles, bodies, due dates
+and submission tokens from event logs while retaining task and note IDs. If the tab is closed or the token expires
 after a day, check Notes or Tasks for the saved item and link it from its page
 before adding another.
+
+A refused first creation clears the browser’s pending token and leaves the fields
+available for correction. After a lost reply, the browser keeps the token until
+confirmation because the original creation may already have succeeded. Retrying
+cannot edit a saved item. If the create grant is lost before its receipt reaches
+the browser, check Tasks or Notes and link the existing item from its page with
+the link grant. A received creation receipt still supports **Retry link** directly.
 
 ## Reading a record tab
 

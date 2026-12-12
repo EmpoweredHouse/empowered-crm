@@ -290,9 +290,30 @@ defmodule CrmWeb.Live.RecordTabs do
 
       {:error, message} ->
         fields = if params == :retry, do: %{}, else: params
-        assign_form(socket, operation, submission, fields, message)
+
+        socket
+        |> assign_form(operation, submission, fields, message)
+        |> clear_refused_creation(operation, submission)
     end
   end
+
+  # A previous attempt may already have succeeded if its reply was lost.
+  defp clear_refused_creation(
+         socket,
+         operation,
+         %{created_id: nil, recovered?: false} = submission
+       ) do
+    push_event(socket, "record-submission", %{
+      operation: operation,
+      previous: submission.token,
+      pending: nil
+    })
+  end
+
+  defp clear_refused_creation(socket, _, _), do: socket
+
+  defp confirmation(operation, %{duplicate: true}, fields) when is_map(fields),
+    do: "This #{operation} was already saved. Retry edits were not applied."
 
   defp confirmation(operation, %{duplicate: true}, _),
     do: "This #{operation} link was already processed."
@@ -435,7 +456,9 @@ defmodule CrmWeb.Live.RecordTabs do
         <p class="font-medium">
           {String.capitalize(@operation)} saved. Link to this record unconfirmed.
         </p>
-        <p class="text-fg-secondary">{@form.message}</p>
+        <p class="text-fg-secondary">
+          {@form.message || "Check the record before retrying the link."}
+        </p>
         <.link
           :if={ContractCall.can?(@actor, "crm.find_#{@operation}")}
           navigate={@path}
@@ -451,9 +474,20 @@ defmodule CrmWeb.Live.RecordTabs do
         variant="primary"
       >Retry link</.button>
     </.panel>
+    <p
+      :if={
+        @form.submission.recovered? and is_nil(@form.submission.created_id) and
+          not can_write?(@actor, @operation)
+      }
+      id={"#{@operation}-recovery-help"}
+      role="status"
+    >
+      Your permissions changed. Check {String.capitalize(@operation)}s for the saved {@operation} before trying again. If you have link access, link it from its page.
+    </p>
     <.panel :if={is_nil(@form.submission.created_id) and can_write?(@actor, @operation)} class="p-4">
       <p :if={@form.submission.recovered?} id={"#{@operation}-unconfirmed"} role="status" class="mb-3">
-        We couldn't confirm your submission. Retry with the original details to check it without creating a duplicate.
+        The reply was interrupted. Check the list below or retry with the original details.
+        If the {@operation} was already saved, edits here won’t update it.
       </p>
       <p :if={@form.message} role="alert">{@form.message}</p>
       {render_slot(@inner_block)}

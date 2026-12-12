@@ -29,13 +29,46 @@ defmodule CrmWeb.RecordTaskLiveTest do
     assert [task] = ContractCall.rows(context.member, "crm.list_tasks")
 
     recovered = reconnect(context.member, context.path, token)
-    assert has_element?(recovered, "#task-unconfirmed")
+    assert has_element?(recovered, "#task-unconfirmed", "edits here won’t update it")
     assert submission(recovered) == token
     recovered |> form("#add-task", task: %{title: "Changed"}) |> render_submit()
     assert [^task] = ContractCall.rows(context.member, "crm.list_tasks")
     assert has_element?(recovered, "#record-task-#{task.task_id}", "Confirm renewal")
     refute has_element?(recovered, "#task-unconfirmed")
     assert_push_event recovered, "record-submission", %{previous: ^token, pending: nil}
+  end
+
+  test "lost creation reply and revoked create grant offer manual recovery", context do
+    view = tasks(context.member, context.path)
+    token = submission(view)
+    mock_refusal()
+    submit(view, token)
+    assert_received {:link, _, _}
+
+    limited = signed_in(context.conn, "member-tim", without(["crm.create_task"]))
+    restored = reconnect(limited, context.path, token)
+    refute has_element?(restored, "#add-task")
+    assert has_element?(restored, "#task-recovery-help", "Check Tasks")
+    submit(restored, token)
+    assert [task] = ContractCall.rows(limited, "crm.list_tasks")
+    assert task.company_ids == []
+  end
+
+  test "an expired submission cannot issue a command", context do
+    token = submission(tasks(context.member, context.path))
+    {:ok, state} = Phoenix.Token.decrypt(CrmWeb.Endpoint, "record submission v1", token)
+    expired = Phoenix.Token.encrypt(CrmWeb.Endpoint, "record submission v1", state, signed_at: 1)
+
+    assert {:error, "This submission is no longer valid."} =
+             RecordSubmission.submit(
+               get_session(context.member),
+               :task,
+               context.record,
+               expired,
+               %{"title" => "Call"}
+             )
+
+    assert ContractCall.rows(context.member, "crm.list_tasks") == []
   end
 
   test "a lost refusal recovers the first creation receipt before linking", context do

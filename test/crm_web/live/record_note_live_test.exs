@@ -30,6 +30,20 @@ defmodule CrmWeb.RecordNoteLiveTest do
     refute submission(recovered) == token
   end
 
+  for kind <- [:person, :opportunity] do
+    test "#{kind} recovers a lost reply without a second note", context do
+      {path, record} = target(unquote(kind))
+      context = %{context | path: path, record: record}
+      view = notes(context)
+      token = submission(view)
+      submit(view, token)
+      assert [note] = linked(context)
+      submit(reconnect(context, token), token)
+      assert [^note] = linked(context)
+      assert [_] = ContractCall.rows(context.member, "crm.list_notes")
+    end
+  end
+
   test "a refusal keeps the original title, body and submission for correction", context do
     view = notes(context)
     token = submission(view)
@@ -41,6 +55,7 @@ defmodule CrmWeb.RecordNoteLiveTest do
 
     submit(view, token)
     assert has_element?(view, "#tab-panel-notes [role=alert]", "Try again")
+    assert_push_event view, "record-submission", %{previous: ^token, pending: nil}
     assert has_element?(view, "#note_title[value=Renewal]")
     assert has_element?(view, "#note_body", "Confirm on Friday")
     assert submission(view) == token
@@ -48,6 +63,21 @@ defmodule CrmWeb.RecordNoteLiveTest do
     submit(view, token)
     assert [note] = linked(context)
     assert note.title == "Renewal"
+  end
+
+  test "a refusal during recovery preserves the original pending submission", context do
+    token = submission(notes(context))
+    recovered = reconnect(context, token)
+
+    Hammox.expect(RecordCommandMock, :command, fn _, "crm.create_note", _, _ ->
+      {:error, "Try again"}
+    end)
+    |> Hammox.stub_with(ContractCall)
+
+    submit(recovered, token)
+    assert has_element?(recovered, "#note-unconfirmed")
+    assert submission(recovered) == token
+    refute_push_event recovered, "record-submission", %{pending: nil}
   end
 
   test "a lost link refusal reuses the saved note and link key, then retries just the link",
@@ -140,13 +170,29 @@ defmodule CrmWeb.RecordNoteLiveTest do
   test "LiveView logs redact note fields and submission tokens" do
     params = %{
       "note" => %{"title" => "Renewal", "body" => "Confirm on Friday"},
+      "task" => %{"title" => "Call", "due" => "2026-12-12"},
+      "note_id" => "note-1",
+      "task_id" => "task-1",
       "submission" => "opaque"
     }
 
     assert Phoenix.Logger.filter_values(params) == %{
-             "note" => "[FILTERED]",
+             "note" => %{"title" => "[FILTERED]", "body" => "[FILTERED]"},
+             "task" => %{"title" => "[FILTERED]", "due" => "[FILTERED]"},
+             "note_id" => "note-1",
+             "task_id" => "task-1",
              "submission" => "[FILTERED]"
            }
+  end
+
+  defp target(:person) do
+    id = given("crm.add_person", %{name: %{first_name: "Sam"}}, :person_id)
+    {~p"/people/#{id}", %{kind: :person, id: id}}
+  end
+
+  defp target(:opportunity) do
+    id = given("crm.create_opportunity", %{name: "Renewal"}, :opportunity_id)
+    {~p"/opportunities/#{id}", %{kind: :opportunity, id: id}}
   end
 
   defp linked(context),
