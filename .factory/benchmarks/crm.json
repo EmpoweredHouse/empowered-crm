@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "astra-high": {"model":"gpt-6.3-astra","effort":"high"},
+    "opus": {"model":"claude-opus-5-5","effort":"default"}
+  },
+  "tasks": {
+    "preview-company": {
+      "base":"39d66079d35160789a312340f33931479d9e1a47",
+      "prompt":"Fix the person preview when the linked company was added after the list loaded or is in the trash. Respect read permissions. Add regression tests.",
+      "acceptance":"An authorized viewer sees the current company name. A missing preview record leaves the list usable. An unauthorized viewer sees no protected data.",
+      "tests":["test/crm_web/live/people_live_test.exs","test/crm_web/live/companies_live_test.exs"]
+    },
+    "empty-list": {
+      "base":"ffa8be2903c821495765bd4d1242b646e856f467",
+      "prompt":"Keep a record preview visible when a filter empties its list. Distinguish deleted records and unavailable related people. Add regression tests.",
+      "acceptance":"The selected preview persists across an empty search. Deleted records show their state. Refused access never implies a company has zero people.",
+      "tests":["test/crm_web/live/companies_live_test.exs","test/crm_web/live/people_live_test.exs"]
+    }
+  }
+}

@@ -87,6 +87,23 @@ Each issue gets a summary, test results and screenshots for UI changes. The lead
 at the next human decision. See [Milestone dispatch](docs/milestone-dispatch.md) for
 the full workflow.
 
+### Check the workflow locally
+
+Both commands use the stage definitions in `.factory/factory.json`. The lead checks
+the next stage against Linear history. Before each build, the factory requires a documented
+no-impact assessment or a reviewed contract revision with passing EHOS checks and any
+required process-owner approval. Independent review, playtesting and a scorecard
+precede handoff. Three failed checks across review and playtesting require human input.
+
+```sh
+python3 scripts/factory.py validate
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/benchmark.py plan
+```
+
+These commands run offline and start no agents. The benchmark plan needs Git history.
+See [Milestone dispatch](docs/milestone-dispatch.md) for replay, scorecards and benchmark reports.
+
 ## License
 
 See [LICENSE](LICENSE).

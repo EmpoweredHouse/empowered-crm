@@ -1,0 +1,195 @@
+"""Replay Linear history or authorize a build from a verified Git checkout."""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from contract_gate import ContractGate, STRUCTURED, authorize, filled, require, run_checks, verify_graph
+
+ROOT = Path(__file__).resolve().parents[1] / ".factory"
+TERMINALS = {"done", "halt"}
+
+
+def validate(spec):
+    require(spec["version"] == 1 and set(spec["flows"]) == {"milestone", "issue"},
+            "unsupported definition")
+    require(type(spec["reviewLimit"]) is int and spec["reviewLimit"] > 0, "invalid retry limit")
+    weights = spec["weights"]
+    require(all(type(w) is int and w > 0 for w in weights.values()) and sum(weights.values()) == 100,
+            "weights must total 100")
+    for worker in spec["workers"].values():
+        require(filled(worker["model"]) and filled(worker["task"]), "invalid worker")
+    verify_graph(spec["flows"]["issue"])
+    for name, stages in spec["flows"].items():
+        require("prepare" in stages and not TERMINALS.intersection(stages), name)
+        reachable = {"prepare"}
+        exits = {"done"}
+        for stage, rule in stages.items():
+            require(rule["worker"] in spec["workers"], f"unknown worker at {stage}")
+            fields = rule["requires"]
+            require(isinstance(fields, list) and fields and all(map(filled, fields)), stage)
+            require("pass" in rule["to"] and set(rule["to"].values()) <= stages.keys() | TERMINALS,
+                    f"invalid transition at {stage}")
+        for _ in stages:
+            for stage, rule in stages.items():
+                targets = set(rule["to"].values())
+                if stage in reachable:
+                    reachable.update(targets)
+                if targets & exits:
+                    exits.add(stage)
+        require(stages.keys() <= reachable & exits, f"unreachable or trapped stage in {name}")
+
+
+def load():
+    spec = json.loads((ROOT / "factory.json").read_text())
+    validate(spec)
+    return spec
+
+
+def score(spec, card):
+    for field in ("acceptance", "checks", "review", "recovery", "contract", "docs", "integration"):
+        require(filled(card.get(field)), f"missing evidence for {field}")
+    require(re.fullmatch("[0-9a-f]{40}", card.get("integratedSha", "")), "missing integrated SHA")
+    require(card.get("claims") == [], "close outstanding sessions before handoff")
+    require(card.get("unresolved") == [], "open acceptance items or review findings")
+    evidence = card["evidence"]
+    require(type(evidence["ui"]) is bool, "declare whether UI changed")
+    fields = ("desktop", "narrow", "keyboard", "pointer") if evidence["ui"] else ("reason", "log")
+    for key in fields:
+        require(filled(evidence.get(key)), f"missing {key} evidence")
+    ratings = card["ratings"]
+    require(ratings.keys() == spec["weights"].keys(), "missing or unknown rating")
+    require(all(type(v) is int and 0 <= v <= 5 for v in ratings.values()), "expected ratings 0–5")
+    return sum(ratings[k] * weight for k, weight in spec["weights"].items()) / 5
+
+
+def next_stage(spec, run):
+    code = run["milestone"]
+    require(re.fullmatch(r"[A-Z]+[0-9]+", code) and run["branch"] == "milestone/" + code.lower(),
+            "expected one milestone and its dedicated branch")
+    flow = run["flow"]
+    if flow == "issue":
+        require(re.fullmatch(r"GRO-[1-9][0-9]*", run["issue"]), "invalid Growth issue")
+    gate = ContractGate()
+    stages = spec["flows"][flow]
+    stage = "prepare"
+    candidate = None
+    failures = 0
+    sessions = set()
+    quality = None
+    issues = set()
+    require(isinstance(run["events"], list), "events must be ordered")
+    for event in run["events"]:
+        require(stage in stages and event["stage"] == stage, f"expected {stage}")
+        rule = stages[stage]
+        outcome = event["outcome"]
+        require(outcome != "limit", "limit is automatic")
+        require(outcome in rule["to"], f"invalid outcome at {stage}")
+        for key in rule["requires"]:
+            if flow == "issue" and key in STRUCTURED.get(stage, ()):
+                continue
+            if key == "issues":
+                ids = event[key]
+                require(isinstance(ids, list) and ids and len(set(ids)) == len(ids)
+                        and all(re.fullmatch(r"GRO-[1-9][0-9]*", i) for i in ids),
+                        "expected unique Growth issue IDs")
+                issues.update(ids)
+                continue
+            if key == "records":
+                check_records(spec, run, issues, candidate, event[key])
+                continue
+            if key == "card":
+                quality = score(spec, event[key])
+                continue
+            if key == "claims":
+                claims = event.get(key)
+                require(isinstance(claims, list) and len(claims) == 1 and filled(claims[0]),
+                        "exactly one verified claim required")
+                continue
+            if key == "blockers":
+                require(event.get(key) == [], "unresolved dependencies")
+                continue
+            require(filled(event.get(key)), f"{stage} needs {key}")
+            if key in ("base", "sha"):
+                require(re.fullmatch("[0-9a-f]{40}", event[key]), "full SHA required")
+        if flow == "issue":
+            gate.apply(event)
+        if stage in ("integrate", "build"):
+            candidate = event["sha"]
+        elif stage in ("review", "playtest", "handoff"):
+            require(event["sha"] == candidate, "stale candidate")
+        if stage == "build":
+            sessions = {event["session"]}
+        if stage in ("review", "playtest"):
+            require(event["session"] not in sessions, "use a fresh independent session")
+            sessions.add(event["session"])
+            if outcome == "fail":
+                failures += 1
+                if failures >= spec["reviewLimit"]:
+                    outcome = "limit"
+        if stage == "escalate":
+            failures = 0
+        stage = rule["to"][outcome]
+    if stage in TERMINALS:
+        return {"stage": stage, "candidate": candidate, "quality": quality}
+    rule = stages[stage]
+    routes = dict(rule["to"])
+    if "limit" in routes:
+        escalation = routes.pop("limit")
+        if failures + 1 >= spec["reviewLimit"]:
+            routes["fail"] = escalation
+    checkpoint = gate.assignment() if stage == "build" else {}
+    return {"stage": stage, "candidate": candidate, "failures": failures, **rule, **checkpoint,
+            "to": routes,
+            **spec["workers"][rule["worker"]]}
+
+
+def check_records(spec, run, issues, candidate, records):
+    require(isinstance(records, list) and len(records) == len(issues), "missing or duplicate issue")
+    seen = set()
+    for record in records:
+        require(record["flow"] == "issue" and record["milestone"] == run["milestone"],
+                "wrong issue scope")
+        require(next_stage(spec, record)["stage"] == "done", "unfinished issue")
+        last = record["events"][-1]
+        if last["stage"] != "decision":
+            require(last["card"]["integratedSha"] == candidate, "stale integration evidence")
+        seen.add(record["issue"])
+    require(seen == issues, "issue list differs from dispatch")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["validate", "next", "score", "authorize"])
+    args = parser.parse_args()
+    try:
+        spec = load()
+        result = {"valid": True}
+        if args.command in ("next", "authorize"):
+            history = json.load(sys.stdin)
+            result = next_stage(spec, history)
+            if args.command == "authorize":
+                authorize(result)
+                if result["base"] != result["contractBase"]:
+                    run_checks()
+                    authorize(result)
+                result["authorized"] = True
+            elif result["stage"] == "build":
+                result = {"stage": "build", "authorized": False, "base": result["base"],
+                          "contractBase": result["contractBase"], "candidate": result["candidate"],
+                          "action": "Run authorize in the clean worker checkout before dispatch."}
+            elif result["stage"] == "review":
+                # Check the submitted build against the same checkpoint before review.
+                start = next_stage(spec, {**history, "events": history["events"][:-1]})
+                authorize({**start, "candidate": result["candidate"]})
+        elif args.command == "score":
+            result = {"quality": score(spec, json.load(sys.stdin))}
+        print(json.dumps(result, indent=2))
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"Dispatch refused: {exc}")
+
+
+if __name__ == "__main__":
+    main()

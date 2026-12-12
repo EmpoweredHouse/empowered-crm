@@ -67,6 +67,89 @@ repository instructions, test commands and return format. Children cannot rely o
 If scope changes, update the brief and affected issues before resuming. Split new independent
 work into linked issues. Keep it outside the current dispatch until cleared.
 
+## Replay the workflow
+
+Both clients use the CRM definition in `.factory/factory.json`. Run `python3 scripts/factory.py validate`
+before claiming work. The lead verifies the actual worktree with T3 and Git. From the
+dedicated worktree, reconstruct the milestone history and one history per issue from
+the coordination and issue comments. Start a new milestone with an empty history.
+
+```sh
+echo '{"flow":"milestone","milestone":"A1","branch":"milestone/a1","events":[]}' | python3 scripts/factory.py next
+```
+
+For issue work use `"flow":"issue"` and include `"issue":"GRO-53"`. The result names the
+next worker, instructions, evidence fields and allowed outcomes. Use the assigned worker
+as the default. The lead handles human responses. Supply a full lowercase Git SHA for
+`base` or `sha`. For issue preparation supply the live run references in `claims` (exactly one)
+and outstanding issue IDs in `blockers` (must be empty). Use nonempty evidence references
+for the other fields. For example, append
+`{"stage":"brief","outcome":"pass","brief":"coordination comment v1"}` after preparation.
+
+Before any transition, check evidence against the actual Linear issue and run `next` with
+the proposed event appended. On success record that event in Linear with the evidence.
+On refusal or missing evidence, stop the affected work, explain the blocker and resume
+from the last valid history. Never invent a pass. Use the existing approval reference
+for approved scope. Record a named human decision for each gate. A missing decision pauses
+the run. A recorded no-go ends it. Start issue histories after the approved dispatch list.
+Wait for every listed issue candidate before integration. Finish issue handoffs only after
+integration checks. A terminal stage never grants permission to merge or change Linear status
+without the acceptance and session checks below.
+
+History replay checks supplied records locally. The lead verifies identities, claims, dependency
+clearance, actual check results and human authority in the source systems. The CLI has no
+Linear credentials. Build authorization invokes local EHOS checks. CI runs `python3 -B -m unittest discover -s scripts`.
+
+## Contract checkpoint before every build
+
+Follow [Development](../DEVELOPMENT.md) and [the contract rules](../lib/crm/contracts/AGENTS.md).
+The lead records these issue events in order. Decision-only issues end at a human decision.
+A milestone go-ahead never replaces approval from the process owner. Stop if that owner
+is unknown and their approval is required.
+
+1. **impact** — Run `mix ehos_contract.view --details`. Record the issue starting commit
+   in `base` and explain the impact in `assessment`. Use `outcome: pass` with `changes: []`
+   only for work that leaves the contract unchanged. Otherwise use `outcome: change` and
+   list every applicable category in `changes`. See `OWNER` and `IMPACTS` in
+   `scripts/contract_gate.py`. Use `command` and `invariant` for new declarations.
+2. **specify** — Describe the proposal before editing. Record its versioned reference in
+   `proposal`, stored-event compatibility in `replay`, and the names of new `commands` and
+   `invariants` as arrays. Empty arrays mean none. Use `pass` to request approval.
+   Only use `internal` when no owner category applies. Commands, name, field or actor
+   changes to commands, publications, promises and deadlines require approval.
+3. **owner** — Record the same `proposal`, named process `owner` and `human` decision link.
+   Use `pass` only for explicit approval. Use `revise` to respecify or `stop` for no-go.
+4. **scenarios** — The architect changes the declaration and its scenarios before any
+   implementation. Record the approved `proposal`, author `session` and contract-only commit
+   `sha`. Map every new command to a passing scenario in `success` and every new invariant to
+   its refusal scenario in `rejected`. Supply empty objects if none apply. Include only
+   domain, contract, schema lock and contract test changes in this revision.
+5. **validate** — Record that same `sha`, the `report` link and actual integer exit codes
+   in `checks`. The keys `compile`, `contract`, `schema` and `scenarios` correspond to
+   `mix compile --warnings-as-errors`, `mix ehos_contract.check`, `mix ehos_contract.schema --check`
+   and `mix test test/crm/contracts`. All must exit zero for `pass`. If a check fails, stop
+   or use `revise` and repeat specification and applicable approvals. Never implement
+   a failing proposal to get past this checkpoint.
+6. **contract_review** — A separate reviewer checks the diff against the proposal, scenario
+   coverage and stored-event plan. Record their `session`, the same `sha` and `findings`.
+   Use `revise` for changes or `pass` to proceed to authorization.
+
+When `next` reports `build`, it withholds the worker assignment. From the clean worker
+checkout root, pass the same issue history to `python3 scripts/factory.py authorize`.
+Use the reviewed contract SHA (the assessed base for unchanged contracts) as HEAD on the
+first attempt and the preceding candidate on retry. The command checks ancestry, paths
+and contract drift, and reruns the four checks for changed contracts. Only exit zero
+with `authorized: true` releases the builder. Include the returned `contractBase` in
+every build event alongside the implementation SHA. Run `next` on that clean candidate
+to verify the contract still matches before review. Exercise each command through the
+credentialed API as [Testing](../TESTING.md) requires.
+
+If scope or the contract changes during implementation, stop, preserve the old history
+and start a new issue attempt from the original approved base with a fresh assessment.
+For older issues without an assessment, reconstruct the checkpoint from verified evidence
+or pause. The lead verifies the source of each approval and the accuracy of classification.
+The validator cannot authenticate those references or infer business intent from a diff.
+
 ## Route work by task
 
 | Assignment | Default model |
@@ -111,6 +194,51 @@ A solo agent acts as lead. Link the issue in T3 with `link_issue` as well.
    a candidate awaiting review **In Review**. On restart reconcile abandoned claims first.
    A reviewer or resumed worker claims a fresh session. Never leave a waiting gate active.
 
+## Independent checks and scorecards
+
+The milestone dispatch event lists unique Growth IDs in `issues`. Each build, review
+and playtest event identifies its T3 run in `session`. Use a fresh, read-only Opus
+session for review and another for playtesting. Test the same SHA, including permission,
+failure and retry paths. For a nonvisual change exercise the API or applicable checks.
+On failure return specific reproduction steps and rerun both checks on the fix. At the
+third failed review or playtest in total, stop. A human can authorize a fresh round
+or stop the issue. No reviewer can approve their own build.
+
+Use `python3 scripts/factory.py score` with the following JSON shape on standard input.
+Replace each example with verified evidence. Put the result and supporting links on
+the issue and include the input as `card` in the handoff event after closing sessions.
+
+```json
+{
+  "acceptance": "criteria with observed results",
+  "checks": "passing tests and verification report",
+  "review": "independent review link",
+  "contract": "compatibility evidence or why unchanged",
+  "docs": "updated guide or why unchanged",
+  "recovery": "failure and recovery evidence",
+  "integration": "integrated build report",
+  "integratedSha": "<40 lowercase hex digits>",
+  "claims": [], "unresolved": [],
+  "evidence": {"ui": true, "desktop": "image link", "narrow": "image link",
+               "keyboard": "observed result", "pointer": "observed result"},
+  "ratings": {"correctness": 5, "maintainability": 4, "coverage": 5,
+              "design": 4, "efficiency": 3}
+}
+```
+
+For nonvisual work replace `evidence` with `{"ui":false,"reason":"why","log":"test link"}`.
+List every remaining active claim or unresolved finding. Both arrays must be empty.
+The independent reviewer rates each dimension from 0 (unacceptable) through 3 (meets
+requirements) to 5 (exemplary), with reasons in Linear. Rate design against the applicable
+interface or architectural requirements. The weighted score out of 100 is advisory.
+A high score cannot override a failed check. The lead opens every link and verifies results.
+
+For milestone handoff, supply `records` as the complete issue histories reconstructed from
+Linear for every dispatched ID. The validator replays them, checks exact coverage and rejects
+cards for another integrated SHA. Decision-only histories require the human decision instead.
+If integration changes, refresh the affected checks and record a new handoff for that revision.
+Keep earlier evidence in Linear and reconstruct the applicable history for each candidate.
+
 ## Prove the result on each issue
 
 Start with a failing example. Follow [Development](../DEVELOPMENT.md) and
@@ -136,8 +264,57 @@ Mark **Done** only after integration and verification, or a recorded decision fo
 issues. Summarize the integrated revision, issue links, tests, gaps and recovery on the
 stage gate. Stop for a human go/no-go. Record that decision before advancing.
 
+## Historical benchmarks
+
+Run benchmarks separately from delivery. They never claim live issues, post to Linear,
+contact customers or authorize a change to model routing. The coordinator uses a full
+clone with history and Python 3.10 or later.
+
+```sh
+python3 -B scripts/benchmark.py plan
+python3 -B scripts/benchmark.py report < .plans/trials.json
+```
+
+The plan checks that each historical revision contains the named test files and prints
+one job per task and model setting in `.factory/benchmarks/crm.json`. These first two
+tasks come from CRM preview regressions. Add representative contract and integration
+tasks after real milestones ship. Keep the starting revision and acceptance cases fixed
+across variants. Run this procedure only when a benchmark is requested.
+
+1. For each job use an isolated disposable checkout at the exact base SHA with synthetic
+   data, separate test databases and identical time limits, tools and permissions. Verify
+   HEAD before starting. Keep the later solution, other workers' output and live credentials
+   out of the trial. Use a fresh T3 worker with the requested model and effort. For the
+   default setting use the provider default and record the effective configuration.
+2. Give the worker the prompt, acceptance criteria and verification command. Require
+   regression tests. Have an independent reviewer apply the same criteria to each result
+   without seeing the model name. Run the listed tests and check the UI against the same
+   design. Keep a sanitized evidence reference and the candidate revision. Record failures
+   and timeouts too. Never discard an unsuccessful trial to improve a result.
+3. Save a JSON array in ignored `.plans/trials.json`. For each trial copy all fields from
+   its `identity` object into a flat row and add the following observations.
+
+```json
+{
+  "accepted": true, "seconds": 300, "costUsd": null, "reviews": 1,
+  "interventions": 0, "defects": 0, "design": 4, "evidence": "trial report reference"
+}
+```
+
+These numbers illustrate the format. Measure seconds from worker start through final
+verification or timeout. Count review rounds, human interventions and defects discovered
+during a common follow-up period. Rate design fidelity from 0 to 5. Use null for unknown
+cost. The report requires one result per task and variant, including failures. First-pass
+acceptance means acceptance in one review. Cost per accepted task includes failed runs
+and stays unknown if any cost is missing or no trial passed. Compare like batches before
+proposing a routing change. Two UI examples alone cannot establish a general winner.
+
 ## Decisions
 
+- Keep the [Open Factory](https://github.com/warpdotdev/open-factory-spec) ideas of stages,
+  workers and matched trials in a CRM-specific JSON format. Python reads it without extra
+  dependencies. T3 executes assignments and Linear stores history, so a separate runtime
+  and a second progress database would duplicate those responsibilities.
 - A single lead updates Linear so parallel workers cannot independently advance the same
   gate. A visible issue claim lets people distinguish an active run from a queue for review.
 - Use explicit milestone dispatch and independent review from the
