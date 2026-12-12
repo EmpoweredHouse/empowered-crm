@@ -381,5 +381,8 @@ until it is updated or acknowledged ([TESTING.md](TESTING.md), "Dependency advis
 
 ## This application's notes
 
+The [CRM design](https://claude.ai/artifact/6dHBi9PYjZbTkJBEGt9yqw?sk=mHRSXAqG2ADp6jtQR8wpgw#play-8bdbed0b0908)
+is the source of truth for UI design decisions.
+
 What running this application takes beyond the template's cycle above (its secrets, its OAuth
 clients, its mail and egress) is in [docs/operations.md](docs/operations.md).
