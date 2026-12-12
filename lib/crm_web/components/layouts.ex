@@ -183,7 +183,13 @@ defmodule CrmWeb.Layouts do
             :for={link <- @navigation.links}
             class={link.key == :settings && "mt-auto border-t border-line-faint pt-2.5"}
           >
-            <.nav_link id={"nav-#{link.key}"} path={link.path} icon={link.icon} on={link.active?}>
+            <.nav_link
+              id={"nav-#{link.key}"}
+              path={link.path}
+              shortcut={link.shortcut}
+              icon={link.icon}
+              on={link.active?}
+            >
               {link.label}
             </.nav_link>
           </li>
@@ -250,6 +256,7 @@ defmodule CrmWeb.Layouts do
       <div class="flex min-w-0 flex-1 flex-col">
         <main
           id="workspace-page"
+          tabindex="-1"
           class="flex flex-1 flex-col [&_:focus]:scroll-mb-16 [&_table]:relative"
         >
           <header
@@ -313,6 +320,13 @@ defmodule CrmWeb.Layouts do
         Move focus
       </span>
       <.action_hint />
+      <span data-go-hint hidden class="space-x-1 max-sm:hidden">
+        <.key>G</.key><span>Go to…</span>
+      </span>
+      <span data-go-pending hidden role="status" class="space-x-1"><.key>G</.key><span>then…</span></span>
+      <span data-search-hint hidden class="space-x-1">
+        <.key>/</.key><span>Search</span>
+      </span>
       <button
         type="button"
         id="help-open"
@@ -336,7 +350,11 @@ defmodule CrmWeb.Layouts do
         <p class="mt-2 text-fg-secondary">
           After closing help, use Tab to move focus and Enter to activate a link or button.
         </p>
-        <ul class="mt-4 divide-y divide-line-faint">
+        <label class="mt-3 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+          <input type="checkbox" id="character-shortcuts" class="checkbox checkbox-sm" checked />
+          Enable character shortcuts in this browser
+        </label>
+        <ul class="mt-2 divide-y divide-line-faint">
           <li class="flex items-center justify-between py-3">
             Move forward
             <.key>Tab</.key>
@@ -346,7 +364,7 @@ defmodule CrmWeb.Layouts do
             <.key>Shift + Tab</.key>
           </li>
           <li class="has-[[hidden]]:hidden"><.action_hint expanded /></li>
-          <li class="flex items-center justify-between py-3">
+          <li data-character-help class="items-center justify-between py-3 [&:not([hidden])]:flex">
             Open help outside fields
             <.key>?</.key>
           </li>
@@ -354,7 +372,22 @@ defmodule CrmWeb.Layouts do
             Close help
             <.key>Esc</.key>
           </li>
+          <li data-search-hint hidden class="items-center justify-between py-3 [&:not([hidden])]:flex">
+            Search
+            <.key>/</.key>
+          </li>
         </ul>
+        <section data-destinations hidden class="mt-3 border-t border-line-faint pt-4">
+          <h3 class="font-semibold">Go to</h3>
+          <p class="mt-1 text-fg-secondary">Outside fields and dialogs, press G then a letter.</p>
+          <ul class="mt-3 grid gap-x-4 gap-y-2 min-[370px]:grid-cols-2"></ul>
+          <template>
+            <li class="flex items-center justify-between gap-2">
+              <span></span>
+              <.key>{""}</.key>
+            </li>
+          </template>
+        </section>
       </dialog>
     </footer>
     """
@@ -422,6 +455,7 @@ defmodule CrmWeb.Layouts do
 
   attr :id, :string, required: true
   attr :path, :string, required: true
+  attr :shortcut, :string, required: true
   attr :icon, :string, required: true
   attr :on, :boolean, default: false
   slot :inner_block, required: true
@@ -431,6 +465,7 @@ defmodule CrmWeb.Layouts do
     <.link
       id={@id}
       navigate={@path}
+      data-go-to={@shortcut}
       aria-current={if(@on, do: "page")}
       class={[
         "flex min-h-11 md:min-h-8 items-center gap-2.5 whitespace-nowrap rounded-md border px-2 text-[13px] transition-colors",

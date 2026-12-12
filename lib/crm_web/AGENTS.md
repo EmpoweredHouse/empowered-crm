@@ -121,6 +121,16 @@ rewrites it. Write this application's own rules below it.
   [ShortcutHelpLiveTest](../../test/crm_web/live/shortcut_help_live_test.exs) and run the
   [browser regression](../../integration/shortcut_help_test.js) on a local Workflows list
   with create access and a synthetic record.
+- **Character shortcuts share one handler.** [ShortcutHelp](../../assets/js/shortcut_help.js)
+  reads the permitted workspace links for both the Go to list and the second key after G.
+  A chord expires after 1.2 seconds. An invalid key, a focus change or navigation cancels it.
+  Removing an editor during composition restores shortcuts without requiring a window blur.
+  Help lets the member disable character shortcuts in this browser. When storage is unavailable
+  the choice lasts through live navigation until reload. Pointer Help and native Tab, Enter
+  and Escape remain available. Slash and its hints require a visible, enabled
+  `button#search-open[aria-haspopup=dialog]` that opens the search palette. The palette owns
+  that button and focus restoration. Run the [keyboard regression](../../integration/keyboard_navigation_test.js)
+  in a fresh signed-in browser on Workflows with all workspace grants.
 - **Settings keeps account and blocklist access independent.** Show only readable personal
   destinations and omit empty groups. A cancellation or connection failure while reading accounts,
   sync status, credential status or the blocklist leaves the other section usable.

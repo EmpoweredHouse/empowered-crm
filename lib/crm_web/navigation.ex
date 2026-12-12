@@ -30,6 +30,7 @@ defmodule CrmWeb.Navigation do
     [
       %{
         key: :companies,
+        shortcut: "c",
         label: "Companies",
         path: ~p"/companies",
         icon: "hero-building-office-2",
@@ -39,6 +40,7 @@ defmodule CrmWeb.Navigation do
       },
       %{
         key: :people,
+        shortcut: "p",
         label: "People",
         path: ~p"/people",
         icon: "hero-users",
@@ -48,6 +50,7 @@ defmodule CrmWeb.Navigation do
       },
       %{
         key: :opportunities,
+        shortcut: "o",
         label: "Opportunities",
         path: ~p"/opportunities",
         icon: "hero-currency-dollar",
@@ -57,6 +60,7 @@ defmodule CrmWeb.Navigation do
       },
       %{
         key: :tasks,
+        shortcut: "t",
         label: "Tasks",
         path: ~p"/tasks",
         icon: "hero-check-circle",
@@ -66,6 +70,7 @@ defmodule CrmWeb.Navigation do
       },
       %{
         key: :notes,
+        shortcut: "n",
         label: "Notes",
         path: ~p"/notes",
         icon: "hero-document-text",
@@ -75,6 +80,7 @@ defmodule CrmWeb.Navigation do
       },
       %{
         key: :dashboards,
+        shortcut: "d",
         label: "Dashboards",
         path: ~p"/dashboards",
         icon: "hero-chart-bar",
@@ -84,6 +90,7 @@ defmodule CrmWeb.Navigation do
       },
       %{
         key: :workflows,
+        shortcut: "w",
         label: "Workflows",
         path: ~p"/workflows",
         icon: "hero-bolt",
@@ -93,6 +100,7 @@ defmodule CrmWeb.Navigation do
       },
       %{
         key: :campaigns,
+        shortcut: "m",
         label: "Campaigns",
         path: ~p"/campaigns",
         icon: "hero-paper-airplane",
@@ -102,6 +110,7 @@ defmodule CrmWeb.Navigation do
       },
       %{
         key: :settings,
+        shortcut: "s",
         label: "Settings",
         path: ~p"/settings/accounts",
         icon: "hero-adjustments-horizontal",

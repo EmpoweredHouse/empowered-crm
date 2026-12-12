@@ -31,6 +31,29 @@ defmodule CrmWeb.ShortcutHelpLiveTest do
     end
   end
 
+  test "go-to shortcuts follow the member's list grants and either settings read", %{conn: conn} do
+    for grant <- ["crm.connected_accounts_of_member", "crm.blocklist_of_member"] do
+      reader =
+        signed_in(conn, "reader", [
+          grant,
+          "crm.list_people",
+          "crm.add_company",
+          "crm.find_company"
+        ])
+
+      {:ok, page, _} = live(reader, ~p"/people")
+      assert has_element?(page, "#shortcut-help #character-shortcuts[type=checkbox]")
+      assert has_element?(page, "#nav-people[data-go-to=p]")
+      assert has_element?(page, "#nav-settings[data-go-to=s]")
+      refute has_element?(page, "[data-go-to=c]")
+      refute has_element?(page, "#search-open")
+    end
+
+    {:ok, page, _} = live(signed_in(conn, "reader", []), ~p"/people")
+    refute has_element?(page, "[data-go-to]")
+    assert has_element?(page, "#help-open")
+  end
+
   test "a filtered preview takes priority until it closes and trash drops creation", %{conn: conn} do
     id = given("crm.add_company", %{name: "North"}, :company_id)
     {:ok, page, _} = live(signed_in(conn), ~p"/companies?q=North&preview=#{id}")

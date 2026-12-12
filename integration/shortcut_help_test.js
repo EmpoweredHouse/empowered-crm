@@ -43,6 +43,8 @@ module.exports = async function checkShortcutHelp(page) {
   await page.keyboard.press("Shift+?")
   await dialog.waitFor({state: "visible"})
   await page.keyboard.press("Shift+Tab")
+  await check(dialog.locator("#character-shortcuts"), "Open focused link")
+  await page.keyboard.press("Tab")
   await check(dialog.locator("#help-close"), "Open focused link")
   await dismiss()
   await check(row, "Open focused link")
