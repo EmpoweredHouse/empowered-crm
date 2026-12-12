@@ -11,7 +11,7 @@ defmodule Crm.Contracts.Messages do
   them. What another member sees of an email is its account's visibility.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.messages"
+  use EhosContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.messages"
 
   aggregate :message, "Email" do
     identity(:message_id)

@@ -11,10 +11,10 @@ config :logger, translator_inspect_opts: [limit: 0, printable_limit: 0]
 config :opentelemetry, traces_exporter: :none
 config :crm, CrmWeb.Health, port: 4001
 
-config :eh_os_contract,
+config :ehos_contract,
   applications: [:crm],
   repo: Crm.Repo,
-  authorizer: EhOsContract.Auth,
+  authorizer: EhosContract.Auth,
   supplier: Crm.Supplier
 
 config :crm, Oban,
@@ -94,7 +94,7 @@ config :logger, :default_formatter,
 config :phoenix, :json_library, Jason
 
 # Campaigns send through EHOS's mail API; the tests give a stand-in.
-config :crm, Crm.Campaigns.Sender, mailer: EhOsContract.Auth.Mail, links: CrmWeb.CampaignLinks
+config :crm, Crm.Campaigns.Sender, mailer: EhosContract.Auth.Mail, links: CrmWeb.CampaignLinks
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.

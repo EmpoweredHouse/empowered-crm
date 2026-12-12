@@ -6,7 +6,7 @@ defmodule Crm.Contracts.Opportunities do
   stages, and neither does this contract: an opportunity moves to any stage it is not in.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :pipeline, id: "crm.opportunities"
+  use EhosContract.Contract, domain: Crm.Domain, context: :pipeline, id: "crm.opportunities"
 
   consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
   consumes(Crm.Contracts.People, [:destroyed], as: [destroyed: :person_destroyed])

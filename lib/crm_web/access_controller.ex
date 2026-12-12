@@ -5,11 +5,11 @@ defmodule CrmWeb.AccessController do
 
   ehos_app wrote it as the application's first page that needs a person, and it is the
   application's own to change or remove, with its route and its test. It sits behind the
-  router's `:signed_in` pipeline (`EhOsContract.Auth.Session`), so a visitor is sent to sign in
+  router's `:signed_in` pipeline (`EhosContract.Auth.Session`), so a visitor is sent to sign in
   through EHOS and comes back to it. A person no role of the application is bound to never gets
   here: EHOS refuses them at sign-in.
 
-  The person is read as `EhOsContract.Auth.Session.actor/1` gives them, verified as a bearer
+  The person is read as `EhosContract.Auth.Session.actor/1` gives them, verified as a bearer
   credential is: the credential's opaque subject and its capabilities, which is all EHOS tells
   the application about them. Nothing of EHOS's tokens reaches the page.
   """
@@ -17,8 +17,8 @@ defmodule CrmWeb.AccessController do
 
   require Logger
 
-  alias EhOsContract.Actor
-  alias EhOsContract.Auth.Session
+  alias EhosContract.Actor
+  alias EhosContract.Auth.Session
 
   @doc "Shows the signed-in person their access."
   @spec show(Plug.Conn.t(), map()) :: Plug.Conn.t()
@@ -31,8 +31,8 @@ defmodule CrmWeb.AccessController do
         |> assign(:page_title, "Your access")
         |> assign(:subject, actor.subject)
         # What the `:signed_in` pipeline read, which a route outside it has not.
-        |> assign(:signed_in_at, get_in(conn.assigns, [:eh_os_contract_session, :auth_time]))
-        |> render(:show, access(actor, EhOsContract.Registry.contracts()))
+        |> assign(:signed_in_at, get_in(conn.assigns, [:ehos_contract_session, :auth_time]))
+        |> render(:show, access(actor, EhosContract.Registry.contracts()))
 
       # The sign-in ended between the pipeline and here. As the pipeline does: a browser's
       # navigation signs in again and comes back to this page, wherever the router serves it;
@@ -79,7 +79,7 @@ defmodule CrmWeb.AccessController do
           roles: [String.t()]
         }
   def access(%Actor{capabilities: held}, contracts) do
-    all = Enum.reduce(contracts, %{}, &Map.merge(&2, EhOsContract.Model.capabilities(&1)))
+    all = Enum.reduce(contracts, %{}, &Map.merge(&2, EhosContract.Model.capabilities(&1)))
 
     declared =
       for {name, %{kind: kind, roles: roles}} <- all, kind != :subscribe, into: %{} do

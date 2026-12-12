@@ -7,7 +7,7 @@ defmodule Crm.Supplier do
   writes in the transaction of the command that changes them.
   """
 
-  @behaviour EhOsContract.Supplier
+  @behaviour EhosContract.Supplier
 
   import Ecto.Query
 

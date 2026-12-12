@@ -31,7 +31,7 @@ defmodule Crm.Workflows.Runner do
   alias Crm.Contracts.Workflows.Events, as: E
   alias Crm.ReadModels
   alias Crm.Workflows.{Calls, Tables, Template}
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   @wait_for_event_limit 7 * 24 * 3600
 
@@ -314,7 +314,7 @@ defmodule Crm.Workflows.Runner do
 
   defp record(event, key) do
     {:ok, _} =
-      EhOsContract.record(Crm.Contracts.Workflows, event,
+      EhosContract.record(Crm.Contracts.Workflows, event,
         actor: Actor.system(:workflow),
         idempotency_key: key
       )

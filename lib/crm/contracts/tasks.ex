@@ -6,7 +6,7 @@ defmodule Crm.Contracts.Tasks do
   is restored. A link names exactly one record, and a task is linked to a record once.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.tasks"
+  use EhosContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.tasks"
 
   consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
   consumes(Crm.Contracts.People, [:destroyed], as: [destroyed: :person_destroyed])

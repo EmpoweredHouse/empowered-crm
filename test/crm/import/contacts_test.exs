@@ -5,7 +5,7 @@ defmodule Crm.Import.ContactsTest do
   alias Crm.Accounts.Tokens
   alias Crm.Import.{Contacts, Job}
   alias CrmWeb.ContractCall
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   @tim Actor.credential("member-tim", CrmWeb.LiveCase.member_capabilities())
 

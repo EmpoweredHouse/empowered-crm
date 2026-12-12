@@ -11,7 +11,7 @@ defmodule Crm.ReadModels do
 
   import Ecto.Query
 
-  alias EhOsContract.{Codec, Erased, Model}
+  alias EhosContract.{Codec, Erased, Model}
 
   @enforce_keys [:contract, :read_model, :table, :key]
   defstruct [:contract, :read_model, :table, :key, columns: &__MODULE__.no_columns/1]
@@ -28,7 +28,7 @@ defmodule Crm.ReadModels do
   def no_columns(_row), do: %{}
 
   @doc "The repo the engine and the read models write through."
-  def repo, do: EhOsContract.Config.fetch!(:repo)
+  def repo, do: EhosContract.Config.fetch!(:repo)
 
   @doc "Writes `row`, a map of the read model's fields, over whatever its key held."
   @spec put(t(), map()) :: :ok
@@ -113,7 +113,7 @@ defmodule Crm.ReadModels do
   event is dispatched with, or from the log's form of it, `"actor:<subject>"`, once read back.
   """
   @spec member(struct()) :: String.t() | nil
-  def member(%{__meta__: %{actor: %EhOsContract.Actor{kind: :credential, subject: subject}}}),
+  def member(%{__meta__: %{actor: %EhosContract.Actor{kind: :credential, subject: subject}}}),
     do: subject
 
   def member(%{__meta__: %{actor: "actor:" <> subject}}), do: subject

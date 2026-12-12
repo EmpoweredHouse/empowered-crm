@@ -12,7 +12,7 @@ defmodule Crm.Contracts.Campaigns do
   read from the directory: no address is in the log.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :campaigns, id: "crm.campaigns"
+  use EhosContract.Contract, domain: Crm.Domain, context: :campaigns, id: "crm.campaigns"
 
   aggregate :list, "List" do
     identity(:list_id, generated: :uuid)

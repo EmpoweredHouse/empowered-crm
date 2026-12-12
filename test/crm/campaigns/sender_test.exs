@@ -4,7 +4,7 @@ defmodule Crm.Campaigns.SenderTest do
 
   alias Crm.Campaigns.{Sender, TestMailer}
   alias CrmWeb.ContractCall
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   @tim Actor.credential("member-tim", CrmWeb.LiveCase.member_capabilities())
 
@@ -74,7 +74,7 @@ defmodule Crm.Campaigns.SenderTest do
     out = person("out@x.org")
 
     {:ok, _} =
-      EhOsContract.record(
+      EhosContract.record(
         Crm.Contracts.Campaigns,
         %Crm.Contracts.Campaigns.Events.Unsubscribed{person_id: out},
         actor: Actor.system(:recipient)

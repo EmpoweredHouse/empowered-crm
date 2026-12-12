@@ -15,7 +15,7 @@ defmodule CrmWeb.CampaignLinkController do
   alias Crm.Campaigns.Tables
   alias Crm.Contracts.Campaigns.Events, as: E
   alias CrmWeb.CampaignLinks
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   # A transparent image of one pixel.
   @pixel Base.decode64!("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
@@ -64,12 +64,12 @@ defmodule CrmWeb.CampaignLinkController do
       # clicks at once record one.
       {:ok, _} =
         Crm.Repo.transaction(fn ->
-          :ok = EhOsContract.Store.lock(Crm.Repo)
+          :ok = EhosContract.Store.lock(Crm.Repo)
 
           unless Crm.Repo.exists?(from_suppressions(d.person_id)),
             do:
               {:ok, _} =
-                EhOsContract.record(
+                EhosContract.record(
                   Crm.Contracts.Campaigns,
                   %E.Unsubscribed{person_id: d.person_id, campaign_id: d.campaign_id},
                   actor: Actor.system(:recipient)
@@ -88,7 +88,7 @@ defmodule CrmWeb.CampaignLinkController do
   defp delivery(id), do: Crm.ReadModels.get(Tables.deliveries(), id)
 
   defp record(event, key) do
-    EhOsContract.record(Crm.Contracts.Campaigns, event,
+    EhosContract.record(Crm.Contracts.Campaigns, event,
       actor: Actor.system(:recipient),
       idempotency_key: key
     )

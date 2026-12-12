@@ -8,7 +8,7 @@ defmodule Crm.Campaigns.Message do
 
   @link ~r/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)/
 
-  @doc "What `EhOsContract.Auth.Mail.deliver/1` sends, but the recipient."
+  @doc "What `EhosContract.Auth.Mail.deliver/1` sends, but the recipient."
   @spec build(map(), String.t(), module()) :: keyword()
   def build(campaign, delivery_id, links) do
     markdown = (campaign.body && Map.get(campaign.body, :markdown)) || ""

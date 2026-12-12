@@ -20,7 +20,7 @@ of the template rewrites it. Write this application's own conventions below it.
 The suite needs PostgreSQL, as `config/test.exs` configures it. `ehosctl verify` runs CI's gates
 with the test environment's dependencies alone: `mix.lock` up to date, the dependency audit (from
 `ehosctl` 0.29.0), formatting, a compile with warnings as errors, Credo where `mix.lock` has it
-(from `ehosctl` 0.28.0), the tests, `mix eh_os_contract.check`, the schema check and the manifest.
+(from `ehosctl` 0.28.0), the tests, `mix ehos_contract.check`, the schema check and the manifest.
 `mix precommit` runs the tests with warnings as errors, as it compiles.
 
 Dialyzer is not one of the gates. On a new project its first run builds a PLT for about a minute,
@@ -62,13 +62,13 @@ A contract is tested at three levels, cheapest first.
 
 1. **Its scenarios.** Every `scenario` in a contract is an example of its behaviour, and every
    invariant has a `rejected` one. A test file with
-   `use EhOsContract.ScenarioCase, contract: <Contract>` runs each scenario against the
+   `use EhosContract.ScenarioCase, contract: <Contract>` runs each scenario against the
    implementation, as a test of its own.
 2. **Its properties**, where a contract's state is worth exploring:
-   `use EhOsContract.PropertyCase, contract: <Contract>` folds generated histories and checks that
+   `use EhosContract.PropertyCase, contract: <Contract>` folds generated histories and checks that
    every command decides within the contract. It needs `{:stream_data, "~> 1.1", only: :test}`.
 3. **Its commands, as a caller reaches them**: through `/api`, with a credential.
-   `EhOsContract.Auth.Testing` gives a test a key the application trusts (`pin_keys: true` in
+   `EhosContract.Auth.Testing` gives a test a key the application trusts (`pin_keys: true` in
    `config/test.exs`) and `credential/2`, which issues a credential with the capabilities named. The pattern:
    - one test with a credential that holds the command's capability, which succeeds;
    - `assert_every_entry_refuses/2` over the contracts, which checks that every command refuses a
@@ -78,7 +78,7 @@ A contract is tested at three levels, cheapest first.
 Every append to the engine's log takes one lock, held for the sandbox's whole transaction, so a
 test that dispatches is `async: false`. `config/test.exs` sets `subscriptions: :manual`: reactions
 do not run on their own in tests, and a test that needs one drains it with
-`EhOsContract.Testing.drain/1`.
+`EhosContract.Testing.drain/1`.
 
 ## Tests the template wrote
 
@@ -134,9 +134,13 @@ replaces one. The `ehos-app:elixir` skill has the examples.
 - **API tests** use `CrmWeb.ApiCase` (`test/support/api_case.ex`): a member's credential and the
   calls through `/api`.
 - **Page tests** use `CrmWeb.LiveCase` (`test/support/live_case.ex`): `signed_in/3` puts a
-  session `EhOsContract.Auth.Testing.sign_in/3` made into the conn, with every member capability or
+  session `EhosContract.Auth.Testing.sign_in/3` made into the conn, with every member capability or
   `without/1` some; `given/3` sets records up through `CrmWeb.ContractCall`, as the pages do. A
   page test checks that the page renders for a person holding the capabilities, hides an action
   they lack, dispatches and shows the result, and shows a refused command's rule.
 - **The timeline is written after the commit**: a test that reads it calls
-  `EhOsContract.Testing.drain/0` first.
+  `EhosContract.Testing.drain/0` first.
+
+The development boot and local sign-in are checked outside ExUnit, in the actual development
+configuration: `python3 scripts/check_development.py` after `mix setup`, with the CRM stopped.
+[Local development](docs/local-development.md) describes its checks and local database effects.

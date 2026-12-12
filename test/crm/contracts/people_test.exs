@@ -1,3 +1,3 @@
 defmodule Crm.Contracts.PeopleTest do
-  use EhOsContract.ScenarioCase, contract: Crm.Contracts.People
+  use EhosContract.ScenarioCase, contract: Crm.Contracts.People
 end

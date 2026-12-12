@@ -1,3 +1,3 @@
 defmodule Crm.Contracts.AccountsTest do
-  use EhOsContract.ScenarioCase, contract: Crm.Contracts.Accounts
+  use EhosContract.ScenarioCase, contract: Crm.Contracts.Accounts
 end

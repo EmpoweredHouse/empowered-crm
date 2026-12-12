@@ -3,7 +3,7 @@ defmodule Crm.Accounts.Providers do
   Google's and Microsoft's OAuth, as the CRM signs a member's mailbox and calendar in: the page
   the browser is sent to, the code exchanged for tokens, a refresh token renewed, and the
   address the tokens belong to. Every call goes through EHOS's egress proxy
-  (`EhOsContract.Auth.Egress`), to the hosts `ehos.yaml` names. The clients' ids and secrets are
+  (`EhosContract.Auth.Egress`), to the hosts `ehos.yaml` names. The clients' ids and secrets are
   EHOS secrets, read in `config/runtime.exs`.
   """
 
@@ -132,7 +132,7 @@ defmodule Crm.Accounts.Providers do
     |> Keyword.merge(retry: false)
     |> Keyword.merge(options)
     |> Req.new()
-    |> EhOsContract.Auth.Egress.attach()
+    |> EhosContract.Auth.Egress.attach()
   end
 
   defp spec(:google), do: @google

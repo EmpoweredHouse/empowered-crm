@@ -8,7 +8,7 @@ defmodule Crm.Contracts.Timeline do
   no `createdBy` of its own.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.timeline"
+  use EhosContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.timeline"
 
   consumes(
     Crm.Contracts.Companies,

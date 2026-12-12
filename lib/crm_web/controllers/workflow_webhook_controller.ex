@@ -11,7 +11,7 @@ defmodule CrmWeb.WorkflowWebhookController do
 
   @doc "Triggers the workflow with the request's body."
   def trigger(conn, %{"id" => id}) do
-    actor = conn.assigns[:eh_os_contract_actor]
+    actor = conn.assigns[:ehos_contract_actor]
     payload = conn.body_params |> Map.drop(["id"]) |> Jason.encode!()
 
     case ContractCall.command(actor, "crm.trigger_workflow", %{workflow_id: id, payload: payload}) do

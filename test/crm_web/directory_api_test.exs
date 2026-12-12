@@ -129,7 +129,7 @@ defmodule CrmWeb.DirectoryApiTest do
       )
 
     assert {:ok, :erased} =
-             EhOsContract.erase(:person, id, actor: EhOsContract.Actor.system(:mail_sync))
+             EhosContract.erase(:person, id, actor: EhosContract.Actor.system(:mail_sync))
 
     assert %{"person_id" => ^id, "name" => nil, "emails" => nil} =
              row(query(token, "crm.find_person", %{person_id: id}))

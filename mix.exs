@@ -10,7 +10,7 @@ defmodule Crm.MixProject do
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
-      compilers: [:phoenix_live_view] ++ Mix.compilers() ++ [:eh_os_contract],
+      compilers: [:phoenix_live_view] ++ Mix.compilers() ++ [:ehos_contract],
       listeners: [Phoenix.CodeReloader],
       releases: [crm: [applications: [opentelemetry: :temporary]]]
     ]
@@ -54,14 +54,14 @@ defmodule Crm.MixProject do
       {:opentelemetry_phoenix, "~> 2.0"},
       {:opentelemetry_ecto, "~> 1.2"},
       {:logger_json, "~> 7.0"},
-      {:eh_os_contract_auth, "~> 0.12.0",
-       github: "EmpoweredHouse/eh-os-contract",
-       sparse: "packages/eh_os_contract_auth",
-       ref: "412f0cfac338a417c6868cd842d4e0d70adbe16b"},
-      {:eh_os_contract, "~> 0.14.0",
-       github: "EmpoweredHouse/eh-os-contract",
-       sparse: "packages/eh_os_contract",
-       ref: "412f0cfac338a417c6868cd842d4e0d70adbe16b",
+      {:ehos_contract_auth, "~> 0.22.0",
+       github: "EmpoweredHouse/ehos_contract",
+       sparse: "packages/ehos_contract_auth",
+       ref: "18bcf1f5897f4f4ec592b31ff8793edf5969b5b9"},
+      {:ehos_contract, "~> 0.22.0",
+       github: "EmpoweredHouse/ehos_contract",
+       sparse: "packages/ehos_contract",
+       ref: "18bcf1f5897f4f4ec592b31ff8793edf5969b5b9",
        override: true},
       {:oban, "~> 2.20"},
       {:ehos_app, "== 0.33.0",
@@ -132,8 +132,8 @@ defmodule Crm.MixProject do
         "deps.unlock --unused",
         "format",
         "test --warnings-as-errors",
-        "eh_os_contract.check",
-        "eh_os_contract.schema --check"
+        "ehos_contract.check",
+        "ehos_contract.schema --check"
       ]
     ]
   end

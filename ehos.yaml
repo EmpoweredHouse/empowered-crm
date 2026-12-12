@@ -1,9 +1,9 @@
 # What this application needs from EHOS in order to run, and nothing about how EHOS provides
 # it. EHOS defines this format, https://github.com/empoweredhouse/eh-os/blob/main/docs/ehos-yaml.md
-# explains every field, and the schema below is EHOS's, as eh_os_contract_auth carries it: an
+# explains every field, and the schema below is EHOS's, as ehos_contract_auth carries it: an
 # editor finds it once `mix deps.get` has run. The application's name is its contract domain's,
 # so it is not written here.
-# yaml-language-server: $schema=deps/eh_os_contract_auth/packages/eh_os_contract_auth/priv/schemas/ehos.yaml/v7.json
+# yaml-language-server: $schema=deps/ehos_contract_auth/packages/ehos_contract_auth/priv/schemas/ehos.yaml/v7.json
 schema: ehos.yaml/v7
 needs:
   database:
@@ -15,7 +15,7 @@ needs:
     seed: [/app/bin/crm, eval, "Crm.Seed.run()"]
   # The master key that wraps each person's data key (`config/runtime.exs`): 32 random bytes,
   # base64. Losing it makes every person's details unreadable; rotating it is
-  # `mix eh_os_contract.rewrap` with the old key kept second until then.
+  # `mix ehos_contract.rewrap` with the old key kept second until then.
   secrets:
     - name: vault_master_key
     # The OAuth clients members connect their Google and Microsoft accounts through, registered

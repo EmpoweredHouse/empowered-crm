@@ -5,7 +5,7 @@ defmodule Crm.Dashboards.Lists do
   A personal field groups nothing, so no widget lays a person's details out.
   """
 
-  alias EhOsContract.Model
+  alias EhosContract.Model
 
   @lists %{
     "crm.list_companies" => Crm.Contracts.Companies,
@@ -41,7 +41,7 @@ defmodule Crm.Dashboards.Lists do
   defp groupable_type?(_other), do: false
 
   defp enum?(type) do
-    match?(%{type: {:enum, _}}, Map.get(EhOsContract.Codec.values(Crm.Domain), type))
+    match?(%{type: {:enum, _}}, Map.get(EhosContract.Codec.values(Crm.Domain), type))
   end
 
   @doc "Whether `widget` reads a list, with parameters it takes, grouped by a field it has."

@@ -3,7 +3,7 @@ defmodule CrmWeb.CommunicationApiTest do
 
   alias Crm.Contracts.{Calendar, Messages}
   alias Crm.Domain.Values.{MeetingParticipant, MessageParticipant}
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   setup do
     tim = member("member-tim")
@@ -31,7 +31,7 @@ defmodule CrmWeb.CommunicationApiTest do
 
   defp import_email(account, person) do
     {:ok, _receipt} =
-      EhOsContract.record(
+      EhosContract.record(
         Messages,
         %Messages.Events.EmailImported{
           message_id: "message-1",
@@ -59,7 +59,7 @@ defmodule CrmWeb.CommunicationApiTest do
 
   defp import_meeting(account, person) do
     {:ok, _receipt} =
-      EhOsContract.record(
+      EhosContract.record(
         Calendar,
         %Calendar.Events.MeetingImported{
           calendar_event_id: "event-1",
@@ -219,7 +219,7 @@ defmodule CrmWeb.CommunicationApiTest do
     assert [] = rows(query(tim, "crm.meetings_of_record", %{record_id: opportunity}))
 
     {:ok, _receipt} =
-      EhOsContract.record(
+      EhosContract.record(
         Calendar,
         %Calendar.Events.MeetingCanceled{calendar_event_id: "event-1"},
         actor: Actor.system(:calendar_sync)
@@ -236,7 +236,7 @@ defmodule CrmWeb.CommunicationApiTest do
     import_email(account, person)
 
     assert {:ok, :erased} =
-             EhOsContract.erase(:correspondent, "correspondent-brian",
+             EhosContract.erase(:correspondent, "correspondent-brian",
                actor: Actor.system(:mail_sync)
              )
 

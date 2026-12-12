@@ -7,7 +7,7 @@ defmodule CrmWeb.Live.Labels do
   @doc "The choices of the enum `name`, in the domain's order: `[{value, label}]`."
   @spec choices(atom()) :: [{atom(), String.t()}]
   def choices(name) do
-    %{type: {:enum, choices}} = Map.fetch!(EhOsContract.Codec.values(Crm.Domain), name)
+    %{type: {:enum, choices}} = Map.fetch!(EhosContract.Codec.values(Crm.Domain), name)
     choices
   end
 

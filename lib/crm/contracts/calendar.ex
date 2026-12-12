@@ -12,7 +12,7 @@ defmodule Crm.Contracts.Calendar do
   is its account's visibility.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.calendar"
+  use EhosContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.calendar"
 
   aggregate :calendar_event, "Meeting" do
     identity(:calendar_event_id)

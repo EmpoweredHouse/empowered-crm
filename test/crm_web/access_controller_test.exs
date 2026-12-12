@@ -3,16 +3,16 @@ defmodule CrmWeb.AccessControllerTest do
 
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
   alias CrmWeb.{AccessController, AccessHTML}
 
   # Tests have no EHOS, so nobody is ever signed in here: the requests check what the
   # `:signed_in` pipeline does before a session names a person, and the page itself is rendered
-  # from an actor, as `EhOsContract.Auth.Session.actor/1` gives one.
+  # from an actor, as `EhosContract.Auth.Session.actor/1` gives one.
   defp page(actor) do
     assigns =
       actor
-      |> AccessController.access(EhOsContract.Registry.contracts())
+      |> AccessController.access(EhosContract.Registry.contracts())
       |> Map.merge(%{flash: %{}, subject: actor.subject, signed_in_at: ~U[2026-01-01 09:30:00Z]})
 
     LazyHTML.from_fragment(render_component(&AccessHTML.show/1, assigns))

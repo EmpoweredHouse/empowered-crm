@@ -28,7 +28,7 @@ defmodule Crm.Import.Contacts do
   alias Crm.Companies.DomainName
   alias Crm.Domain.Values.{Emails, FullName, Links}
   alias Crm.ReadModels
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   require Logger
 
@@ -107,7 +107,7 @@ defmodule Crm.Import.Contacts do
 
     {:ok, :ok} =
       repo.transaction(fn ->
-        :ok = EhOsContract.Store.lock(repo)
+        :ok = EhosContract.Store.lock(repo)
         contact_locked(run, address, actor)
         :ok
       end)
@@ -201,7 +201,7 @@ defmodule Crm.Import.Contacts do
       )
 
   defp dispatch(contract, command, actor, key) do
-    case EhOsContract.dispatch(contract, command, actor: actor, idempotency_key: key) do
+    case EhosContract.dispatch(contract, command, actor: actor, idempotency_key: key) do
       {:ok, receipt} ->
         {:ok, receipt}
 
@@ -215,7 +215,7 @@ defmodule Crm.Import.Contacts do
   # A handle in a key, hashed: the engine takes keys of 255 bytes at most.
   defp digest(text), do: Base.url_encode64(:crypto.hash(:sha256, text), padding: false)
 
-  defp rule(%EhOsContract.Rejection{invariant: rule}), do: Atom.to_string(rule)
+  defp rule(%EhosContract.Rejection{invariant: rule}), do: Atom.to_string(rule)
   defp rule(reason) when is_atom(reason), do: Atom.to_string(reason)
   defp rule(_reason), do: "refused"
 

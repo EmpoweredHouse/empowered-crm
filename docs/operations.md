@@ -23,3 +23,13 @@ What deploying and running this application takes beyond the cycle in
   two test addresses before production.
 - **The egress hosts** in `ehos.yaml` are part of the application's authority: the deployment that
   first names them needs `ehos.application.register`.
+
+## Upgrading from the old contract engine
+
+Stop all old CRM nodes and workers before running the migration to engine storage 8 and
+auth storage 5. The usual rolling deployment cannot span the table renames in engine
+storage 7 and auth storage 4. The migration also updates internal event names and queued
+engine workers. CRM event names and payloads stay the same.
+
+Before reopening traffic, verify that the new release starts. Rolling back after new
+writes loses client and delegation columns added by the upgrade.

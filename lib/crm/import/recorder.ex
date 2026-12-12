@@ -3,7 +3,7 @@ defmodule Crm.Import.Recorder do
   What an import writes into the log: an email or a meeting a provider gave, filtered
   (`Crm.Import.Filters`), its participants named by correspondent and matched to people
   (`Crm.Import.Matching`), recorded as `mail_sync` or `calendar_sync` with
-  `EhOsContract.record/3`. An email and a new meeting are keyed by their ids, so a second run
+  `EhosContract.record/3`. An email and a new meeting are keyed by their ids, so a second run
   appends nothing; a meeting's change or cancellation, which can come again, by the run.
   """
 
@@ -14,7 +14,7 @@ defmodule Crm.Import.Recorder do
   alias Crm.Domain.Values.{Links, MeetingParticipant, MessageParticipant}
   alias Crm.Import.{Filters, Ids, Matching}
   alias Crm.ReadModels
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   @doc "Records the emails of `messages` the account keeps; answers how many it recorded."
   @spec emails(map(), [map()], [String.t()]) :: {:ok, non_neg_integer()} | {:error, term()}
@@ -273,7 +273,7 @@ defmodule Crm.Import.Recorder do
   end
 
   defp record(contract, event, actor, key) do
-    case EhOsContract.record(contract, event, actor: Actor.system(actor), idempotency_key: key) do
+    case EhosContract.record(contract, event, actor: Actor.system(actor), idempotency_key: key) do
       {:ok, _receipt} -> :ok
       {:error, reason} -> {:error, {:not_recorded, reason}}
     end
