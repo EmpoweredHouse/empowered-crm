@@ -21,7 +21,7 @@ defmodule Crm.Accounts.Providers do
     authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     token: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     whoami: "https://graph.microsoft.com/v1.0/me",
-    scope: "openid email offline_access User.Read Mail.Read Calendars.Read",
+    scope: "openid profile email offline_access User.Read Mail.Read Calendars.Read",
     extra: %{prompt: "select_account"}
   }
 
@@ -59,7 +59,7 @@ defmodule Crm.Accounts.Providers do
 
   @doc "Exchanges the code the provider returned for tokens and the address they are for."
   @spec exchange(atom(), String.t(), String.t(), String.t(), (-> tuple())) ::
-          {:ok, %{handle: String.t(), tokens: map()}} | {:error, term()}
+          {:ok, %{handle: String.t(), tokens: map(), sources: map()}} | {:error, term()}
   def exchange(provider, code, verifier, redirect_uri, check) do
     form = %{
       grant_type: "authorization_code",
@@ -70,9 +70,8 @@ defmodule Crm.Accounts.Providers do
 
     with {:ok, _, _} <- check.(),
          {:ok, tokens} <- token(provider, form),
-         {:ok, _, _} <- check.(),
-         {:ok, handle} <- whoami(provider, tokens.access_token) do
-      {:ok, %{handle: handle, tokens: tokens}}
+         {:ok, handle, sources} <- resources(provider, tokens, check) do
+      {:ok, %{handle: handle, tokens: Map.delete(tokens, :id_token), sources: sources}}
     end
   end
 
@@ -89,9 +88,11 @@ defmodule Crm.Accounts.Providers do
       })
 
     case Req.post(req(), url: spec(provider).token, form: form) do
-      {:ok, %{status: 200, body: %{"access_token" => access} = body}} ->
+      {:ok, %{status: 200, body: %{"access_token" => access} = body}}
+      when is_binary(access) and access != "" ->
         tokens = %{
           access_token: access,
+          id_token: body["id_token"],
           expires_at: DateTime.add(DateTime.utc_now(), body["expires_in"] || 3600)
         }
 
@@ -109,19 +110,91 @@ defmodule Crm.Accounts.Providers do
     end
   end
 
-  defp whoami(provider, access_token) do
-    case Req.get(req(), url: spec(provider).whoami, auth: {:bearer, access_token}) do
-      {:ok, %{status: 200, body: body}} ->
-        case body["email"] || body["mail"] || body["userPrincipalName"] do
-          email when is_binary(email) -> {:ok, String.downcase(email)}
-          _none -> {:error, :no_address}
-        end
+  # "me" and "primary" are the exact resources the import reads. Gmail has
+  # no separate mailbox UUID. Bind its authenticated profile to the stable sub,
+  # never to a mutable address. A calendar also needs the primary entry.
+  defp resources(:google, tokens, check) do
+    get = reader(tokens, check)
 
-      {:ok, %{status: status}} ->
-        {:error, {:whoami_refused, status}}
+    with {:ok, %{"sub" => sub, "email_verified" => true, "email" => email}} <-
+           get.(@google.whoami),
+         {:ok, %{"emailAddress" => mailbox}} <-
+           get.("https://gmail.googleapis.com/gmail/v1/users/me/profile"),
+         {:ok, %{"primary" => true, "accessRole" => "owner", "id" => calendar}} <-
+           get.("https://www.googleapis.com/calendar/v3/users/me/calendarList/primary"),
+         true <- Enum.all?([sub, email, mailbox, calendar], &present?/1),
+         handle = String.downcase(email),
+         true <- handle == String.downcase(mailbox) do
+      {:ok, handle,
+       %{
+         issuer: "https://accounts.google.com",
+         mail: Jason.encode!([sub]),
+         calendar: Jason.encode!([sub, calendar])
+       }}
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :invalid_resource}
+    end
+  end
 
-      {:error, exception} ->
-        {:error, {:unreachable, exception.__struct__}}
+  defp resources(:microsoft, tokens, check) do
+    get = reader(tokens, check)
+
+    with {:ok, %{"id" => object} = profile} <- get.(@microsoft.whoami),
+         {:ok, issuer} <- tenant(tokens.id_token, object),
+         {:ok, %{"id" => inbox}} <- get.(@microsoft.whoami <> "/mailFolders/inbox"),
+         {:ok, %{"id" => sent}} <- get.(@microsoft.whoami <> "/mailFolders/sentitems"),
+         {:ok, %{"isDefaultCalendar" => true, "id" => calendar}} <-
+           get.(@microsoft.whoami <> "/calendar"),
+         address = profile["mail"] || profile["userPrincipalName"],
+         true <-
+           Enum.all?([object, address, inbox, sent, calendar], &present?/1) and inbox != sent do
+      {:ok, String.downcase(address),
+       %{
+         issuer: issuer,
+         mail: Jason.encode!([object, inbox, sent]),
+         calendar: Jason.encode!([object, calendar])
+       }}
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :invalid_resource}
+    end
+  end
+
+  # Only an ID token received directly from the fixed TLS token endpoint
+  # in this code exchange (OIDC Core 3.1.3.7). Never accept one from a caller.
+  defp tenant(token, object) when is_binary(token) do
+    with [header, payload, signature] when signature != "" <- String.split(token, "."),
+         {:ok, metadata} <- Base.url_decode64(header, padding: false),
+         {:ok, %{"alg" => "RS256"}} <- Jason.decode(metadata),
+         {:ok, json} <- Base.url_decode64(payload, padding: false),
+         {:ok,
+          %{"oid" => ^object, "tid" => tid, "iss" => issuer, "aud" => audience, "exp" => exp}} <-
+           Jason.decode(json),
+         {:ok, ^tid} <- Ecto.UUID.cast(tid),
+         true <- issuer == "https://login.microsoftonline.com/" <> tid <> "/v2.0",
+         true <- present?(audience) and audience == client(:microsoft)[:client_id],
+         true <- is_integer(exp) and exp > System.system_time(:second) do
+      {:ok, issuer}
+    else
+      _ -> {:error, :invalid_issuer}
+    end
+  end
+
+  defp tenant(_, _), do: {:error, :invalid_issuer}
+
+  defp present?(value), do: is_binary(value) and String.trim(value) != ""
+
+  defp reader(tokens, check) do
+    fn url ->
+      with {:ok, _, _} <- check.(),
+           {:ok, %{status: 200, body: body}} when is_map(body) <-
+             Req.get(req(), url: url, auth: {:bearer, tokens.access_token}) do
+        {:ok, body}
+      else
+        {:error, :stale_connection} = stale -> stale
+        _ -> {:error, :resource_unavailable}
+      end
     end
   end
 

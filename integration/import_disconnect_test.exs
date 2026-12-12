@@ -118,14 +118,29 @@ defmodule Crm.Import.DisconnectRaceTest do
         Task.async(fn ->
           Sandbox.unboxed_run(Repo, fn ->
             Req.Test.stub(Providers, fn conn ->
-              case conn.host do
-                "oauth2.googleapis.com" ->
+              case conn.request_path do
+                "/token" ->
                   Req.Test.json(conn, %{"access_token" => "stale"})
 
-                "www.googleapis.com" ->
+                "/oauth2/v3/userinfo" ->
+                  Req.Test.json(conn, %{
+                    "email" => "race@example.test",
+                    "sub" => "source",
+                    "email_verified" => true
+                  })
+
+                "/gmail/v1/users/me/profile" ->
+                  Req.Test.json(conn, %{"emailAddress" => "race@example.test"})
+
+                "/calendar/v3/users/me/calendarList/primary" ->
                   send(parent, {:paused, self(), backend()})
                   assert_receive :resume, 5000
-                  Req.Test.json(conn, %{"email" => "race@example.test"})
+
+                  Req.Test.json(conn, %{
+                    "id" => "primary-fixture",
+                    "primary" => true,
+                    "accessRole" => "owner"
+                  })
               end
             end)
 
@@ -300,14 +315,7 @@ defmodule Crm.Import.DisconnectRaceTest do
     end
   end
 
-  defp stub_oauth do
-    Req.Test.stub(Providers, fn conn ->
-      case conn.host do
-        "oauth2.googleapis.com" -> Req.Test.json(conn, %{"access_token" => "fixture"})
-        "www.googleapis.com" -> Req.Test.json(conn, %{"email" => "race@example.test"})
-      end
-    end)
-  end
+  defp stub_oauth, do: Crm.ProviderFixture.stub("race@example.test", "source")
 
   defp reserve_calendar_key(actor, id, pending) do
     key = pending["keys"]["crm.configure_calendar"]
@@ -341,6 +349,7 @@ defmodule Crm.Import.DisconnectRaceTest do
   end
 
   defp install(id, action) do
+    :ok = Crm.ProviderFixture.bind(id, :google)
     seconds = if action == :refresh, do: 0, else: 3600
 
     :ok =

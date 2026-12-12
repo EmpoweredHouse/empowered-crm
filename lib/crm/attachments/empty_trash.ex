@@ -7,5 +7,15 @@ defmodule Crm.Attachments.EmptyTrash do
   use Crm.Contracts.Attachments, process_manager: :empty_trash
 
   @impl true
-  def purge(state), do: issue(%DestroyAttachment{attachment_id: state.attachment_id})
+  def purge(state) do
+    issue(%DestroyAttachment{
+      attachment_id: state.attachment_id,
+      expected_deletion_id: Map.get(state, :deletion_event_id)
+    })
+  end
+
+  @impl true
+  def evolve(state, %Deleted{__meta__: meta}), do: Map.put(state, :deletion_event_id, meta.id)
+  def evolve(state, %Restored{}), do: Map.put(state, :deletion_event_id, nil)
+  def evolve(state, _), do: state
 end

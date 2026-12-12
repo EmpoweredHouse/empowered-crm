@@ -54,13 +54,23 @@ defmodule Crm.Opportunities.Opportunity do
     do: emit(%Restored{opportunity_id: id})
 
   @impl true
-  def destroy_opportunity(%DestroyOpportunity{opportunity_id: id}, _state),
-    do: emit(%Destroyed{opportunity_id: id})
+  def destroy_opportunity(%DestroyOpportunity{opportunity_id: id} = command, state) do
+    if Crm.TrashPeriod.permits?(command, state) do
+      emit(%Destroyed{opportunity_id: id})
+    else
+      reject(:current_trash_period)
+    end
+  end
 
   @impl true
   def evolve(state, %Created{stage: stage}), do: %{state | stage: stage}
   def evolve(state, %StageChanged{stage: stage}), do: %{state | stage: stage}
-  def evolve(state, _changes_no_stage), do: state
+
+  def evolve(state, %Deleted{__meta__: meta}),
+    do: %{state | deletion_event_id: meta.id, deleted_at: meta.occurred_at}
+
+  def evolve(state, %Restored{}), do: %{state | deletion_event_id: nil, deleted_at: nil}
+  def evolve(state, _), do: state
 
   @doc false
   def details, do: @details

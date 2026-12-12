@@ -10,8 +10,17 @@ defmodule Crm.Contracts.Attachments do
 
   The bytes are not in the log. The page stores them first (`Crm.Attachments.FileStore`), and
   `attach_file` claims them by `file_id`: their size and checksum, and whether they are there to
-  claim, are the host's to say, so a file is at most 25 MB whoever calls. An attachment of a
-  record destroyed for good goes with it, its bytes included.
+  claim, are the host's to say, so a file is at most 25 MB whoever calls. Destroying an
+  attachment itself removes its claim and bytes in the same transaction.
+
+  When a member or the trash timer destroys a company, person, opportunity, note or task,
+  the same transaction removes only the active and trashed attachments proven to target
+  that kind of record and that ID. A person and a company can share an ID. Destroying the
+  company leaves the person's attachments intact, as it does any meeting files.
+
+  An uncertain target leaves the claim and its file intact without delaying destruction
+  of the parent. Parent cleanup deletes bytes only if the removed claims exclusively own
+  the file.
   """
 
   use EhosContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.attachments"
@@ -34,6 +43,16 @@ defmodule Crm.Contracts.Attachments do
       transition(:deleted, :restored, :active)
       transition(:deleted, :destroyed, :destroyed)
     end
+
+    state do
+      field(:deletion_event_id, :id, optional: true)
+      field(:deleted_at, :timestamp, optional: true)
+    end
+
+    invariant(
+      :current_trash_period,
+      "Automatic destruction requires the current deletion event and 30 full days in the trash"
+    )
 
     invariant(:only_an_active_attachment, "An attachment in the trash is not changed")
 
@@ -99,13 +118,14 @@ defmodule Crm.Contracts.Attachments do
       or_rejects: :only_a_deleted_attachment
     )
 
-    command(:destroy_attachment, "Destroy an attachment in the trash for good",
+    command :destroy_attachment, "Destroy an attachment in the trash for good",
       by: :member,
       emits: :destroyed,
-      rejects: :only_a_deleted_attachment,
+      rejects: [:only_a_deleted_attachment, :current_trash_period],
       from: :deleted,
-      or_rejects: :only_a_deleted_attachment
-    )
+      or_rejects: :only_a_deleted_attachment do
+      field(:expected_deletion_id, :id, optional: true, supplied_by: :host)
+    end
 
     event :attached, "File attached" do
       field(:file_id, :id)
@@ -131,8 +151,8 @@ defmodule Crm.Contracts.Attachments do
     event(:destroyed, "Attachment destroyed for good")
   end
 
-  # It keeps the stored bytes in step with the rows: an attachment destroyed, or one of a record
-  # destroyed, loses its file in the same transaction (docs/data-model.md, "Decisions").
+  # Each parent callback identifies the target field on :attached. The projected
+  # record_id alone cannot distinguish the five parent kinds or exclude a meeting.
   read_model :attachments, "Attachments",
     delivery: :in_transaction,
     projects: [
@@ -177,9 +197,13 @@ defmodule Crm.Contracts.Attachments do
     param(:attachment_id, {:id, :attachment})
   end
 
-  # How long an attachment waits in the trash is the process owner's to confirm.
   process_manager :empty_trash, "An attachment's time in the trash" do
     correlate(:attachment_id)
+
+    state do
+      field(:deletion_event_id, :id, optional: true)
+    end
+
     starts_on(:deleted, sets: :purge)
     on(:restored, cancels: :purge)
     on(:deleted, sets: :purge)
@@ -288,10 +312,31 @@ defmodule Crm.Contracts.Attachments do
   end
 
   scenario "a member destroys an attachment in the trash for good" do
+    actor(:member)
     given(:attached, %{file_id: "file-1", name: "a.pdf", category: :other, size: 1})
     given(:deleted)
     command(:destroy_attachment)
     expect(:destroyed)
+  end
+
+  scenario "a member can immediately destroy an attachment deleted again" do
+    actor(:member)
+    given(:attached, %{file_id: "file-1", name: "a.pdf", category: :other, size: 1})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_attachment)
+    expect(:destroyed)
+  end
+
+  scenario "an earlier purge cannot destroy an attachment deleted again" do
+    actor(:member)
+    given(:attached, %{file_id: "file-1", name: "a.pdf", category: :other, size: 1})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_attachment, %{expected_deletion_id: "earlier-deletion"})
+    rejected(:current_trash_period)
   end
 
   scenario "an attachment left in the trash is destroyed" do
@@ -362,6 +407,110 @@ defmodule Crm.Contracts.Attachments do
     given(:person_destroyed, %{person_id: "person-brian"})
     query(:attachments_of_record, %{record_id: "company-airbnb"})
     answers([%{attachment_id: "attachment-1", name: "contract.pdf"}])
+  end
+
+  scenario "destroying a company removes its attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      company_id: "company-1"
+    })
+
+    given(:company_destroyed, %{company_id: "company-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "destroying a person removes its trashed attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      person_id: "person-1"
+    })
+
+    given(:deleted, %{attachment_id: "attachment-1"})
+    given(:person_destroyed, %{person_id: "person-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "destroying an opportunity removes its attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      opportunity_id: "opportunity-1"
+    })
+
+    given(:opportunity_destroyed, %{opportunity_id: "opportunity-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "destroying a note removes its trashed attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      note_id: "note-1"
+    })
+
+    given(:deleted, %{attachment_id: "attachment-1"})
+    given(:note_destroyed, %{note_id: "note-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "destroying a task removes its attachment" do
+    given(:attached, %{
+      attachment_id: "attachment-1",
+      file_id: "file-1",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      task_id: "task-1"
+    })
+
+    given(:task_destroyed, %{task_id: "task-1"})
+    query(:find_attachment, %{attachment_id: "attachment-1"})
+    answers(nil)
+  end
+
+  scenario "a company and a person with the same ID have distinct file claims" do
+    given(:attached, %{
+      attachment_id: "company-attachment",
+      file_id: "company-file",
+      name: "brief.pdf",
+      category: :text_document,
+      size: 1,
+      company_id: "shared-id"
+    })
+
+    given(:attached, %{
+      attachment_id: "person-attachment",
+      file_id: "person-file",
+      name: "portrait.png",
+      category: :image,
+      size: 1,
+      person_id: "shared-id"
+    })
+
+    query(:attachments_of_record, %{record_id: "shared-id"})
+
+    answers([
+      %{attachment_id: "company-attachment", file_id: "company-file"},
+      %{attachment_id: "person-attachment", file_id: "person-file"}
+    ])
   end
 
   scenario "one attachment" do

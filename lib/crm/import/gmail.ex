@@ -86,8 +86,9 @@ defmodule Crm.Import.Gmail do
 
   defp read(token, ids) do
     Enum.reduce_while(ids, {:ok, []}, fn id, {:ok, acc} ->
-      case Http.get(token, @api <> "/messages/" <> id, format: "full") do
-        {:ok, message} -> {:cont, {:ok, [normalize(message) | acc]}}
+      case read_one(token, id) do
+        {:ok, %{"id" => ^id} = message} -> {:cont, {:ok, [normalize(message) | acc]}}
+        {:ok, _} -> {:cont, {:ok, [%{provider_id: nil, draft: false} | acc]}}
         {:error, :expired_cursor} -> {:cont, {:ok, acc}}
         {:error, reason} -> {:halt, {:error, reason}}
       end
@@ -96,6 +97,15 @@ defmodule Crm.Import.Gmail do
       {:ok, messages} -> {:ok, messages |> Enum.reverse() |> Enum.reject(& &1.draft)}
       error -> error
     end
+  end
+
+  defp read_one(token, id) do
+    if Crm.Import.Retry.readable?(%{provider_id: id}),
+      do:
+        Http.get(token, @api <> "/messages/" <> URI.encode(id, &URI.char_unreserved?/1),
+          format: "full"
+        ),
+      else: {:ok, %{}}
   end
 
   @doc false

@@ -18,6 +18,8 @@ defmodule Crm.Import.ContactsTest do
 
     id = receipt.identity.connected_account_id
 
+    :ok = Crm.ProviderFixture.bind(id, :google)
+
     {:ok, _} =
       ContractCall.command(@tim, "crm.configure_mail", %{
         connected_account_id: id,
@@ -183,20 +185,7 @@ defmodule Crm.Import.ContactsTest do
   end
 
   test "a meeting's attendees are added as the calendar policy says" do
-    {:ok, receipt} =
-      ContractCall.command(@tim, "crm.connect_account", %{
-        provider: :google,
-        handle: "tim@apple.dev"
-      })
-
-    id = receipt.identity.connected_account_id
-
-    :ok =
-      Tokens.put(id, :google, %{
-        refresh_token: "r",
-        access_token: "a",
-        expires_at: DateTime.add(DateTime.utc_now(), 3600)
-      })
+    id = account()
 
     Req.Test.stub(Crm.Accounts.Providers, fn conn ->
       Req.Test.json(conn, %{

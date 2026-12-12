@@ -11,6 +11,7 @@ pull request brings: true once it merges.
 
 | Issue | What is wrong | What changes here when it is fixed |
 | --- | --- | --- |
+| [GRO-232](https://linear.app/empoweredhouse/issue/GRO-232/keep-the-full-trash-period-after-restore-and-repeat-deletion) | EHOS 0.22 checks whole seconds in `TimerJob`. A job run less than one second early consumes the firing even when destruction is refused. | Once EHOS snoozes every positive remainder rounded up to seconds, restore Oban’s Basic engine and remove `Crm.ObanEngine` and `Crm.TrashTimer`. Keep the aggregate guard and queue boundary tests. |
 
 ## Done
 

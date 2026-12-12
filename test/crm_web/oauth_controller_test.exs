@@ -18,21 +18,7 @@ defmodule CrmWeb.OAuthControllerTest do
     {conn, state}
   end
 
-  defp provider_stub do
-    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
-      case conn.host do
-        "oauth2.googleapis.com" ->
-          Req.Test.json(conn, %{
-            "access_token" => "access",
-            "refresh_token" => "refresh",
-            "expires_in" => 3600
-          })
-
-        "www.googleapis.com" ->
-          Req.Test.json(conn, %{"email" => "Tim@Apple.dev"})
-      end
-    end)
-  end
+  defp provider_stub, do: Crm.ProviderFixture.stub("Tim@Apple.dev", "google-subject")
 
   test "a member connects a Google account: its tokens are sealed and its imports queued", %{
     conn: conn
@@ -164,7 +150,12 @@ defmodule CrmWeb.OAuthControllerTest do
 
         "www.googleapis.com" ->
           given("crm.disconnect_account", %{connected_account_id: id})
-          Req.Test.json(conn, %{"email" => "tim@apple.dev"})
+
+          Req.Test.json(conn, %{
+            "email" => "tim@apple.dev",
+            "sub" => "google-subject",
+            "email_verified" => true
+          })
       end
     end)
 
@@ -226,7 +217,15 @@ defmodule CrmWeb.OAuthControllerTest do
       exclude_private_events: true
     })
 
-    :ok = Tokens.put(id, :google, %{access_token: "fixture"})
+    provider_stub()
+    {first, challenge} = start(build_conn(), %{@selection | "target" => id})
+
+    first
+    |> recycle_session()
+    |> get(~p"/settings/accounts/callback/google?code=initial&state=#{challenge}")
+
+    initial = Tokens.generation(id, :google)
+    assert is_binary(initial)
     {conn, state} = start(conn, %{"reauthorize" => id})
     provider_stub()
     callback = ~p"/settings/accounts/callback/google?code=c1&state=#{state}"
@@ -238,7 +237,7 @@ defmodule CrmWeb.OAuthControllerTest do
              })
 
     generation = Tokens.generation(id, :google)
-    assert is_binary(generation)
+    assert is_binary(generation) and generation != initial
     Req.Test.stub(Crm.Accounts.Providers, fn _ -> flunk("replayed OAuth exchange") end)
     conn |> recycle_session() |> get(callback)
     assert Tokens.generation(id, :google) == generation

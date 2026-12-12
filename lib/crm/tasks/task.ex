@@ -87,12 +87,23 @@ defmodule Crm.Tasks.Task do
   def restore_task(%RestoreTask{task_id: id}, _state), do: emit(%Restored{task_id: id})
 
   @impl true
-  def destroy_task(%DestroyTask{task_id: id}, _state), do: emit(%Destroyed{task_id: id})
+  def destroy_task(%DestroyTask{task_id: id} = command, state) do
+    if Crm.TrashPeriod.permits?(command, state) do
+      emit(%Destroyed{task_id: id})
+    else
+      reject(:current_trash_period)
+    end
+  end
 
   @impl true
   def evolve(state, %Created{status: status}), do: %{state | progress: status}
   def evolve(state, %StatusChanged{status: status}), do: %{state | progress: status}
   def evolve(state, %Linked{} = link), do: %{state | links: Links.add(state.links, link)}
   def evolve(state, %Unlinked{} = link), do: %{state | links: Links.remove(state.links, link)}
-  def evolve(state, _changes_neither), do: state
+
+  def evolve(state, %Deleted{__meta__: meta}),
+    do: %{state | deletion_event_id: meta.id, deleted_at: meta.occurred_at}
+
+  def evolve(state, %Restored{}), do: %{state | deletion_event_id: nil, deleted_at: nil}
+  def evolve(state, _), do: state
 end

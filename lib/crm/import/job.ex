@@ -19,6 +19,8 @@ defmodule Crm.Import.Job do
     Contacts,
     GoogleCalendar,
     Gmail,
+    History,
+    Retry,
     OutlookCalendar,
     OutlookMail,
     Recorder,
@@ -83,8 +85,9 @@ defmodule Crm.Import.Job do
 
     result =
       with {:ok, items, next} <- fetch(run.provider, run.kind, credentials, run.cursor),
-           :ok <- batches(run, items, &contacts/4),
-           :ok <- batches(run, items, &record/4),
+           {:ok, refs} <- Retry.pending(run),
+           :ok <- process(run, items, run.cursor),
+           :ok <- retry(run, credentials, refs, items),
            do: {:ok, next}
 
     case result do
@@ -92,6 +95,80 @@ defmodule Crm.Import.Job do
       {:error, :expired_cursor} when run.cursor != nil -> restart(run)
       {:error, reason} -> failed(run, reason)
     end
+  end
+
+  defp retry(run, credentials, refs, items) do
+    seen = items |> Enum.filter(&Retry.readable?/1) |> MapSet.new(& &1.provider_id)
+
+    Enum.reduce_while(refs, :ok, fn ref, _ ->
+      case attempt(run, credentials, ref, seen) do
+        :ok -> {:cont, :ok}
+        :stop -> {:halt, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp attempt(run, credentials, ref, seen) do
+    case Retry.claim(run, ref) do
+      {:ok, true} -> retry_one(run, credentials, ref, seen)
+      {:ok, false} -> :ok
+      error -> error
+    end
+  end
+
+  defp retry_one(run, credentials, %{"key" => key}, seen) do
+    if key in seen do
+      :ok
+    else
+      case Retry.refetch(run, credentials, key) do
+        {:ok, items} -> ingest(run, items)
+        {:error, reason} -> lookup_failure(reason)
+      end
+    end
+  end
+
+  defp retry_one(%{cursor: cursor}, _, %{"page" => cursor}, _), do: :ok
+
+  defp retry_one(run, credentials, %{"page" => cursor}, seen) do
+    case fetch(run.provider, run.kind, credentials, cursor) do
+      {:ok, items, _} ->
+        process(run, Enum.reject(items, &(&1.provider_id in seen)), cursor, :replay)
+
+      {:error, reason} ->
+        lookup_failure(reason)
+    end
+  end
+
+  # A lookup failure leaves its reference sealed. Stop account-wide failures
+  # before another request, preserving the already persisted delta.
+  defp lookup_failure(:not_connected), do: {:error, :not_connected}
+
+  defp lookup_failure(reason) when reason in [:unauthorized, :rate_limited, {:http, 403}],
+    do: :stop
+
+  defp lookup_failure(_), do: :ok
+
+  defp process(run, items, cursor, mode \\ :delta) do
+    {keyed, missing} = Enum.split_with(items, &Retry.readable?/1)
+
+    with :ok <- ingest(run, keyed, mode),
+         {:ok, :saved} <- page(run, cursor, missing) do
+      :ok
+    end
+  end
+
+  defp ingest(run, keyed, mode \\ :replay) do
+    with :ok <- batches(run, keyed, {:contacts, mode}), do: batches(run, keyed, {:record, mode})
+  end
+
+  # Without a key we cannot prove which item a changed page used to contain.
+  defp page(_, _, []), do: {:ok, :saved}
+
+  defp page(run, cursor, _missing) do
+    Run.write(run, fn account ->
+      with :ok <- Retry.remember(run, account, [%{"page" => cursor}]), do: {:ok, :saved}
+    end)
   end
 
   defp restart(run) do
@@ -108,15 +185,53 @@ defmodule Crm.Import.Job do
 
   # Match even the first item to contacts discovered in the final batch.
   # Each pass uses the current settings and blocklist under the append lock.
-  defp batches(run, items, apply_batch) do
+  defp batches(run, items, pass) do
     items
     |> Enum.chunk_every(10)
     |> Enum.reduce_while(:ok, fn batch, :ok ->
-      case Run.write(run, &apply_batch.(run.kind, &1, batch, blocklist(&1))) do
+      case Run.write(run, &apply_batch(pass, run, &1, batch)) do
         {:ok, _} -> {:cont, :ok}
         error -> {:halt, error}
       end
     end)
+  end
+
+  defp apply_batch({pass, mode}, run, account, batch) do
+    classified = History.classify(account, run.kind, batch, mode) |> retain_uncertain(run)
+    kept = for {item, :keep} <- classified, do: item
+    apply_items(pass, run, account, classified, kept)
+  end
+
+  # A missing secondary identifier cannot clarify a previous conflict.
+  # Mail normalizers fall back to the provider key when Message-ID is absent.
+  defp retain_uncertain(classified, run) do
+    incomplete = for {item, :keep} <- classified, missing_hint?(item), do: item.provider_id
+    held = Retry.unresolved(run, incomplete)
+
+    for {item, action} <- classified do
+      {item, if(item.provider_id in held, do: :defer, else: action)}
+    end
+  end
+
+  defp missing_hint?(item) do
+    hint = item[:header_message_id] || item[:ical_uid]
+    not is_binary(hint) or String.trim(hint) == "" or hint == item.provider_id
+  end
+
+  defp apply_items(:contacts, run, account, _, kept),
+    do: contacts(run.kind, account, kept, blocklist(account))
+
+  defp apply_items(:record, run, account, classified, kept) do
+    deferred = for {item, :defer} <- classified, do: %{"key" => item.provider_id}
+
+    resolved =
+      for {item, action} <- classified, action != :defer, do: %{"key" => item.provider_id}
+
+    with {:ok, count} <- record(run.kind, account, kept, blocklist(account)),
+         :ok <- Retry.resolve(run, resolved),
+         :ok <- Retry.remember(run, account, deferred) do
+      {:ok, count}
+    end
   end
 
   defp fetch(:google, :mail, token, cursor), do: Gmail.fetch(token, cursor)
