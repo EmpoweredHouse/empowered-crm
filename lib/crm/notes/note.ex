@@ -61,10 +61,21 @@ defmodule Crm.Notes.Note do
   def restore_note(%RestoreNote{note_id: id}, _state), do: emit(%Restored{note_id: id})
 
   @impl true
-  def destroy_note(%DestroyNote{note_id: id}, _state), do: emit(%Destroyed{note_id: id})
+  def destroy_note(%DestroyNote{note_id: id} = command, state) do
+    if Crm.TrashPeriod.permits?(command, state) do
+      emit(%Destroyed{note_id: id})
+    else
+      reject(:current_trash_period)
+    end
+  end
 
   @impl true
   def evolve(state, %Linked{} = link), do: %{state | links: Links.add(state.links, link)}
   def evolve(state, %Unlinked{} = link), do: %{state | links: Links.remove(state.links, link)}
-  def evolve(state, _changes_no_link), do: state
+
+  def evolve(state, %Deleted{__meta__: meta}),
+    do: %{state | deletion_event_id: meta.id, deleted_at: meta.occurred_at}
+
+  def evolve(state, %Restored{}), do: %{state | deletion_event_id: nil, deleted_at: nil}
+  def evolve(state, _), do: state
 end

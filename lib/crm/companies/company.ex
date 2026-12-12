@@ -54,8 +54,20 @@ defmodule Crm.Companies.Company do
     do: emit(%Restored{company_id: id})
 
   @impl true
-  def destroy_company(%DestroyCompany{company_id: id}, _state),
-    do: emit(%Destroyed{company_id: id})
+  def destroy_company(%DestroyCompany{company_id: id} = command, state) do
+    if Crm.TrashPeriod.permits?(command, state) do
+      emit(%Destroyed{company_id: id})
+    else
+      reject(:current_trash_period)
+    end
+  end
+
+  @impl true
+  def evolve(state, %Deleted{__meta__: meta}),
+    do: %{state | deletion_event_id: meta.id, deleted_at: meta.occurred_at}
+
+  def evolve(state, %Restored{}), do: %{state | deletion_event_id: nil, deleted_at: nil}
+  def evolve(state, _), do: state
 
   @doc false
   def details, do: @details

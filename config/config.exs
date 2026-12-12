@@ -20,7 +20,7 @@ config :ehos_contract,
   supplier: Crm.Supplier
 
 config :crm, Oban,
-  engine: Oban.Engines.Basic,
+  engine: Crm.ObanEngine,
   notifier: Oban.Notifiers.Postgres,
   queues: [default: 10, import: 5, campaigns: 1, workflows: 5, events: 10],
   plugins: [

@@ -44,6 +44,16 @@ defmodule Crm.Contracts.Attachments do
       transition(:deleted, :destroyed, :destroyed)
     end
 
+    state do
+      field(:deletion_event_id, :id, optional: true)
+      field(:deleted_at, :timestamp, optional: true)
+    end
+
+    invariant(
+      :current_trash_period,
+      "Automatic destruction requires the current deletion event and 30 full days in the trash"
+    )
+
     invariant(:only_an_active_attachment, "An attachment in the trash is not changed")
 
     invariant(
@@ -108,13 +118,14 @@ defmodule Crm.Contracts.Attachments do
       or_rejects: :only_a_deleted_attachment
     )
 
-    command(:destroy_attachment, "Destroy an attachment in the trash for good",
+    command :destroy_attachment, "Destroy an attachment in the trash for good",
       by: :member,
       emits: :destroyed,
-      rejects: :only_a_deleted_attachment,
+      rejects: [:only_a_deleted_attachment, :current_trash_period],
       from: :deleted,
-      or_rejects: :only_a_deleted_attachment
-    )
+      or_rejects: :only_a_deleted_attachment do
+      field(:expected_deletion_id, :id, optional: true, supplied_by: :host)
+    end
 
     event :attached, "File attached" do
       field(:file_id, :id)
@@ -186,9 +197,13 @@ defmodule Crm.Contracts.Attachments do
     param(:attachment_id, {:id, :attachment})
   end
 
-  # How long an attachment waits in the trash is the process owner's to confirm.
   process_manager :empty_trash, "An attachment's time in the trash" do
     correlate(:attachment_id)
+
+    state do
+      field(:deletion_event_id, :id, optional: true)
+    end
+
     starts_on(:deleted, sets: :purge)
     on(:restored, cancels: :purge)
     on(:deleted, sets: :purge)
@@ -297,10 +312,31 @@ defmodule Crm.Contracts.Attachments do
   end
 
   scenario "a member destroys an attachment in the trash for good" do
+    actor(:member)
     given(:attached, %{file_id: "file-1", name: "a.pdf", category: :other, size: 1})
     given(:deleted)
     command(:destroy_attachment)
     expect(:destroyed)
+  end
+
+  scenario "a member can immediately destroy an attachment deleted again" do
+    actor(:member)
+    given(:attached, %{file_id: "file-1", name: "a.pdf", category: :other, size: 1})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_attachment)
+    expect(:destroyed)
+  end
+
+  scenario "an earlier purge cannot destroy an attachment deleted again" do
+    actor(:member)
+    given(:attached, %{file_id: "file-1", name: "a.pdf", category: :other, size: 1})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_attachment, %{expected_deletion_id: "earlier-deletion"})
+    rejected(:current_trash_period)
   end
 
   scenario "an attachment left in the trash is destroyed" do

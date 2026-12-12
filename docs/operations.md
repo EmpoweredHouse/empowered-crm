@@ -54,6 +54,29 @@ Keep affected reads and imports disabled during recovery until all workers and r
 enforce these checks. Preserve account streams, receipts and imported records. Never
 restore deleted credentials from a backup to restart sync.
 
+## Trash timer cutover and recovery
+
+Before upgrading or rolling back, pause destructive work across all versions. Prevent
+older workers from draining the backlog. A manager rebuild can consume a logged firing
+without issuing its command. EHOS also drops an overdue timer during replay when no
+job is queued. A rebuild alone cannot establish that cleanup will run.
+
+1. For each open trash period, identify the latest unrestored deletion by record kind,
+   record ID and deletion event ID. Derive the deadline from the event timestamp.
+   Compare the manager snapshot and timer token, pending Oban job, elapsed events and
+   command outcomes. A firing causes the command and carries the deletion ID as its token.
+2. Keep future jobs and current queued jobs. Flag missing or mismatched snapshot IDs,
+   missing jobs, spent firings without a matching decision and overdue periods without
+   a pending cleanup. A legacy snapshot lacking the ID fails closed.
+3. Block cutover on unmatched periods until the owner approves recovery. Verify the
+   current deletion, full deadline and [file ownership](data-model.md) again before any
+   authorized cleanup. Never infer authority from a firing, rewrite events, replay
+   destructive projections or resume an incompatible worker.
+
+The synthetic cases in `test/crm_web/trash_period_test.exs` exercise manager replay,
+including both failure modes. The [timer workaround](platform-issues.md) protects
+pending jobs. It cannot replace a consumed firing.
+
 ## Upgrading from the old contract engine
 
 Stop all old CRM nodes and workers before running the migration to engine storage 8 and

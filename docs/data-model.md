@@ -75,8 +75,13 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 
 - **The trash empties itself.** A record deleted to the trash is destroyed for good 30 days later
   unless it is restored (`process_manager :empty_trash` in each record contract); deleting it again
-  starts the 30 days over. A member destroys one sooner with `destroy_*`. Thirty days is Twenty's
-  number, and **awaits the process owner's confirmation**.
+  starts the 30 days over. A member with the destroy grant can act immediately, including
+  after a second deletion. The API accepts only the record ID. The host supplies no
+  expectation for a member and rejects any attempt to send `expected_deletion_id`.
+  Only the empty-trash manager issues an automatic command. Its expectation must match
+  the current deletion event ID, and the command timestamp must be at least 30 days
+  after that event, down to the microsecond. A stale request leaves every claim intact.
+  See [timer recovery](operations.md#trash-timer-cutover-and-recovery) before upgrading.
 - **Destroyed is gone.** A destroyed record leaves its read model. Its people work at no
   company. An opportunity loses its company or point of contact. Notes and tasks lose
   their links to it. The log keeps that it was destroyed. A destroyed person is
@@ -204,6 +209,10 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **The trash is emptied by a process manager per record contract, not by a daily job**, so the
   rule is the contract's, in its report. Rejected: a job outside the contracts, and destroying by
   hand only, which would keep personal data in the trash for ever.
+  The aggregate checks the manager's deletion ID again because its stream can include a
+  restore and another deletion that the manager has yet to process. Two deletions can
+  share a timestamp or correlation ID. Even a stale request can arrive after both
+  deadlines. The event ID distinguishes these periods without changing stored events.
 - **The timeline is one contract that consumes the others**, delivered after their commit.
   Rejected: a timeline read model per contract, which could not show a note on the company it is
   linked to.

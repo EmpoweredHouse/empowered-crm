@@ -16,6 +16,19 @@ defmodule Crm.Supplier do
   alias Crm.ReadModels
 
   @impl true
+  def supply(%{kind: :credential}, %{name: name})
+      when name in [
+             :destroy_person,
+             :destroy_company,
+             :destroy_opportunity,
+             :destroy_task,
+             :destroy_note,
+             :destroy_dashboard,
+             :destroy_attachment
+           ] do
+    {:ok, %{expected_deletion_id: nil}}
+  end
+
   def supply(_actor, %{name: name, given: given}) when name in [:add_company, :edit_company] do
     {:ok,
      %{domain_in_use: domain_in_use?(DomainName.of(given[:domain_name]), given[:company_id])}}
