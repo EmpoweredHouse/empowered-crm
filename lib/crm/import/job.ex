@@ -19,6 +19,8 @@ defmodule Crm.Import.Job do
     Contacts,
     GoogleCalendar,
     Gmail,
+    History,
+    Retry,
     OutlookCalendar,
     OutlookMail,
     Recorder,
@@ -83,8 +85,9 @@ defmodule Crm.Import.Job do
 
     result =
       with {:ok, items, next} <- fetch(run.provider, run.kind, credentials, run.cursor),
-           :ok <- batches(run, items, &contacts/4),
-           :ok <- batches(run, items, &record/4),
+           {:ok, refs} <- Retry.pending(run),
+           :ok <- process(run, items, run.cursor),
+           :ok <- retry(run, credentials, refs, items),
            do: {:ok, next}
 
     case result do
@@ -92,6 +95,54 @@ defmodule Crm.Import.Job do
       {:error, :expired_cursor} when run.cursor != nil -> restart(run)
       {:error, reason} -> failed(run, reason)
     end
+  end
+
+  defp retry(run, credentials, refs, items) do
+    seen = items |> Enum.filter(&Retry.readable?/1) |> MapSet.new(& &1.provider_id)
+
+    Enum.reduce_while(refs, :ok, fn ref, _ ->
+      case retry_one(run, credentials, ref, seen) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp retry_one(run, credentials, %{"key" => key}, seen) do
+    if key in seen, do: :ok, else: ingest(run, Retry.refetch(run, credentials, key))
+  end
+
+  defp retry_one(%{cursor: cursor}, _, %{"page" => cursor}, _), do: :ok
+
+  defp retry_one(run, credentials, %{"page" => cursor}, seen) do
+    case fetch(run.provider, run.kind, credentials, cursor) do
+      {:ok, items, _} ->
+        process(run, Enum.reject(items, &(&1.provider_id in seen)), cursor, :replay)
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp process(run, items, cursor, mode \\ :delta) do
+    {keyed, missing} = Enum.split_with(items, &Retry.readable?/1)
+
+    with :ok <- ingest(run, keyed, mode),
+         {:ok, :saved} <- page(run, cursor, missing) do
+      :ok
+    end
+  end
+
+  defp ingest(run, keyed, mode \\ :replay) do
+    with :ok <- batches(run, keyed, {:contacts, mode}), do: batches(run, keyed, {:record, mode})
+  end
+
+  defp page(run, cursor, missing) do
+    Run.write(run, fn account ->
+      ref = %{"page" => cursor}
+      if missing == [], do: Retry.resolve(run, [ref]), else: Retry.remember(run, account, [ref])
+      {:ok, :saved}
+    end)
   end
 
   defp restart(run) do
@@ -108,15 +159,37 @@ defmodule Crm.Import.Job do
 
   # Match even the first item to contacts discovered in the final batch.
   # Each pass uses the current settings and blocklist under the append lock.
-  defp batches(run, items, apply_batch) do
+  defp batches(run, items, pass) do
     items
     |> Enum.chunk_every(10)
     |> Enum.reduce_while(:ok, fn batch, :ok ->
-      case Run.write(run, &apply_batch.(run.kind, &1, batch, blocklist(&1))) do
+      case Run.write(run, &apply_batch(pass, run, &1, batch)) do
         {:ok, _} -> {:cont, :ok}
         error -> {:halt, error}
       end
     end)
+  end
+
+  defp apply_batch({pass, mode}, run, account, batch) do
+    classified = History.classify(account, run.kind, batch, mode)
+    kept = for {item, :keep} <- classified, do: item
+    apply_items(pass, run, account, classified, kept)
+  end
+
+  defp apply_items(:contacts, run, account, _, kept),
+    do: contacts(run.kind, account, kept, blocklist(account))
+
+  defp apply_items(:record, run, account, classified, kept) do
+    deferred = for {item, :defer} <- classified, do: %{"key" => item.provider_id}
+
+    resolved =
+      for {item, action} <- classified, action != :defer, do: %{"key" => item.provider_id}
+
+    with {:ok, count} <- record(run.kind, account, kept, blocklist(account)),
+         :ok <- Retry.resolve(run, resolved),
+         :ok <- Retry.remember(run, account, deferred) do
+      {:ok, count}
+    end
   end
 
   defp fetch(:google, :mail, token, cursor), do: Gmail.fetch(token, cursor)

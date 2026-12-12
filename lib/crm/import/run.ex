@@ -3,7 +3,7 @@ defmodule Crm.Import.Run do
   One fetch from a specific cursor and credential generation. Every provider request
   rechecks the run. Every write also takes the same append lock as disconnect.
   """
-  alias Crm.Accounts.{Active, Tokens}
+  alias Crm.Accounts.{Active, ConnectionHistory, Sources, Tokens}
   alias Crm.Import.Sync
 
   @type t :: %{
@@ -17,6 +17,7 @@ defmodule Crm.Import.Run do
   @spec start(String.t(), atom()) :: {:ok, t()} | {:error, :not_connected}
   def start(id, kind) do
     with {:ok, account} <- Active.fetch(id),
+         %{} <- Sources.read(id, ConnectionHistory.read(id), kind),
          generation when is_binary(generation) <- Tokens.generation(id, account.provider) do
       {:ok,
        %{

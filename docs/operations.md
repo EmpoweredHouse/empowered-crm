@@ -11,8 +11,8 @@ What deploying and running this application takes beyond the cycle in
 - **The OAuth clients** are registered once per environment's host: at Google, a web client with
   the Gmail and Calendar read-only scopes and the redirect
   `https://<web host>/settings/accounts/callback/google`; at Microsoft (Entra), an app for any
-  organization's and personal accounts, with `Mail.Read`, `Calendars.Read`, `User.Read`,
-  `offline_access` and the redirect `…/callback/microsoft`. In development, give them as
+  organization's and personal accounts, with `openid`, `email`, `profile`, `Mail.Read`,
+  `Calendars.Read`, `User.Read`, `offline_access` and the redirect `…/callback/microsoft`. In development, give them as
   `GOOGLE_CLIENT_ID` and the rest in the environment (`config/dev.exs`); without them, the settings
   page offers no connect button.
 - **Campaigns send nothing until someone holding `ehos.mail.manage` agrees**, per environment, at
@@ -46,9 +46,29 @@ member. A different or ambiguous address cannot switch the target or create an a
 Sign-in expires after ten minutes. Restart it after a change to the member’s connections
 at that provider or after an upgrade from the previous sign-in flow.
 
-A new connection can import another copy of an older item under the new choices.
-Matching an address does not establish a provider identity across sync periods.
-Keep rollout on hold until the treatment of those copies is resolved.
+OAuth verifies both resources before installing either credential. Google checks the
+verified subject against the signed-in Gmail profile and reads the owned primary calendar.
+Microsoft matches the tenant and object from the code exchange to Graph, then reads the
+inbox, sent folder and default calendar. The `profile` scope supplies the object claim.
+The issuer and resource IDs are sealed for the owner. Sign-in again requires both
+bindings to match. A channel without valid proof cannot start sync.
+For an older connection without proof, disconnect and connect anew.
+The old history remains readable under its existing policy. Never infer a binding from an
+address or backfill one over historical imports.
+
+A reconnect skips verified repeats before creating contacts or recording anything.
+A meeting keeps the last valid version at disconnect even when the provider later changes
+or cancels it. New items in the provider's sync window use the new choices regardless of
+age or thread. A matching Message-ID or calendar UID under another key suggests a copy
+but cannot prove one. Conflicting or missing evidence leaves a possible copy unshared.
+
+Before advancing the cursor, sync saves an owner-sealed provider lookup key in
+`import_retries`, or the starting cursor when the provider omitted the key. It keeps no
+message or meeting content there. Each run retries up to ten references in turn,
+including on **Sync now**. A failed lookup stays pending. A successful sync can still
+have pending items. If the provider can no longer serve the item or page, the reference
+alone cannot reconstruct it. Disconnect clears pending lookups. Owner erasure makes
+the sealed references unreadable.
 
 Keep affected reads and imports disabled during recovery until all workers and readers
 enforce these checks. Preserve account streams, receipts and imported records. Never

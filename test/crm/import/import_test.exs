@@ -20,6 +20,8 @@ defmodule Crm.Import.ImportTest do
 
     id = receipt.identity.connected_account_id
 
+    :ok = Crm.ProviderFixture.bind(id, provider)
+
     :ok =
       Tokens.put(id, provider, %{
         refresh_token: "refresh",
