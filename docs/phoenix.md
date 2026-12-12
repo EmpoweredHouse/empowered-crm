@@ -447,3 +447,18 @@ And **never** do this:
 <!-- phoenix:liveview-end -->
 
 <!-- usage-rules-end -->
+
+## Retrying a CRM command
+
+Use `CrmWeb.ContractCall.command(socket, name, input, key)` for a retryable submission.
+Give each form a fresh UUID, retain it across retries and reconnects, and replace it after
+acceptance. Keep the key separate from command fields. Pass the socket or session on each
+attempt so the current sign-in and grants are checked. The three-argument call generates
+a fresh key on every call.
+
+EHOS returns the first accepted receipt with `duplicate: true` for the same subject, key and
+command, even if editable fields change. A different command cannot reuse that key.
+The helper checks supplied aggregate identities against the receipt and checks the linked
+record on task and note links and unlinks. Creation has no linked record in its receipt.
+A form that creates and links must bind the original subject and record to the submission
+across reconnects and keep separate keys for the two commands.

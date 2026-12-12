@@ -18,18 +18,44 @@ defmodule CrmWeb.ContractCall do
 
   @doc "Sends the command `name` (`crm.<command>`) with `input`, as `as`."
   @spec command(as(), String.t(), map()) :: {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
-  def command(as, name, input) do
+  def command(as, name, input), do: command(as, name, input, Ecto.UUID.generate())
+
+  @doc "Sends one submission. Keep its key for retries and issue a new one for the next submission."
+  @spec command(as(), String.t(), map(), String.t()) ::
+          {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
+  def command(as, name, input, key) do
     with {:ok, actor} <- actor(as),
+         true <- is_binary(key),
+         params = encode(input),
          {:ok, receipt} <-
-           EhosContract.call({:command, name}, encode(input),
-             actor: actor,
-             idempotency_key: Ecto.UUID.generate()
-           ) do
+           EhosContract.call({:command, name}, params, actor: actor, idempotency_key: key),
+         true <- same_target?(receipt, name, params) do
       {:ok, receipt}
     else
+      false -> {:error, "This submission is no longer valid."}
       {:error, reason} -> {:error, message(name, reason)}
     end
   end
+
+  # EHOS checks the actor and command but returns the first receipt regardless of new fields.
+  defp same_target?(%{duplicate: false}, _name, _params), do: true
+
+  defp same_target?(receipt, name, params) do
+    Enum.all?(receipt.identity, fn {field, id} -> Map.get(params, to_string(field), id) == id end) and
+      same_record?(name, receipt.events, params)
+  end
+
+  defp same_record?(name, events, params)
+       when name in ~w(crm.link_task crm.unlink_task crm.link_note crm.unlink_note) do
+    fields = ~w(company_id person_id opportunity_id)
+
+    case events do
+      [event] -> Map.take(encode(event), fields) == Map.take(params, fields)
+      _ -> false
+    end
+  end
+
+  defp same_record?(_name, _events, _params), do: true
 
   @doc "Asks the query `name` (`crm.<query>`) with `params`, as `as`."
   @spec query(as(), String.t(), map()) :: {:ok, term()} | {:error, String.t()}
