@@ -138,6 +138,18 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   the application, so every download is asked as the person (`crm.find_attachment`). Rejected: a
   bucket over egress, a new outside system and its keys, and presigned links around EHOS's
   authorization. A recording bot is rejected too: a recording is an attachment on its meeting.
+- **An attachment keeps its target field privately.** Record IDs can coincide across kinds.
+  Only the initial projection writes `attachments.target_kind`. A duplicate leaves the current
+  claim alone. Old writers omit the nullable field. For a NULL kind, `AttachmentsTable.target/1`
+  checks the exact PostgreSQL stream against the current row, including trash. The store's
+  stream API has no limit, so the lookup reads at most 257 events through the engine schema
+  and refuses histories longer than 256. Missing or ambiguous evidence cannot establish a
+  target. The field proves neither parent existence nor access.
+  Inferring a kind from surviving parents can misclassify a file. Rebuilding the projection
+  can delete bytes. Recovery does neither and leaves old rows untouched. Keep the column on
+  rollback. Before using this evidence for access or deletion, reconcile all claims and files
+  with zero unexplained mismatches and keep incompatible readers and destructive writers,
+  including timers, offline during cutover or rollback.
 - **Favorites are a plain table, dashboards a contract.** A member's star is theirs alone and says
   nothing the business agreed on; a dashboard is shared, changed by anyone, and its history is
   worth keeping. Rejected: both plain, which leaves shared dashboards changed untraced, and both
