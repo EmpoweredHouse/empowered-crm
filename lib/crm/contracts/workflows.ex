@@ -12,7 +12,7 @@ defmodule Crm.Contracts.Workflows do
   commands and ask only the queries whose `by:` names `:workflow`.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :automation, id: "crm.workflows"
+  use EhosContract.Contract, domain: Crm.Domain, context: :automation, id: "crm.workflows"
 
   aggregate :workflow, "Workflow" do
     identity(:workflow_id, generated: :uuid)

@@ -1,7 +1,7 @@
 defmodule CrmWeb.Live.SignedIn do
   @moduledoc """
   The `on_mount` of the CRM's pages: the person signed in through EHOS, read from the browser's
-  session as `EhOsContract.Auth.Session.actor/1` gives them, assigned as `:actor`, beside the
+  session as `EhosContract.Auth.Session.actor/1` gives them, assigned as `:actor`, beside the
   session map `:session` that `CrmWeb.ContractCall` reads them from again on every call. A
   person whose sign-in has ended is sent to sign in, as the `:signed_in` pipeline sends them.
 
@@ -17,7 +17,7 @@ defmodule CrmWeb.Live.SignedIn do
   alias Crm.Favorites
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.Records
-  alias EhOsContract.Auth.Session
+  alias EhosContract.Auth.Session
 
   @kinds Favorites.kinds()
 

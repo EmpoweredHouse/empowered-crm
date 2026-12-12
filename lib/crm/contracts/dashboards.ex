@@ -8,7 +8,7 @@ defmodule Crm.Contracts.Dashboards do
   destroyed for good, by a member or 30 days after it was deleted.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.dashboards"
+  use EhosContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.dashboards"
 
   aggregate :dashboard, "Dashboard" do
     identity(:dashboard_id, generated: :uuid)

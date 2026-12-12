@@ -40,8 +40,8 @@ plugin did not load: tell the user, and in a run with no user, stop and report i
 ### 1. Find what the change does to the contract
 
 - Read [VISION.md](VISION.md), then the contract the change touches.
-  `mix eh_os_contract.view --details` prints the domain and every contract as a tree, and
-  `mix eh_os_contract.glossary` the words they use.
+  `mix ehos_contract.view --details` prints the domain and every contract as a tree, and
+  `mix ehos_contract.glossary` the words they use.
 - Decide whether the change belongs in a contract at all. A new business fact, rule, actor, command,
   query, publication or promise does. Distil a process that is new from its workshop's material
   first (`/eh-os-contract:contract-distillation`); for a new entity or action, decide where it lives
@@ -69,13 +69,13 @@ plugin did not load: tell the user, and in a run with no user, stop and report i
 
 ```sh
 mix compile --warnings-as-errors   # the contract compiles, and the rules between modules hold
-mix eh_os_contract.check           # the whole-program rules, each finding named in rules.md
-mix eh_os_contract.schema --check  # every event still reads the rows eh_os_contract.lock records
+mix ehos_contract.check           # the whole-program rules, each finding named in rules.md
+mix ehos_contract.schema --check  # every event still reads the rows ehos_contract.lock records
 mix test                           # the scenarios run against the implementation
 ```
 
-A test file with `use EhOsContract.ScenarioCase, contract: <Contract>` turns every scenario into a
-test. `mix eh_os_contract.check` names what the contract declares and nothing implements yet: that
+A test file with `use EhosContract.ScenarioCase, contract: <Contract>` turns every scenario into a
+test. `mix ehos_contract.check` names what the contract declares and nothing implements yet: that
 is the next step's list.
 
 ### 4. Implement
@@ -83,7 +83,7 @@ is the next step's list.
 - A command is decided by a module that uses the contract (`use <Contract>, aggregate: <unit>`)
   and answers with `emit/1` or `reject/1`; the engine refuses an event the command does not
   declare (`/eh-os-contract:write-decider`; for a policy, an effect or a read model,
-  `/eh-os-contract:write-reaction`). `deps/eh_os_contract/packages/eh_os_contract/docs/getting-started.md` shows the whole
+  `/eh-os-contract:write-reaction`). `deps/ehos_contract/packages/ehos_contract/docs/getting-started.md` shows the whole
   loop.
 - Test each command the way a caller reaches it, through `/api` with a credential
   ([TESTING.md](TESTING.md)).
@@ -106,20 +106,16 @@ pull request, `/ehos-app:retro` files what got in the way where the platform can
 
 ## Running it locally
 
-`mix setup` fetches the dependencies, creates and migrates the database `crm_dev`, and
-installs the asset tools; `mix phx.server` (or `iex -S mix phx.server`) serves the application on
-port 4000 and its health checks on 4001.
+`mise exec -- mix setup` fetches dependencies, creates and migrates `crm_dev`, seeds it, and
+builds assets. `mise exec -- mix phx.server` serves the CRM on port **4100**, with health checks
+on **4101**, so it can run beside local EHOS. Production still uses the ports in `ehos.yaml`.
 
-- **The ports are the ones `ehos.yaml` declares**, which EHOS runs the application on. To run two
-  applications side by side, give the second other ports in `config/dev.exs` alone (`http:
-  [port: …]` on the endpoint, `port:` on `CrmWeb.Health`).
-- **Signing in needs EHOS.** Locally there is none, so `/auth/ehos/sign-in` answers 503 and pages
-  behind `:signed_in` cannot be reached. `/` is the application's home page, which the template
-  wrote in place of Phoenix's: its name and a link to `/access`, the page behind `:signed_in` that
-  shows a signed-in person who they are here and which of the application's capabilities their
-  roles grant. Both are the application's to change. A command needs a credential EHOS issued, which the tests
-  make with `EhOsContract.Auth.Testing`. To try the whole flow, deploy to a local EHOS: eh-os runs
-  one in k3d at `https://ehos.localhost`, and the steps are the same as below.
+- **Local sign-in needs no EHOS.** Open the token-bearing `/dev/sign-in` URL printed at startup
+  and choose `crm.member`. The platform's development mode issues and renews a local credential;
+  sessions and commands still pass normal authorization. Restarting the server requires opening
+  the new startup URL. `pin_keys: true` is for tests alone.
+- **The development loop**, prerequisites, port changes and limitations are in
+  [docs/local-development.md](docs/local-development.md).
 - **Claude Code's plugins** come from ehos-tools and eh-os-contract. While those repositories are
   private, Claude Code fetches them with your git credentials once the folder is trusted. Without a GitHub SSH
   key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` and run `gh auth setup-git`.
@@ -145,19 +141,9 @@ want to try ("Deploying", below), unless the repository turns on previews of pul
 A team whose flow builds another branch than `main` changes the workflow's `push` branches and the
 refs the trust accepts (below) alike; nothing else names `main`.
 
-CI reads the private `eh_os_contract` and `ehos_design`, and installs `ehosctl` from ehos-tools,
-with tokens of the GitHub App *ehos-tools CI*, installed on eh-os-contract and ehos-tools: the
-repository needs the secrets `EHOS_CI_APP_ID` and `EHOS_CI_APP_PRIVATE_KEY`, and its first run says
-so when they are missing. To build the image yourself, give Docker a
-GitHub token as a build secret, which reaches no layer of the image:
-
-```sh
-docker build --secret id=github_token,env=GITHUB_TOKEN .
-```
-
-`GITHUB_TOKEN` is best a fine-grained token that reads eh-os-contract and ehos-tools alone, since
-every dependency's `mix.exs` runs where it is. Set it from where you keep it, a password manager's
-command line for one, rather than typing it, which leaves it in the shell's history.
+CI fetches dependencies from public repositories and uses the job's GitHub token to download
+the pinned `ehosctl` release. It verifies the binary's SHA-256 before running it. Build the image
+locally with `docker build .` without supplying credentials.
 
 ## Registering builds with EHOS
 
@@ -298,6 +284,8 @@ production's own data and secrets. `ehosctl promote` and `approve` come with
   `ehosctl credential crm` prints a credential for `curl`.
 - **Migrations run before the new release starts**, while the old one still serves. A column or a
   table is dropped in two deploys: one that stops using it, then one that drops it.
+  The [contract storage upgrade](docs/operations.md#upgrading-from-the-old-contract-engine)
+  requires stopping old nodes before the migration because it renames tables.
 - **Read what it logs** with `ehosctl logs crm --env production`, or on the
   application's page in the console; `--follow` prints new lines as they come, and `--grep`,
   `--since` and `--deployment` narrow them. In production each line is a JSON object with its
@@ -330,8 +318,7 @@ records it, and deploys through its own operator. The operator's keys stay with 
 **To let a developer in, the operator**, once `crm` has been promoted to
 `production`:
 
-1. gives them write access to this repository, and read access to the private repositories its
-   dependencies come from;
+1. gives them write access to this repository;
 2. invites them to the installation, `ehosctl server invite <email> --installation <installation>`,
    which prints a one-time sign-in link, valid for 15 minutes: it is a password, sent to them
    alone, in a direct message to an account the operator knows is theirs. If anyone else may have
@@ -366,7 +353,7 @@ records it, and deploys through its own operator. The operator's keys stay with 
 
 **The developer** then follows the
 [golden path](https://github.com/EmpoweredHouse/ehos-tools/blob/main/docs/golden-path.md) from
-installing `ehosctl`: lets git read the private dependencies (`gh auth setup-git`), runs
+installing `ehosctl`: runs
 `mix setup` and `mix precommit`, opens the link and sets a password, checks the CA's fingerprint,
 signs in with `EHOSCTL_CA_FILE=<ca.crt> ehosctl login https://<the console>`, and deploys as above.
 
@@ -377,14 +364,14 @@ GitHub access is removed there.
 
 ## Keeping it current
 
-`ehosctl versions` shows, for `ehosctl`, EHOS, `ehos_app`, `eh_os_contract` and `ehos_design`, the
+`ehosctl versions` shows, for `ehosctl`, EHOS, `ehos_app`, `ehos_contract` and `ehos_design`, the
 version in use, the newest release, whether the installation accepts it, and the command that
 moves to it. `ehosctl changelog <component>` prints what changed since the version in use.
 
 A later `ehos_app` is taken by pointing its dependency in `mix.exs` at the release: its `ref:` at
 the commit the release's tag names, and its requirement at the version (`"== X.Y.Z"`), as
 `ehosctl versions` prints them; then `mix deps.get` and `mix ehos_app.install`. The installer rewrites the sections
-it owns, like this one, moves `eh_os_contract` and both plugins with it, and leaves
+it owns, like this one, moves `ehos_contract` and both plugins with it, and leaves
 everything else in the project as it is. `mix precommit` then shows what a newer engine asks of the
 contracts.
 

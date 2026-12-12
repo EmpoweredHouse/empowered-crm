@@ -1,3 +1,3 @@
 defmodule Crm.Contracts.TimelineTest do
-  use EhOsContract.ScenarioCase, contract: Crm.Contracts.Timeline
+  use EhosContract.ScenarioCase, contract: Crm.Contracts.Timeline
 end

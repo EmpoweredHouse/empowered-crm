@@ -3,7 +3,7 @@ defmodule CrmWeb.SignInTest do
 
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
-  alias EhOsContract.Auth.Session
+  alias EhosContract.Auth.Session
 
   # The way in and out is in the root layout, which every page renders, so the tests render
   # the layout rather than a page: replacing the home page leaves them as they are.
@@ -38,7 +38,7 @@ defmodule CrmWeb.SignInTest do
     refute html =~ "sign-in"
   end
 
-  # In tests, as in development, there is no EHOS to sign in with: the sign-in is served,
+  # In tests the development sign-in mode is disabled: the sign-in is served,
   # and answers as it does while EHOS cannot be reached, which it logs.
   @tag :capture_log
   test "signing in is served, and waits for EHOS", %{conn: conn} do

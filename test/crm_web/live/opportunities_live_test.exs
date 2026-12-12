@@ -61,7 +61,7 @@ defmodule CrmWeb.OpportunitiesLiveTest do
     view |> form("#move-opportunity", %{stage: "screening"}) |> render_change()
     assert view |> element("#opportunity-stage") |> render() =~ "Screening"
 
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
     {:ok, view, _html} = live(signed_in(conn), ~p"/opportunities/#{id}")
     assert view |> element("#timeline") |> render() =~ "Opportunity moved to a stage"
   end

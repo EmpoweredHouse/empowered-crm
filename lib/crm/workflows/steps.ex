@@ -6,14 +6,14 @@ defmodule Crm.Workflows.Steps do
   nothing.
   """
 
-  alias EhOsContract.Model
+  alias EhosContract.Model
 
   @commands [:create_record, :update_record, :delete_record]
 
   @doc "The capabilities a workflow may call, by kind: `%{command: [...], query: [...]}`."
   @spec allowed() :: %{command: [String.t()], query: [String.t()]}
   def allowed do
-    models = Enum.map(EhOsContract.Registry.contracts(), &Model.fetch/1)
+    models = Enum.map(EhosContract.Registry.contracts(), &Model.fetch/1)
 
     %{
       command:
@@ -41,7 +41,7 @@ defmodule Crm.Workflows.Steps do
   @doc "The contract and declaration a capability names."
   @spec find(String.t()) :: {module(), map(), :command | :query} | nil
   def find("crm." <> name) do
-    Enum.find_value(EhOsContract.Registry.contracts(), fn contract ->
+    Enum.find_value(EhosContract.Registry.contracts(), fn contract ->
       model = Model.fetch(contract)
 
       cond do

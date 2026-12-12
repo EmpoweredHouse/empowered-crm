@@ -5,7 +5,7 @@ defmodule Crm.Contracts.Companies do
   is restored. Two companies never share a domain.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.companies"
+  use EhosContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.companies"
 
   aggregate :company, "Company" do
     identity(:company_id, generated: :uuid)

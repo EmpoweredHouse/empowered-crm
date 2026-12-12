@@ -1,27 +1,27 @@
 defmodule CrmWeb.ContractCall do
   @moduledoc """
-  The one way a page calls a command or asks a query: `EhOsContract.call/3`, as the signed-in
+  The one way a page calls a command or asks a query: `EhosContract.call/3`, as the signed-in
   person, so the engine asks EHOS's grant exactly as it does for a call through `/api`.
 
   The person is read again from the browser's session on every call
-  (`EhOsContract.Auth.Session.actor/1`), which renews a credential about to expire: a page lives
+  (`EhosContract.Auth.Session.actor/1`), which renews a credential about to expire: a page lives
   longer than one. A refusal comes back as words a person reads: a rule's label, as the contract
   declares it, or why the call could not be made. No value of the call is in them, since a
   rejection carries none.
   """
 
-  alias EhOsContract.Actor
-  alias EhOsContract.Auth.Session
+  alias EhosContract.Actor
+  alias EhosContract.Auth.Session
 
   @typedoc "Whom a page acts as: the LiveView's socket, its session map, a conn, or an actor."
   @type as :: Phoenix.LiveView.Socket.t() | map() | Plug.Conn.t() | Actor.t()
 
   @doc "Sends the command `name` (`crm.<command>`) with `input`, as `as`."
-  @spec command(as(), String.t(), map()) :: {:ok, EhOsContract.Receipt.t()} | {:error, String.t()}
+  @spec command(as(), String.t(), map()) :: {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
   def command(as, name, input) do
     with {:ok, actor} <- actor(as),
          {:ok, receipt} <-
-           EhOsContract.call({:command, name}, encode(input),
+           EhosContract.call({:command, name}, encode(input),
              actor: actor,
              idempotency_key: Ecto.UUID.generate()
            ) do
@@ -35,7 +35,7 @@ defmodule CrmWeb.ContractCall do
   @spec query(as(), String.t(), map()) :: {:ok, term()} | {:error, String.t()}
   def query(as, name, params \\ %{}) do
     with {:ok, actor} <- actor(as),
-         {:ok, answer} <- EhOsContract.call({:query, name}, encode(params), actor: actor) do
+         {:ok, answer} <- EhosContract.call({:query, name}, encode(params), actor: actor) do
       {:ok, answer}
     else
       {:error, reason} -> {:error, message(name, reason)}
@@ -93,7 +93,7 @@ defmodule CrmWeb.ContractCall do
 
   @doc "Why the call `name` was refused, as a person reads it."
   @spec message(String.t(), term()) :: String.t()
-  def message(name, %EhOsContract.Rejection{invariant: rule}), do: rule_label(name, rule)
+  def message(name, %EhosContract.Rejection{invariant: rule}), do: rule_label(name, rule)
 
   def message(_name, {:invalid, _problems}),
     do: "Some of what you entered is not valid: check the fields and try again."
@@ -115,8 +115,8 @@ defmodule CrmWeb.ContractCall do
 
   # The label of the invariant or constraint `rule` that the command `name` was refused on.
   defp rule_label("crm." <> command, rule) do
-    EhOsContract.Registry.contracts()
-    |> Enum.map(&EhOsContract.Model.fetch/1)
+    EhosContract.Registry.contracts()
+    |> Enum.map(&EhosContract.Model.fetch/1)
     |> Enum.find_value(fn model ->
       case Enum.find(model.commands, &(Atom.to_string(&1.name) == command)) do
         nil -> nil

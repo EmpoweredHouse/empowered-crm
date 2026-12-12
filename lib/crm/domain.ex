@@ -2,17 +2,17 @@ defmodule Crm.Domain do
   @moduledoc """
   The words this application's contracts share: its contexts, the glossary of each, and who acts
   in them. A word a contract names a thing with (an aggregate, a field) is a `term` of its
-  context's glossary; `mix eh_os_contract.check` lists, as a notice, each word no term covers.
+  context's glossary; `mix ehos_contract.check` lists, as a notice, each word no term covers.
 
   Its `name` is the application's name in EHOS, so its capabilities are `crm.<command>`
-  and its roles `crm.<actor>`. The vocabulary is in `deps/eh_os_contract/packages/eh_os_contract/docs/contract.md`.
+  and its roles `crm.<actor>`. The vocabulary is in `deps/ehos_contract/packages/ehos_contract/docs/contract.md`.
 
   The model follows Twenty's standard objects (twentyhq/twenty): its composite field types are
   the values below, its select fields the enums, and its workspace members the people EHOS
   signs in, whom the CRM points at and never owns.
   """
 
-  use EhOsContract.Domain, name: :crm, language: :en
+  use EhosContract.Domain, name: :crm, language: :en
 
   subdomain(:relationships, "Customer relationships", type: :core)
   subdomain(:sales, "Sales", type: :core)

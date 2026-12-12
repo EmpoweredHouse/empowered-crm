@@ -1,12 +1,12 @@
 defmodule Crm.Workflows.RunnerTest do
   use CrmWeb.ConnCase, async: false
   use Oban.Testing, repo: Crm.Repo
-  use EhOsContract.Auth.Testing
+  use EhosContract.Auth.Testing
 
   import Ecto.Query
 
   alias CrmWeb.ContractCall
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   @tim Actor.credential("member-tim", CrmWeb.LiveCase.member_capabilities())
 
@@ -26,7 +26,7 @@ defmodule Crm.Workflows.RunnerTest do
   defp tasks, do: ContractCall.rows(@tim, "crm.list_tasks")
 
   defp run_jobs do
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
     Oban.drain_queue(queue: :workflows, with_scheduled: true, with_recursion: true)
   end
 
@@ -52,7 +52,7 @@ defmodule Crm.Workflows.RunnerTest do
     )
 
     %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
     perform_job(Crm.Workflows.Triggers, %{})
     run_jobs()
 
@@ -84,7 +84,7 @@ defmodule Crm.Workflows.RunnerTest do
 
     perform_job(Crm.Workflows.Triggers, %{})
     %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
 
     # It happened before the trigger last read, and was written to the timeline only now.
     Crm.Repo.update_all(
@@ -100,7 +100,7 @@ defmodule Crm.Workflows.RunnerTest do
   test "the timeline written before the trigger could tell when starts nothing" do
     perform_job(Crm.Workflows.Triggers, %{})
     %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
 
     # As the rows the timeline had before its rows said when they were written.
     Crm.Repo.update_all(from(a in "timeline_activities", where: a.record_id == ^company),
@@ -147,7 +147,7 @@ defmodule Crm.Workflows.RunnerTest do
     set_cursor("events_read", 30 * 60)
 
     %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
     ago = DateTime.add(DateTime.utc_now(), -20 * 60)
     set_activity(company, happened_at: ago, written_at: ago)
 
@@ -162,7 +162,7 @@ defmodule Crm.Workflows.RunnerTest do
     set_cursor("events_read", 60)
 
     %{company_id: company} = cmd("crm.add_company", %{name: "Airbnb"})
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
     set_activity(company, happened_at: DateTime.add(DateTime.utc_now(), -3 * 86_400))
 
     perform_job(Crm.Workflows.Triggers, %{})
@@ -245,7 +245,7 @@ defmodule Crm.Workflows.RunnerTest do
       ])
 
     cmd("crm.trigger_workflow", %{workflow_id: w})
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
     [job] = all_enqueued(worker: Crm.Workflows.Runner)
 
     # Tried again, as Oban's lifeline tries a job its node was killed under.
@@ -287,7 +287,7 @@ defmodule Crm.Workflows.RunnerTest do
       ])
 
     cmd("crm.trigger_workflow", %{workflow_id: w})
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
     Oban.drain_queue(queue: :workflows)
     assert [%{status: :running}] = runs(w)
     assert [] = tasks()
@@ -305,7 +305,7 @@ defmodule Crm.Workflows.RunnerTest do
       ])
 
     cmd("crm.trigger_workflow", %{workflow_id: w})
-    EhOsContract.Testing.drain()
+    EhosContract.Testing.drain()
     Oban.drain_queue(queue: :workflows)
     assert [%{status: :running}] = runs(w)
 

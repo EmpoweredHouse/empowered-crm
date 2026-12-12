@@ -11,7 +11,7 @@ defmodule Crm.Contracts.Attachments do
   record destroyed for good goes with it, its bytes included.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.attachments"
+  use EhosContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.attachments"
 
   consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
   consumes(Crm.Contracts.People, [:destroyed], as: [destroyed: :person_destroyed])

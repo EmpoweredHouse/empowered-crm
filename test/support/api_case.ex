@@ -1,7 +1,7 @@
 defmodule CrmWeb.ApiCase do
   @moduledoc """
   A test that reaches the contracts the way a caller does: through `/api`, with a credential
-  EHOS would issue (`EhOsContract.Auth.Testing`). Every append to the engine's log takes one lock,
+  EHOS would issue (`EhosContract.Auth.Testing`). Every append to the engine's log takes one lock,
   held for the sandbox's whole transaction, so such a test is `async: false`.
   """
 
@@ -31,7 +31,7 @@ defmodule CrmWeb.ApiCase do
   using do
     quote do
       use CrmWeb.ConnCase, async: false
-      use EhOsContract.Auth.Testing
+      use EhosContract.Auth.Testing
 
       import CrmWeb.ApiCase
     end
@@ -44,9 +44,9 @@ defmodule CrmWeb.ApiCase do
   def member(subject) do
     capabilities =
       @contracts
-      |> Enum.flat_map(&Map.keys(EhOsContract.Model.capabilities(&1)))
+      |> Enum.flat_map(&Map.keys(EhosContract.Model.capabilities(&1)))
 
-    EhOsContract.Auth.Testing.credential(subject, capabilities)
+    EhosContract.Auth.Testing.credential(subject, capabilities)
   end
 
   @doc """

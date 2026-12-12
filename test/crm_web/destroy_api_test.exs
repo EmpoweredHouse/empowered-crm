@@ -1,7 +1,7 @@
 defmodule CrmWeb.DestroyApiTest do
   use CrmWeb.ApiCase
 
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   setup do
     %{token: member("member-tim")}
@@ -61,12 +61,12 @@ defmodule CrmWeb.DestroyApiTest do
 
     accepted(command(token, "crm.delete_person", %{person_id: person}))
     accepted(command(token, "crm.destroy_person", %{person_id: person}))
-    assert %{failing: []} = EhOsContract.Testing.drain()
+    assert %{failing: []} = EhosContract.Testing.drain()
 
     assert nil == row(query(token, "crm.find_person", %{person_id: person}))
 
     assert {:ok, :already_erased} =
-             EhOsContract.erase(:person, person, actor: Actor.credential("member-tim", []))
+             EhosContract.erase(:person, person, actor: Actor.credential("member-tim", []))
 
     # Their email is free for someone else.
     create(token, "crm.add_person", %{emails: %{primary_email: "brian@airbnb.com"}}, "person_id")
@@ -79,19 +79,19 @@ defmodule CrmWeb.DestroyApiTest do
     restored = create(token, "crm.add_company", %{name: "Restored"}, "company_id")
     accepted(command(token, "crm.delete_company", %{company_id: left}))
     accepted(command(token, "crm.delete_company", %{company_id: restored}))
-    assert %{failing: []} = EhOsContract.Testing.drain()
+    assert %{failing: []} = EhosContract.Testing.drain()
 
     accepted(command(token, "crm.restore_company", %{company_id: restored}))
-    assert %{failing: []} = EhOsContract.Testing.drain()
+    assert %{failing: []} = EhosContract.Testing.drain()
 
-    EhOsContract.Clock.at(DateTime.add(DateTime.utc_now(), 29, :day), fn ->
-      assert %{failing: []} = EhOsContract.Testing.drain()
+    EhosContract.Clock.at(DateTime.add(DateTime.utc_now(), 29, :day), fn ->
+      assert %{failing: []} = EhosContract.Testing.drain()
     end)
 
     assert %{"company_id" => ^left} = row(query(token, "crm.find_company", %{company_id: left}))
 
-    EhOsContract.Clock.at(DateTime.add(DateTime.utc_now(), 31, :day), fn ->
-      assert %{failing: []} = EhOsContract.Testing.drain()
+    EhosContract.Clock.at(DateTime.add(DateTime.utc_now(), 31, :day), fn ->
+      assert %{failing: []} = EhosContract.Testing.drain()
     end)
 
     assert nil == row(query(token, "crm.find_company", %{company_id: left}))

@@ -103,7 +103,7 @@ defmodule CrmWeb.CompaniesLiveTest do
     refute has_element?(view, "#destroy-company")
   end
 
-  defp member, do: EhOsContract.Actor.credential("member-tim", member_capabilities())
+  defp member, do: EhosContract.Actor.credential("member-tim", member_capabilities())
 
   test "a row opens the company in a panel, with its people and opportunities", %{conn: conn} do
     airbnb =

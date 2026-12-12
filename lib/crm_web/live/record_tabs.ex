@@ -456,7 +456,7 @@ defmodule CrmWeb.Live.RecordTabs do
          contract when contract != nil <- @objects[object],
          %{label: label} <-
            Enum.find(
-             EhOsContract.Model.fetch(contract).events,
+             EhosContract.Model.fetch(contract).events,
              &(Atom.to_string(&1.name) == event)
            ) do
       label

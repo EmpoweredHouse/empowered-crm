@@ -18,9 +18,11 @@ defmodule Crm.Application do
       CrmWeb.Telemetry,
       Crm.Repo,
       {Oban, Application.fetch_env!(:crm, Oban)},
-      EhOsContract,
-      {EhOsContract.Auth, Application.get_env(:crm, EhOsContract.Auth, [])},
-      {Crm.SignIn, Application.get_env(:crm, EhOsContract.Auth.SignIn, [])},
+      EhosContract,
+      {EhosContract.Auth, Application.get_env(:crm, EhosContract.Auth, [])},
+      {EhosContract.Auth.Development,
+       Application.get_env(:crm, EhosContract.Auth.Development, [])},
+      {Crm.SignIn, Application.get_env(:crm, EhosContract.Auth.SignIn, [])},
       # The application's own credential at EHOS, which campaigns send mail with; only where
       # EHOS gives the workload a key, since it refuses to start without one.
       workload(),
@@ -42,8 +44,8 @@ defmodule Crm.Application do
   end
 
   defp workload do
-    if Application.get_env(:eh_os_contract_auth, :workload),
-      do: {EhOsContract.Auth.Workload, Application.get_env(:crm, EhOsContract.Auth.Workload, [])}
+    if Application.get_env(:ehos_contract_auth, :workload),
+      do: {EhosContract.Auth.Workload, Application.get_env(:crm, EhosContract.Auth.Workload, [])}
   end
 
   # Tell Phoenix to update the endpoint configuration

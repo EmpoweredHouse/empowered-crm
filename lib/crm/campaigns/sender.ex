@@ -26,7 +26,7 @@ defmodule Crm.Campaigns.Sender do
   alias Crm.Campaigns.{Message, Tables}
   alias Crm.Contracts.Campaigns.Events, as: E
   alias Crm.ReadModels
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   require Logger
 
@@ -319,7 +319,7 @@ defmodule Crm.Campaigns.Sender do
 
   defp record(event, actor, key) do
     {:ok, _receipt} =
-      EhOsContract.record(Crm.Contracts.Campaigns, event,
+      EhosContract.record(Crm.Contracts.Campaigns, event,
         actor: Actor.system(actor),
         idempotency_key: key
       )

@@ -6,7 +6,7 @@ defmodule Crm.Contracts.Notes do
   NoteTarget row has exactly one target, and a note is linked to a record once.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.notes"
+  use EhosContract.Contract, domain: Crm.Domain, context: :activities, id: "crm.notes"
 
   consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
   consumes(Crm.Contracts.People, [:destroyed], as: [destroyed: :person_destroyed])

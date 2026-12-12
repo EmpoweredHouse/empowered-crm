@@ -7,7 +7,7 @@ defmodule Crm.Import.ImportTest do
   alias Crm.Accounts.Tokens
   alias Crm.Import.Job
   alias CrmWeb.ContractCall
-  alias EhOsContract.Actor
+  alias EhosContract.Actor
 
   @tim Actor.credential("member-tim", CrmWeb.LiveCase.member_capabilities())
 
@@ -269,7 +269,7 @@ defmodule Crm.Import.ImportTest do
     end
 
     changes =
-      from(e in "eh_os_contract_events", where: e.type == "crm.calendar.meeting_changed")
+      from(e in "ehos_contract_events", where: e.type == "crm.calendar.meeting_changed")
       |> Crm.Repo.aggregate(:count)
 
     assert changes == 0

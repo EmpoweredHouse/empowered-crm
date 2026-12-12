@@ -136,7 +136,7 @@ defmodule CrmWeb.AttachmentsApiTest do
 
       conn
       |> recycle()
-      |> Plug.Test.init_test_session(%{EhOsContract.Auth.Session.session_key() => session})
+      |> Plug.Test.init_test_session(%{EhosContract.Auth.Session.session_key() => session})
       |> get(~p"/attachments/#{id}")
     end
 

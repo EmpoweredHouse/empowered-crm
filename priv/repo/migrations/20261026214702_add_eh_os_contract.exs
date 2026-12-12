@@ -1,7 +1,7 @@
-defmodule Crm.Repo.Migrations.AddEhOsContract do
+defmodule Crm.Repo.Migrations.AddEhosContract do
   use Ecto.Migration
 
-  def up, do: EhOsContract.Migrations.up(version: 4)
+  def up, do: EhosContract.Migrations.up(version: 4)
 
-  def down, do: EhOsContract.Migrations.down()
+  def down, do: EhosContract.Migrations.down()
 end

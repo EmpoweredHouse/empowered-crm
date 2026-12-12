@@ -15,15 +15,15 @@ rewrites it. Write this application's own rules below it.
   names, a date as ISO 8601, a URL. The controller hands `render/3` what the context answered, as
   it is.
 - **A command reaches a contract through one of two doors**, each with a credential EHOS issued.
-  Another application or an agent sends it to `/api`, to `EhOsContract.Plug`, in a router pipeline
-  that starts with `EhOsContract.Auth.Plug`; never route to a command around it. A page issues it
+  Another application or an agent sends it to `/api`, to `EhosContract.Plug`, in a router pipeline
+  that starts with `EhosContract.Auth.Plug`; never route to a command around it. A page issues it
   as the person signed in: it calls a context function with the actor and the params, which calls
-  `EhOsContract.call/3`, and the engine asks its `Authorizer` first, as the plug does
-  (`deps/eh_os_contract/packages/eh_os_contract/docs/calls.md`, "Call the contract from other code"). `call/3` is the one
+  `EhosContract.call/3`, and the engine asks its `Authorizer` first, as the plug does
+  (`deps/ehos_contract/packages/ehos_contract/docs/calls.md`, "Call the contract from other code"). `call/3` is the one
   way in for what a person sends, as for what `/api` receives: it asks whether they may before it
   says what is wrong with the params, refuses a field the host supplies, and checks the rest as
   the plug does. So what a person sends through a page, a controller or `/api` (a form, an upload,
-  an import they start there) never goes to `EhOsContract.dispatch/3`, from a page, a controller
+  an import they start there) never goes to `EhosContract.dispatch/3`, from a page, a controller
   or a context, nor as a `:system` actor, which no `Authorizer` is asked about, but for one kind
   of job below. `dispatch/3` is for code that runs with no request through those doors: a scheduled
   job, the sample-data seed as `:sample_data`, a task run from a shell or a release. The one
@@ -47,25 +47,25 @@ rewrites it. Write this application's own rules below it.
   `:system` actor that the domain declares and the command's `by:` names for that job, agreed with
   the process owner. Such a job acts only on what the accepted command holds, and records the person
   by the subject of the actor `call/3` was given, never by one from the params. It never rebuilds
-  the person's actor with `EhOsContract.Actor.credential/3`: the `Authorizer` would be asked about
+  the person's actor with `EhosContract.Actor.credential/3`: the `Authorizer` would be asked about
   capabilities from the past, or forged ones, so a capability revoked since still works. In the
-  application, only tests call that function; `eh_os_contract_auth` builds the actor from a
+  application, only tests call that function; `ehos_contract_auth` builds the actor from a
   credential it verified. A page sends its form's params as the form sent them, through a context
   that calls `call/3` with `form: true`, and with `data:` holding what the page decided, such as the
-  identity of the unit the form is for: the engine reads each field as `EhOsContract.Form` does
+  identity of the unit the form is for: the engine reads each field as `EhosContract.Form` does
   (text at every level, a blank as absent, the rows of `inputs_for`), so no page or context converts
   a form's text by hand, builds the command's struct (`Form.to_struct/1`, `struct/2`) or calls
-  `dispatch/3` (`deps/eh_os_contract/packages/eh_os_contract/docs/forms.md`). The page may build its changeset with
-  `EhOsContract.Form.changeset`, by the capability's name the context sends and with the same
+  `dispatch/3` (`deps/ehos_contract/packages/ehos_contract/docs/forms.md`). The page may build its changeset with
+  `EhosContract.Form.changeset`, by the capability's name the context sends and with the same
   `data:`, to show the person what is wrong as they type, and puts the context's refusal on it with
-  `EhOsContract.Form.refused/3`, which leaves out an error the changeset already holds. The context
-  is handed the params, never a struct. A LiveView asks `EhOsContract.Auth.Session.actor/2` for the
+  `EhosContract.Form.refused/3`, which leaves out an error the changeset already holds. The context
+  is handed the params, never a struct. A LiveView asks `EhosContract.Auth.Session.actor/2` for the
   actor again on each event that issues a command, since a credential lives ten minutes. A form's
   idempotency key is fresh for each form, and new again once a submit is accepted: the engine
   answers a second call with an accepted command's key as a duplicate of it, whatever its
   params.
 - **A page that needs a person** sits behind the `:signed_in` pipeline, and reads them with
-  `EhOsContract.Auth.Session.actor/1`. People sign in through EHOS at `/auth/ehos`, never through
+  `EhosContract.Auth.Session.actor/1`. People sign in through EHOS at `/auth/ehos`, never through
   a login of this application's own. Keep EHOS's tokens out of assigns and pages: a credential for
   another application (`Session.credential/3`) is sent from the server.
   `AccessController`, which the template routed at `/access`, is such a page.
@@ -88,12 +88,12 @@ rewrites it. Write this application's own rules below it.
 
 ## This application's web layer
 
-- **In development alone, `/auth/ehos` signs a browser in without EHOS**
-  (`CrmWeb.DevSignInController`, routed under `:dev_routes`), since none runs there. It is the one
-  exception to signing in through EHOS: never route it outside `:dev_routes`, and never set
-  `pin_keys: true` outside `config/dev.exs` and `config/test.exs`.
+- **Local sign-in uses `EhosContract.Auth.Development`**, enabled only in `config/dev.exs`.
+  Its router is mounted after the other `/dev` routes, outside the browser pipeline. It checks
+  loopback access, the startup token and CSRF; the session and commands use normal authorization.
+  `pin_keys: true` belongs only in `config/test.exs`. See [local-development.md](../../docs/local-development.md).
 
-- **A page calls a contract only through `CrmWeb.ContractCall`**: `EhOsContract.call/3` as the
+- **A page calls a contract only through `CrmWeb.ContractCall`**: `EhosContract.call/3` as the
   signed-in person, read again from the session on every call, so the engine asks EHOS's grant as
   it does for `/api`. A page never dispatches a struct or reads a read model's table itself.
 - **A control a person's roles do not grant is not shown** (`ContractCall.can?/2`); the engine

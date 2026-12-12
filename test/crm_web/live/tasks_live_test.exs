@@ -44,5 +44,5 @@ defmodule CrmWeb.TasksLiveTest do
     assert view |> element("#record-tasks") |> render() =~ "Call Brian"
   end
 
-  defp member, do: EhOsContract.Actor.credential("member-tim", member_capabilities())
+  defp member, do: EhosContract.Actor.credential("member-tim", member_capabilities())
 end

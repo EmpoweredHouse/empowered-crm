@@ -41,7 +41,7 @@ defmodule CrmWeb.OAuthControllerTest do
 
     assert redirected_to(conn) == "/settings/accounts"
 
-    actor = EhOsContract.Actor.credential("member-tim", member_capabilities())
+    actor = EhosContract.Actor.credential("member-tim", member_capabilities())
 
     assert [%{connected_account_id: id, handle: "tim@apple.dev", provider: :google}] =
              CrmWeb.ContractCall.rows(actor, "crm.connected_accounts_of_member", %{
@@ -78,7 +78,7 @@ defmodule CrmWeb.OAuthControllerTest do
   end
 
   test "the settings page lists the member's accounts and blocks a domain", %{conn: conn} do
-    actor = EhOsContract.Actor.credential("member-tim", member_capabilities())
+    actor = EhosContract.Actor.credential("member-tim", member_capabilities())
 
     {:ok, _} =
       CrmWeb.ContractCall.command(actor, "crm.connect_account", %{

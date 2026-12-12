@@ -3,11 +3,11 @@ defmodule CrmWeb.Router do
 
   pipeline :commands do
     plug :accepts, ["json"]
-    plug EhOsContract.Auth.Plug
+    plug EhosContract.Auth.Plug
   end
 
   pipeline :signed_in do
-    plug EhOsContract.Auth.Session
+    plug EhosContract.Auth.Session
   end
 
   pipeline :browser do
@@ -69,7 +69,7 @@ defmodule CrmWeb.Router do
   scope "/api" do
     pipe_through :commands
 
-    forward "/", EhOsContract.Plug,
+    forward "/", EhosContract.Plug,
       contracts: [
         Crm.Contracts.Companies,
         Crm.Contracts.People,
@@ -97,21 +97,10 @@ defmodule CrmWeb.Router do
     post "/u/:token", CampaignLinkController, :confirm
   end
 
-  # In development there is no EHOS to sign in with: these take the place of its routes below,
-  # and sign a browser in as `dev-member` (`CrmWeb.DevSignInController`).
-  if Application.compile_env(:crm, :dev_routes) do
-    scope "/auth/ehos", CrmWeb do
-      pipe_through :browser
-
-      get "/sign-in", DevSignInController, :create
-      post "/sign-out", DevSignInController, :delete
-    end
-  end
-
   scope "/auth" do
     pipe_through :browser
 
-    forward "/ehos", EhOsContract.Auth.SignIn.Router
+    forward "/ehos", EhosContract.Auth.SignIn.Router
   end
 
   scope "/", CrmWeb do
@@ -141,5 +130,8 @@ defmodule CrmWeb.Router do
       live_dashboard "/dashboard", metrics: CrmWeb.Telemetry
       forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
+
+    # The development router owns its session, token and CSRF checks.
+    forward "/dev", EhosContract.Auth.Development.Router
   end
 end

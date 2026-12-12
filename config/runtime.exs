@@ -88,13 +88,13 @@ if config_env() == :prod do
 
   # Who issues the credentials this application accepts, and for which audience,
   # `<application>/<environment>`.
-  config :eh_os_contract_auth,
+  config :ehos_contract_auth,
     issuer: System.fetch_env!("EHOS_ISSUER"),
     audience: System.fetch_env!("EHOS_AUDIENCE")
 
   # Set when EHOS's address is certified by the installation's own authority.
   if ehos_ca_file = System.get_env("EHOS_CA_FILE") do
-    config :crm, EhOsContract.Auth, cacertfile: ehos_ca_file
+    config :crm, EhosContract.Auth, cacertfile: ehos_ca_file
   end
 
   # A schema of the application's own, reached by a role that may read and write in it but not
@@ -121,7 +121,7 @@ if config_env() == :prod do
   server? = System.get_env("PHX_SERVER") != nil
 
   if server? or System.get_env("VAULT_MASTER_KEY") do
-    config :eh_os_contract, EhOsContract.Vault,
+    config :ehos_contract, EhosContract.Vault,
       keys: [{"ehos-1", System.fetch_env!("VAULT_MASTER_KEY")}]
   end
 
@@ -133,7 +133,7 @@ if config_env() == :prod do
   # workload that sends mail too, so the block keys on `EHOS_SIGN_IN_APPLICATIONS`, which it gives
   # only with `sign_in`; without it, the application starts signing nobody in.
   if ehos_sign_in_applications = System.get_env("EHOS_SIGN_IN_APPLICATIONS") do
-    config :eh_os_contract_auth,
+    config :ehos_contract_auth,
       sign_in: [
         client_id: System.fetch_env!("EHOS_CLIENT_ID"),
         client_key_file: System.fetch_env!("EHOS_CLIENT_KEY_FILE"),
@@ -144,20 +144,20 @@ if config_env() == :prod do
       ]
 
     if ehos_ca_file = System.get_env("EHOS_CA_FILE") do
-      config :crm, EhOsContract.Auth.SignIn, cacertfile: ehos_ca_file
+      config :crm, EhosContract.Auth.SignIn, cacertfile: ehos_ca_file
     end
   end
 
   # The workload's own key at EHOS, which campaigns send mail through EHOS's mail API with.
   if System.get_env("EHOS_CLIENT_ID") do
-    config :eh_os_contract_auth,
+    config :ehos_contract_auth,
       workload: [
         client_id: System.fetch_env!("EHOS_CLIENT_ID"),
         client_key_file: System.fetch_env!("EHOS_CLIENT_KEY_FILE")
       ]
 
     if ehos_ca_file = System.get_env("EHOS_CA_FILE") do
-      config :crm, EhOsContract.Auth.Workload, cacertfile: ehos_ca_file
+      config :crm, EhosContract.Auth.Workload, cacertfile: ehos_ca_file
     end
   end
 

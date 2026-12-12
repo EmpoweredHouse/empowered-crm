@@ -6,11 +6,11 @@ defmodule Crm.Contracts.People do
 
   A person's details are their personal data: every event seals them with the person's key,
   under `subject_id`, which is always the person's own id, so erasing the person
-  (`EhOsContract.erase(:person, person_id, …)`) leaves the log saying what happened and no longer
+  (`EhosContract.erase(:person, person_id, …)`) leaves the log saying what happened and no longer
   to whom.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.people"
+  use EhosContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.people"
 
   consumes(Crm.Contracts.Companies, [:destroyed], as: [destroyed: :company_destroyed])
 

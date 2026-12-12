@@ -10,7 +10,7 @@ defmodule Crm.Contracts.Accounts do
   own code, and an account here is what the business agreed about it.
   """
 
-  use EhOsContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.accounts"
+  use EhosContract.Contract, domain: Crm.Domain, context: :communication, id: "crm.accounts"
 
   aggregate :connected_account, "Connected account" do
     identity(:connected_account_id, generated: :uuid)

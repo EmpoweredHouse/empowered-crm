@@ -7,7 +7,7 @@ defmodule Crm.Workflows.Calls do
   """
 
   alias Crm.Workflows.Steps
-  alias EhOsContract.{Actor, Codec, Model, Supplier}
+  alias EhosContract.{Actor, Codec, Model, Supplier}
 
   @actor Actor.system(:workflow)
 
@@ -22,7 +22,7 @@ defmodule Crm.Workflows.Calls do
 
       {:ok, result} =
         repo.transaction(fn ->
-          :ok = EhOsContract.Store.lock(repo)
+          :ok = EhosContract.Store.lock(repo)
           dispatch(contract, model, declaration, decoded, key)
         end)
 
@@ -37,11 +37,11 @@ defmodule Crm.Workflows.Calls do
       struct =
         struct!(Model.module_for(model, :command, declaration.name), Map.merge(decoded, supplied))
 
-      case EhOsContract.dispatch(contract, struct, actor: @actor, idempotency_key: key) do
+      case EhosContract.dispatch(contract, struct, actor: @actor, idempotency_key: key) do
         {:ok, receipt} ->
           {:ok, Map.new(receipt.identity, fn {k, v} -> {Atom.to_string(k), v} end)}
 
-        {:error, %EhOsContract.Rejection{invariant: rule}} ->
+        {:error, %EhosContract.Rejection{invariant: rule}} ->
           {:error, Atom.to_string(rule)}
 
         {:error, reason} ->
@@ -58,7 +58,7 @@ defmodule Crm.Workflows.Calls do
          model = Model.fetch(contract),
          {:ok, decoded} <- decode(model, declaration.params, params),
          struct = struct!(Model.module_for(model, :query, declaration.name), decoded),
-         {:ok, answer} <- EhOsContract.query(contract, struct, actor: @actor) do
+         {:ok, answer} <- EhosContract.query(contract, struct, actor: @actor) do
       {:ok, answer |> List.wrap() |> Enum.reject(&is_nil/1) |> Enum.map(&plain/1)}
     else
       {:error, reason} -> {:error, reason(reason)}

@@ -1,11 +1,11 @@
 import Config
 config :crm, CrmWeb.Health, server: false
-config :eh_os_contract, subscriptions: :manual
+config :ehos_contract, subscriptions: :manual
 
-config :eh_os_contract, EhOsContract.Vault,
+config :ehos_contract, EhosContract.Vault,
   keys: [{"test-1", "DVst/H+3lXwafoFmGgk7sWLF2TNFHfxDXZibd4Y3pIQ="}]
 
-config :eh_os_contract_auth, issuer: "https://ehos.test", audience: "crm/test", pin_keys: true
+config :ehos_contract_auth, issuer: "https://ehos.test", audience: "crm/test", pin_keys: true
 config :crm, Oban, testing: :manual
 
 # Configure your database

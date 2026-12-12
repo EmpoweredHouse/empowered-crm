@@ -122,7 +122,7 @@ defmodule CrmWeb.ActivitiesApiTest do
     accepted(command(token, "crm.link_note", %{note_id: note, company_id: company}))
     accepted(command(token, "crm.edit_company", %{company_id: company, name: "Airbnb, Inc."}))
 
-    assert %{failing: []} = EhOsContract.Testing.drain()
+    assert %{failing: []} = EhosContract.Testing.drain()
 
     assert [
              %{"name" => "company.details_changed", "workspace_member_id" => "member-tim"},

@@ -3,10 +3,7 @@
 What deploying and running this application takes beyond the cycle in
 [DEVELOPMENT.md](../DEVELOPMENT.md), which the template rewrites on an upgrade.
 
-- **Signing in locally needs no EHOS.** Where DEVELOPMENT.md says `/auth/ehos/sign-in` answers
-  503, in development here it signs the browser in as `dev-member`, holding every capability
-  (`CrmWeb.DevSignInController`). Its credential lasts ten minutes and is not renewed: when a page
-  answers 503, sign in again.
+- For local sign-in and credential renewal, see [Local development](local-development.md#sign-in).
 - **Secrets per environment**, beside `vault_master_key`: `google_client_id`,
   `google_client_secret`, `microsoft_client_id`, `microsoft_client_secret` and
   `provider_token_key` (32 random bytes, base64: `openssl rand -base64 32`). Losing the token key
@@ -23,3 +20,13 @@ What deploying and running this application takes beyond the cycle in
   two test addresses before production.
 - **The egress hosts** in `ehos.yaml` are part of the application's authority: the deployment that
   first names them needs `ehos.application.register`.
+
+## Upgrading from the old contract engine
+
+Stop all old CRM nodes and workers before running the migration to engine storage 8 and
+auth storage 5. The usual rolling deployment cannot span the table renames in engine
+storage 7 and auth storage 4. The migration also updates internal event names and queued
+engine workers. CRM event names and payloads stay the same.
+
+Before reopening traffic, verify that the new release starts. Rolling back after new
+writes loses client and delegation columns added by the upgrade.

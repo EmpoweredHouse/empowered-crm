@@ -1,12 +1,18 @@
 import Config
 
-# `pin_keys` lets `CrmWeb.DevSignInController` sign a browser in with a key of this VM's own, since
-# there is no EHOS here to sign in with. Only this file and `config/test.exs` set it.
-config :eh_os_contract_auth, issuer: "https://ehos.localhost", audience: "crm/dev", pin_keys: true
+# The platform's local sign-in mode retains credential and capability checks without EHOS.
+config :ehos_contract_auth,
+  issuer: "https://ehos.localhost",
+  audience: "crm/dev",
+  development: true
+
+# Keep the local CRM alongside EHOS, which uses 4000/4001.
+config :crm, CrmWeb.Health, port: 4101
+config :crm, EhosContract.Auth.Development, url: "http://localhost:4100"
 
 # The master key that wraps each person's data key here, on a developer's machine alone; in
 # production it is the secret `vault_master_key` (`config/runtime.exs`).
-config :eh_os_contract, EhOsContract.Vault,
+config :ehos_contract, EhosContract.Vault,
   keys: [{"dev-1", "Xdr/+mBzjm46eaUcuckfjGodqx6pAtFHmJz5uwH4xGM="}]
 
 # Configure your database
@@ -28,7 +34,7 @@ config :crm, Crm.Repo,
 config :crm, CrmWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
-  http: [ip: {127, 0, 0, 1}],
+  http: [ip: {127, 0, 0, 1}, port: 4100],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,

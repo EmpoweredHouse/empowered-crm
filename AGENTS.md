@@ -33,7 +33,7 @@ agreement is the application's contracts, and the engine checks what runs agains
 [DEVELOPMENT.md](DEVELOPMENT.md) has the cycle step by step, and the skill each step is done with.
 In short:
 
-1. **Find what the change does to the contract** (`mix eh_os_contract.view --details`). Not every
+1. **Find what the change does to the contract** (`mix ehos_contract.view --details`). Not every
    change touches one; one that adds a business fact, rule, actor, command, query or promise does.
 2. **Change the contract first** (`/eh-os-contract:add-event`, `/eh-os-contract:change-contract`),
    with a scenario for every new command and a `rejected` one for every new invariant. A deployed
@@ -41,7 +41,7 @@ In short:
    stored events. A change to a command's name, fields or `by:`, to a publication, or to a promise,
    waits for the process owner's agreement.
 3. **Check it before writing code**: `mix compile --warnings-as-errors`,
-   `mix eh_os_contract.check`, and the scenarios.
+   `mix ehos_contract.check`, and the scenarios.
 4. **Then implement** (`/eh-os-contract:write-decider`, `/eh-os-contract:write-reaction`,
    `/ehos-app:elixir`), test each command through `/api` with a credential, and build what serves
    it.
@@ -52,7 +52,7 @@ In short:
 
 - **A business fact is an event declared in a contract.** The domain is `lib/*/domain.ex`, and the
   contracts that use it live in `lib/*/contracts/`, whose `AGENTS.md` has the rules for writing
-  one; the engine's reference is `deps/eh_os_contract/packages/eh_os_contract/docs/contract.md`. `emit` refuses anything a contract
+  one; the engine's reference is `deps/ehos_contract/packages/ehos_contract/docs/contract.md`. `emit` refuses anything a contract
   does not declare.
 - **`ehos.yaml` states what the application needs, never how it is provided:** a database, the
   ports it listens on, where it is probed. EHOS defines the format, and the comment at the top of
@@ -66,9 +66,9 @@ What a mistake here costs someone outside this repository.
 - **A deployed contract is production.** Other applications read its publications, and its log
   holds every event it recorded: never rename or remove an event or a field without saying what
   it does to stored events, and change a publication only as a new version.
-- **Every command arrives with a credential EHOS issued.** `EhOsContract.Auth.Plug` verifies it in
-  front of `EhOsContract.Plug`, and a page issues a command with `EhOsContract.call/3` and the
-  actor `EhOsContract.Auth.Session.actor/2` gives; never add a way to a command that skips both.
+- **Every command arrives with a credential EHOS issued.** `EhosContract.Auth.Plug` verifies it in
+  front of `EhosContract.Plug`, and a page issues a command with `EhosContract.call/3` and the
+  actor `EhosContract.Auth.Session.actor/2` gives; never add a way to a command that skips both.
 - **No secret in the code, `ehos.yaml`, a log or a chat.** EHOS gives the application its secrets
   as variables, which `config/runtime.exs` reads. Log ids and kinds, never content: an event's or
   a request's id, never its payload, a person's details or a parameter's value
@@ -128,7 +128,6 @@ drafts after a pull request and lists in [docs/platform-issues.md](docs/platform
 
 # Crm
 
-<!-- One paragraph: what this application does and for whom, in the words of VISION.md. -->
 
 This part of the file is the application's own. The installer wrote it once and never rewrites it.
 
@@ -156,6 +155,7 @@ This part of the file is the application's own. The installer wrote it once and 
 | Writing a domain or a contract | [lib/crm/contracts/AGENTS.md](lib/crm/contracts/AGENTS.md) |
 | The data model, and how Twenty's became it | [docs/data-model.md](docs/data-model.md) |
 | The web layer | [lib/crm_web/AGENTS.md](lib/crm_web/AGENTS.md), and Phoenix's rules in [docs/phoenix.md](docs/phoenix.md) |
+| Running the CRM without EHOS | [docs/local-development.md](docs/local-development.md) |
 | Writing Elixir and its tests | [docs/elixir.md](docs/elixir.md) |
 | What this application asked of the platform, and what changes here once it is fixed | [docs/platform-issues.md](docs/platform-issues.md) |
 

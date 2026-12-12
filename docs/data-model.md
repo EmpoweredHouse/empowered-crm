@@ -3,7 +3,7 @@
 Crm's model is [Twenty](https://github.com/twentyhq/twenty)'s standard objects, as they stood in
 October 2026, written as an EHOS domain and contracts. This page says how Twenty's model was
 translated and why; the contracts in `lib/crm/contracts/` are the model itself, and
-`mix eh_os_contract.view --details` prints it.
+`mix ehos_contract.view --details` prints it.
 
 ## How Twenty's model becomes contracts
 
@@ -39,7 +39,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   person's own id, in every event of `crm.people`). The handles and names in imported emails and
   meetings are their correspondent's, and what an email or a meeting says is its sender's or
   organizer's. A connected account's handle is its member's. Erasing any of them
-  (`EhOsContract.erase/3`) leaves the log saying what happened and no longer about whom, and each
+  (`EhosContract.erase/3`) leaves the log saying what happened and no longer about whom, and each
   read model blanks what it kept.
 - **Only the owner changes an account**, and only the member who blocked a handle unblocks it
   (`actor_is`). Who connects or blocks is the credential's subject, supplied by the host, never sent.
@@ -56,7 +56,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 - **Destroyed is gone.** A destroyed record leaves every read model, and every link to it goes with
   it: its people work at no company, an opportunity loses its company or point of contact, notes
   and tasks are no longer linked to it. The log keeps that it was destroyed. A destroyed person is
-  also erased (`EhOsContract.erase/3`), so their details are unreadable in the log too.
+  also erased (`EhosContract.erase/3`), so their details are unreadable in the log too.
 
 - **A file is stored, then claimed.** The page stores the bytes (`Crm.Attachments.FileStore`) and
   `attach_file` claims them by `file_id` in the same transaction; its size and checksum are the
@@ -130,7 +130,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   value type in SQL.
 - **Links to a destroyed record are cleared in the transaction that destroys it**: the read models
   of opportunities, notes, tasks and attachments (with their files) take another context's
-  `destroyed` delivered `:in_transaction`, which `mix eh_os_contract.check` warns of
+  `destroyed` delivered `:in_transaction`, which `mix ehos_contract.check` warns of
   (`in-transaction-across-contexts`), on purpose, so that no page ever shows a link to a record
   that is gone. Rejected: delivering them `:at_least_once`, which would make every page read its
   own writes late for the sake of a rare event.
