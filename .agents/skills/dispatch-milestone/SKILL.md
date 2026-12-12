@@ -8,11 +8,19 @@ selects A1. Never default to the example. If the code is missing or ambiguous, a
 one code before claiming issues or launching agents.
 
 Read the repository root AGENTS.md and follow docs/milestone-dispatch.md as the lead.
-Run `python3 scripts/factory.py validate` before dispatch. Use the guide's replay procedure
-and `python3 scripts/factory.py next` at each transition for the milestone and each issue.
+Run `python3 -B scripts/factory.py validate` before claims. Use the guide's preflight and
+worker commands. Start with concrete business scenarios, bundle outstanding decisions and
+get the human's approval for the brief, exact issue list and continuous execution plan.
+Reuse recorded decisions on resume. Run eligible work concurrently within that approval.
+Use the [session helper](sessions.md) for manual Linear markers. Classify discoveries,
+reserve shared resources and keep release risks distinct from milestone membership.
+
+Use the guide's replay procedure
+and `python3 -B scripts/factory.py next` at each transition for the milestone and each issue.
 Never dispatch implementation from `next`. Before each build or retry, run
-`python3 scripts/factory.py authorize` with that same issue history on stdin in the clean
+`python3 -B scripts/factory.py authorize` with that same issue history on stdin in the clean
 worker checkout. Only a successful result with `authorized: true` releases the builder.
 Keep the issue's contract checkpoint separate from the milestone approval. Never skip
-a refused transition. Execute through the next human gate. Return the Linear brief link, issue
-outcomes, evidence links and any decisions still needed.
+a refused transition. Pause only the affected work. Cite verified Linear IDs in commits and
+link the issues in the PR. Report timing, approved issue outcomes, evidence and outstanding
+decisions with the Linear brief. Stop for final human acceptance before the next milestone.
