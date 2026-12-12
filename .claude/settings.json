@@ -16,7 +16,8 @@
   },
   "enabledPlugins": {
     "ehos-app@ehos-app": true,
-    "eh-os-contract@eh-os-contract": true
+    "eh-os-contract@eh-os-contract": true,
+    "superpowers@anthropic-plugin-directory": true
   },
   "extraKnownMarketplaces": {
     "ehos-app": {
