@@ -36,6 +36,8 @@ def checkout(code, expected):
 
 def environment(root, run):
     require(re.fullmatch(r"[A-Za-z0-9_-]+", run), "invalid run")
+    require("MIX_BUILD_PATH" not in os.environ and "MIX_BUILD_ROOT" not in os.environ
+            and not (root / "_build").is_symlink(), "worker needs a private default build directory")
     partition = hashlib.sha256(f"{root}:{run}".encode()).hexdigest()[:16]
     deps = root / "deps"
     # T3 can supply Git worktrees under deps. Mix must never update them.

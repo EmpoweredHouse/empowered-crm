@@ -170,6 +170,13 @@ class DispatchTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][-1], "hex.audit")
             self.assertTrue(run.call_args.kwargs["check"])
 
+    def test_worker_refuses_inherited_build_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("MIX_BUILD_ROOT", "MIX_BUILD_PATH"):
+                with self.subTest(name=name), patch.dict(os.environ, {name: "/shared"}):
+                    with self.assertRaisesRegex(ValueError, "build"):
+                        milestone.environment(Path(tmp), "A2-1-123")
+
     def test_isolated_worker_environment(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"MIX_DEPS_PATH": "/shared"}):
             a = milestone.environment(Path(tmp), "A2-1-123")

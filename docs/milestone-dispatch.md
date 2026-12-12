@@ -52,7 +52,8 @@ python3 -B scripts/milestone.py worker "$WORKER_SHA" "$RUN"
 Use the actual code and a unique run reference. On first dispatch candidate equals base.
 These commands validate factory, branch, revision and cleanliness, probe local PostgreSQL,
 fetch locked dependencies and run the audit. They use Mix's package cache with private
-checkouts. Managed dependency worktrees stay untouched. Carry the returned `env` into
+checkouts. Unset `MIX_BUILD_PATH` and `MIX_BUILD_ROOT` so Mix uses the checkout's
+own `_build` directory. Managed dependency worktrees stay untouched. Carry the returned `env` into
 all checks for that run. Use the suggested loopback port only after binding it successfully,
 and retry allocation if busy. Never share a writable dependency tree, build or database
 between workers. Serialize work on a reused checkout. Record a failed prerequisite once
