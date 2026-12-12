@@ -39,6 +39,10 @@ def snapshot(data, key):
     return row, MARKER + "\n\n" + parts[1] + "\n\n", parts[2]
 
 
+def assigned(row):
+    return any(row.get(field) for field in ("assignee", "assigneeId", "delegate", "delegateId"))
+
+
 def plan(request, data):
     key, run, action = request["issue"], request["run"], request["action"]
     row, old, body = snapshot(data, key)
@@ -49,8 +53,8 @@ def plan(request, data):
     require(state in ("Todo", "Backlog", "In Review", "In Progress"), "inactive issue")
     summary = request["summary"]
     require(filled(summary), "supply sanitized summary")
+    require(action == "complete" or not assigned(row), "assigned issue")
     if action == "claim":
-        require(not row.get("assignee") and not row.get("delegate"), "assigned issue")
         role, model, link = request["role"], request["model"], request["link"]
         require(all(filled(v) and "\n" not in v and " · " not in v for v in (role, model))
                 and re.fullmatch(LINK, link), "invalid claim")
@@ -78,6 +82,8 @@ def plan(request, data):
     else:
         state = request["state"]
         require(state in ("Todo", "In Review"), "acceptance requires separate verification")
+        if assigned(row):
+            state = row["status"]
         new = ""
         summary = state + "\n\n" + summary
 
@@ -96,12 +102,15 @@ def plan(request, data):
     if old != new:
         patch = (dict(op="replace", old_string=old, new_string=new) if old
                  else dict(op="prepend", text=new))
-        calls["save_issue"] = dict(id=key, state=state, patch=[patch])
+        calls["save_issue"] = dict(id=key, patch=[patch])
+        if row["status"] != state:
+            calls["save_issue"]["state"] = state
     return calls
 
 
 def verify(expected, data):
     row, marker, body = snapshot(data, expected["issue"])
+    require(not expected["marker"] or not assigned(row), "assigned issue")
     require(normalize(marker).rstrip() == expected["marker"].rstrip() and digest(body) == expected["body"]
             and row["status"] == expected["state"], "Linear issue changed, reconcile before continuing")
     matches = [c["id"] for c in data["comments"] if c["body"].partition("\n")[0] == expected["tag"]]

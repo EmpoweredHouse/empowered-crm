@@ -25,7 +25,8 @@ a fresh snapshot and pass `{"expected": expected, "snapshot": snapshot}` to
 status, exact marker and unique comment. It never sets Done. Follow the acceptance
 rules in the dispatch guide separately. If interrupted, reconcile the live marker and
 history before replaying the identical request. A partial write or concurrent change
-blocks that issue until reconciled. The connector has no atomic compare-and-set.
+blocks that issue until reconciled. If a person or agent takes ownership, stop work.
+Only remove the matching marker with complete. Preserve the new owner's status. The connector has no atomic compare-and-set.
 
 ## Connector loop
 
@@ -63,8 +64,8 @@ async function session(action, request, linkId) {
       if (!page.cursor || page.cursor === cursor) throw Error("Incomplete comments")
       cursor = page.cursor
     } while (cursor)
-    const {projectId, status, description, assignee, delegate} = issue
-    return {issue: {id: issue.id, projectId, status, description, assignee, delegate}, comments}
+    const {projectId, status, description, assignee, assigneeId, delegate, delegateId} = issue
+    return {issue: {id: issue.id, projectId, status, description, assignee, assigneeId, delegate, delegateId}, comments}
   }
   const plan = await local(action, {request, snapshot: await snapshot()})
   for (const name of ["save_comment", "save_issue"]) {

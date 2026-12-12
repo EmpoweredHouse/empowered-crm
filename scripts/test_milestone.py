@@ -76,6 +76,24 @@ class SessionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.step("bind", child="[Worker](t3-thread://local/other)")
 
+    def test_assignment_during_claim_stops_work_but_allows_marker_cleanup(self):
+        plan = self.step("claim")
+        for field in ("assignee", "assigneeId", "delegate", "delegateId"):
+            with self.subTest(field=field):
+                self.current[field] = "New owner"
+                with self.assertRaisesRegex(ValueError, "assigned"):
+                    linear_session.verify(plan["expected"], dict(issue=self.current, comments=self.comments))
+                with self.assertRaisesRegex(ValueError, "assigned"):
+                    self.step("bind", child="[Worker](t3-thread://local/worker)")
+                with self.assertRaisesRegex(ValueError, "assigned"):
+                    self.step("evidence", sha=SHA)
+                del self.current[field]
+        self.current["assignee"] = "New owner"
+        cleanup = self.step("complete", state="Todo")
+        self.assertNotIn("state", cleanup["save_issue"])
+        self.assertEqual(self.current["description"], "Human text")
+        self.assertEqual(self.current["status"], "In Progress")
+
     def test_foreign_claim_and_wrong_project(self):
         for row in (issue(1, "Done"), issue(1, assignee="Tim"), issue(2),
                     dict(issue(1), projectId="wrong"), issue(1, delegate="someone")):
