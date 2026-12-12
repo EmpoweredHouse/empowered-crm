@@ -463,20 +463,24 @@ record on task and note links and unlinks. Creation has no linked record in its 
 A form that creates and links must bind the original subject and record to the submission
 across reconnects and keep separate keys for the two commands.
 
-### Recovering a task on a record
+### Recovering a task or note on a record
 
 On a company, person or opportunity, `CrmWeb.RecordSubmission` checks both grants
-before creating a task. Each command reads the session again. The encrypted token
-binds both keys to the member, operation and original record. After creation, the
-receipt supplies the task ID for **Retry link**. A retry needs the link grant and
-sends only the link. A confirmed submission gets a new form with new keys.
+before creating a task or note. Each command reads the session again. The encrypted
+token binds both keys to the member, operation and original record. A refused creation
+leaves the entered fields available for correction. If creation succeeds and the link
+fails, **Retry link** uses the saved ID from the receipt and requires only the link
+grant. A confirmed submission gets a new form with new keys.
 
-The browser tab saves the token in session storage before sending the form and
-removes it on confirmation. Reconnecting restores the pending step without
-issuing a command. After a lost reply, retry with the original details. LiveView
-recovers fields on reconnect, but a full reload can require re-entry. No task text
-is stored in the token. If the tab is closed or the token expires after a day,
-check Tasks for the saved task and link it from its page before adding another.
+The browser tab saves a separate token for each operation and record in session
+storage before sending the form and removes only that token on confirmation.
+Reconnecting restores both pending steps without issuing a command. Switch between
+Notes and Tasks to finish each one. After a lost reply, retry with the original
+details. LiveView recovers the visible form on reconnect. A full reload can require
+re-entry because neither token contains form text. Phoenix filters note parameters
+and submission tokens from event logs. If the tab is closed or the token expires
+after a day, check Notes or Tasks for the saved item and link it from its page
+before adding another.
 
 ## Reading a record tab
 

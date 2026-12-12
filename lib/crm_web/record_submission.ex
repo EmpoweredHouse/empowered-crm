@@ -9,10 +9,11 @@ defmodule CrmWeb.RecordSubmission do
 
   @salt "record submission v1"
   @invalid "This submission is no longer valid."
+  @type operation :: :task | :note
   @type target :: %{kind: :company | :person | :opportunity, id: String.t()}
   @type t :: %{token: String.t(), created_id: String.t() | nil, recovered?: boolean()}
 
-  @spec open(EhosContract.Actor.t(), :task, target(), term()) :: t()
+  @spec open(EhosContract.Actor.t(), operation(), target(), term()) :: t()
   def open(%{subject: subject}, operation, record, token \\ nil) do
     case verify(token, subject, operation, record) do
       {:ok, state} ->
@@ -32,7 +33,7 @@ defmodule CrmWeb.RecordSubmission do
     end
   end
 
-  @spec submit(map(), :task, target(), String.t(), map() | :retry) ::
+  @spec submit(map(), operation(), target(), String.t(), map() | :retry) ::
           {:ok, EhosContract.Receipt.t()}
           | {:error, String.t()}
           | {:error, {:unlinked, t(), String.t()}}
@@ -87,6 +88,20 @@ defmodule CrmWeb.RecordSubmission do
       end
     else
       {:error, @invalid}
+    end
+  end
+
+  defp create(session, %{operation: :note, created_id: nil} = state, %{
+         "title" => title,
+         "body" => body
+       })
+       when is_binary(title) and is_binary(body) do
+    markdown = Records.blank(body)
+    input = %{title: Records.blank(title), body: markdown && %{markdown: markdown}}
+
+    with {:ok, receipt} <-
+           RecordCommand.current().command(session, "crm.create_note", input, state.create_key) do
+      {:ok, %{state | created_id: receipt.identity.note_id}}
     end
   end
 

@@ -47,7 +47,11 @@ const liveSocket = new LiveSocket("/live", Socket, {
   // The transport also calls params without an element to build its URL.
   params: el => ({
     _csrf_token: csrfToken,
-    ...(el && {task_submission: sessionStorage.getItem(submissionKey("task"))}),
+    ...(el && {
+      task_submission: sessionStorage.getItem(submissionKey("task")),
+      note_submission: sessionStorage.getItem(submissionKey("note")),
+      active_submission: el.querySelector("[data-record-submission]")?.dataset.recordSubmission,
+    }),
   }),
   hooks: {...colocatedHooks, ...designHooks},
 })
