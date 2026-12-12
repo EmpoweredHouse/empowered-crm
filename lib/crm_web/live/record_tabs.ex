@@ -11,9 +11,10 @@ defmodule CrmWeb.Live.RecordTabs do
 
   use CrmWeb, :html
 
-  import Phoenix.LiveView, only: [attach_hook: 4, put_flash: 3]
+  import Phoenix.LiveView,
+    only: [attach_hook: 4, put_flash: 3, get_connect_params: 1, push_event: 3]
 
-  alias CrmWeb.ContractCall
+  alias CrmWeb.{ContractCall, RecordSubmission}
   alias CrmWeb.Live.{Files, RecordPanel, Records}
 
   @tabs [
@@ -43,14 +44,21 @@ defmodule CrmWeb.Live.RecordTabs do
   @spec mount(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
   def mount(socket, kind, record_id) do
     tabs = visible_tabs(socket.assigns.actor, MapSet.new())
-    tab = Enum.find_value(tabs, fn {key, _, _} -> key end)
+    record = %{kind: kind, id: record_id}
+    token = get_connect_params(socket)["task_submission"]
+    task = RecordSubmission.open(socket.assigns.actor, :task, record, token)
+
+    tab =
+      if task.recovered? and List.keymember?(tabs, "tasks", 0),
+        do: "tasks",
+        else: Enum.find_value(tabs, fn {key, _, _} -> key end)
 
     socket
-    |> assign(:tab_record, %{kind: kind, id: record_id})
+    |> assign(:tab_record, record)
     |> assign(:denied_queries, MapSet.new())
     |> assign(:tab, tab)
     |> assign(:note_form, to_form(%{"title" => "", "body" => ""}, as: :note))
-    |> assign(:task_form, to_form(%{"title" => "", "due" => ""}, as: :task))
+    |> assign(:task_form, task_form(task))
     |> assign(:files_title, "Files")
     |> attach_hook(:record_tabs, :handle_event, &handle_event/3)
     |> Files.setup(:"#{kind}_id", record_id)
@@ -139,16 +147,23 @@ defmodule CrmWeb.Live.RecordTabs do
      create_and_link(socket, "crm.create_note", input, :note_id, "crm.link_note", "Note written")}
   end
 
-  def handle_event("add_task", %{"task" => params}, socket) do
-    input = %{
-      title: Records.blank(params["title"]),
-      due_at: Records.date(params["due"]),
-      assignee_id: socket.assigns.actor.subject
-    }
-
-    {:halt,
-     create_and_link(socket, "crm.create_task", input, :task_id, "crm.link_task", "Task created")}
+  def handle_event(
+        event,
+        %{"submission" => token} = params,
+        %{
+          assigns: %{
+            tab: "tasks",
+            panel_result: {:ok, _},
+            task_form: %{submission: %{token: token} = submission}
+          }
+        } = socket
+      )
+      when event in ~w(add_task change_task retry_task_link) do
+    {:halt, task_event(socket, event, submission, params)}
   end
+
+  def handle_event(event, _, socket) when event in ~w(add_task change_task retry_task_link),
+    do: {:halt, socket}
 
   def handle_event("complete_task", %{"id" => id, "status" => status}, socket) do
     {:halt,
@@ -184,6 +199,64 @@ defmodule CrmWeb.Live.RecordTabs do
 
   defp open_tab(socket, tab), do: socket |> assign(:tab, tab) |> load()
 
+  defp task_form(submission, params \\ %{}, message \\ nil) do
+    %{submission: submission, fields: to_form(params, as: :task), message: message}
+  end
+
+  defp task_event(socket, "retry_task_link", submission, _),
+    do: submit_task(socket, submission, :retry)
+
+  defp task_event(socket, event, %{created_id: nil} = submission, %{
+         "task" => %{"title" => title} = params
+       })
+       when is_binary(title) do
+    fields = Map.take(params, ~w(title due))
+
+    cond do
+      not (is_nil(fields["due"]) or is_binary(fields["due"])) -> socket
+      event == "change_task" -> assign(socket, :task_form, task_form(submission, fields))
+      true -> submit_task(socket, submission, fields)
+    end
+  end
+
+  defp task_event(socket, _, _, _), do: socket
+
+  defp submit_task(socket, submission, params) do
+    record = socket.assigns.tab_record
+
+    case RecordSubmission.submit(socket.assigns.session, :task, record, submission.token, params) do
+      {:ok, receipt} ->
+        next = RecordSubmission.open(socket.assigns.actor, :task, record)
+
+        socket
+        |> assign(:task_form, task_form(next))
+        |> push_event("record-submission", %{
+          operation: "task",
+          previous: submission.token,
+          pending: nil
+        })
+        |> put_flash(:info, task_confirmation(receipt, params))
+        |> load()
+
+      {:error, {:unlinked, pending, message}} ->
+        socket
+        |> assign(:task_form, task_form(pending, %{}, message))
+        |> push_event("record-submission", %{
+          operation: "task",
+          previous: submission.token,
+          pending: pending.token
+        })
+
+      {:error, message} ->
+        fields = if params == :retry, do: %{}, else: params
+        assign(socket, :task_form, task_form(submission, fields, message))
+    end
+  end
+
+  defp task_confirmation(%{duplicate: true}, _), do: "This task link was already processed."
+  defp task_confirmation(_, :retry), do: "Task linked"
+  defp task_confirmation(_, _), do: "Task created"
+
   defp create_and_link(socket, create, input, identity, link, done) do
     with {:ok, receipt} <- ContractCall.command(socket, create, input),
          id = Map.fetch!(receipt.identity, identity),
@@ -192,7 +265,6 @@ defmodule CrmWeb.Live.RecordTabs do
       socket
       |> put_flash(:info, done)
       |> assign(:note_form, to_form(%{"title" => "", "body" => ""}, as: :note))
-      |> assign(:task_form, to_form(%{"title" => "", "due" => ""}, as: :task))
       |> load()
     else
       {:error, message} -> put_flash(socket, :error, message)
@@ -375,11 +447,46 @@ defmodule CrmWeb.Live.RecordTabs do
 
   defp tasks(assigns) do
     ~H"""
-    <.panel :if={can_write?(@actor, "task")} class="p-4">
-      <.form for={@form} id="add-task" phx-submit="add_task" class="flex flex-wrap items-end gap-3">
-        <div class="min-w-56 flex-1"><.input field={@form[:title]} label="Task" /></div>
-        <.input field={@form[:due]} type="date" label="Due" />
-        <div class="pb-3"><.button id="add-task-submit" variant="primary">Add the task</.button></div>
+    <.panel :if={@form.submission.created_id} class="flex flex-wrap items-center gap-3 p-4">
+      <div id="task-unlinked" role="alert" class="min-w-0 flex-1">
+        <p class="font-medium">Task saved. Link to this record unconfirmed.</p>
+        <p class="text-fg-secondary">{@form.message}</p>
+        <.link
+          :if={ContractCall.can?(@actor, "crm.find_task")}
+          navigate={~p"/tasks/#{@form.submission.created_id}"}
+          class="text-accent-ink underline"
+        >Open task</.link>
+      </div>
+      <.button
+        :if={ContractCall.can?(@actor, "crm.link_task")}
+        type="button"
+        id="retry-task-link"
+        phx-click="retry_task_link"
+        phx-value-submission={@form.submission.token}
+        variant="primary"
+      >Retry link</.button>
+    </.panel>
+    <.panel :if={is_nil(@form.submission.created_id) and can_write?(@actor, "task")} class="p-4">
+      <p :if={@form.submission.recovered?} id="task-unconfirmed" role="status" class="mb-3">
+        We couldn't confirm your submission. Retry with the original details to check it without creating a duplicate.
+      </p>
+      <p :if={@form.message} role="alert">{@form.message}</p>
+      <.form
+        for={@form.fields}
+        id="add-task"
+        phx-submit="add_task"
+        phx-change="change_task"
+        data-record-submission="task"
+        class="flex flex-wrap items-end gap-3"
+      >
+        <input type="hidden" name="submission" value={@form.submission.token} />
+        <div class="min-w-0 basis-56 grow"><.input field={@form.fields[:title]} label="Task" /></div>
+        <.input field={@form.fields[:due]} type="date" label="Due" />
+        <div class="pb-3">
+          <.button id="add-task-submit" variant="primary">{if @form.submission.recovered?,
+            do: "Retry submission",
+            else: "Add the task"}</.button>
+        </div>
       </.form>
     </.panel>
     <.empty :if={@rows == []} id="tasks-empty">No tasks yet.</.empty>

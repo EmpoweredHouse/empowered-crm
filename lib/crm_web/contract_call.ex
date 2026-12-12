@@ -10,6 +10,8 @@ defmodule CrmWeb.ContractCall do
   rejection carries none.
   """
 
+  @behaviour CrmWeb.RecordCommand
+
   alias EhosContract.Actor
   alias EhosContract.Auth.Session
 
@@ -20,6 +22,7 @@ defmodule CrmWeb.ContractCall do
   @spec command(as(), String.t(), map()) :: {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
   def command(as, name, input), do: command(as, name, input, Ecto.UUID.generate())
 
+  @impl true
   @doc "Sends one submission. Keep its key for retries and issue a new one for the next submission."
   @spec command(as(), String.t(), map(), String.t()) ::
           {:ok, EhosContract.Receipt.t()} | {:error, String.t()}

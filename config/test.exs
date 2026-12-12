@@ -1,5 +1,6 @@
 import Config
 config :crm, CrmWeb.Health, server: false
+config :crm, CrmWeb.RecordCommand, CrmWeb.RecordCommandMock
 config :crm, CrmWeb.RecordQuery, CrmWeb.RecordQueryMock
 config :ehos_contract, subscriptions: :manual
 

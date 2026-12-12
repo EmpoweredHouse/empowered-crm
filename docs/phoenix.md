@@ -463,6 +463,21 @@ record on task and note links and unlinks. Creation has no linked record in its 
 A form that creates and links must bind the original subject and record to the submission
 across reconnects and keep separate keys for the two commands.
 
+### Recovering a task on a record
+
+On a company, person or opportunity, `CrmWeb.RecordSubmission` checks both grants
+before creating a task. Each command reads the session again. The encrypted token
+binds both keys to the member, operation and original record. After creation, the
+receipt supplies the task ID for **Retry link**. A retry needs the link grant and
+sends only the link. A confirmed submission gets a new form with new keys.
+
+The browser tab saves the token in session storage before sending the form and
+removes it on confirmation. Reconnecting restores the pending step without
+issuing a command. After a lost reply, retry with the original details. LiveView
+recovers fields on reconnect, but a full reload can require re-entry. No task text
+is stored in the token. If the tab is closed or the token expires after a day,
+check Tasks for the saved task and link it from its page before adding another.
+
 ## Reading a record tab
 
 Company, person and opportunity tabs and standalone Files render an empty state only
