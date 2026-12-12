@@ -13,7 +13,7 @@
   "flows": {
     "milestone": {
       "prepare": {"worker":"foreman","requires":["base","coordination"],"to":{"pass":"brief"}},
-      "brief": {"worker":"architect","requires":["brief"],"to":{"pass":"approval"}},
+      "brief": {"worker":"architect","requires":["brief","scenarios","issues"],"to":{"pass":"approval"}},
       "approval": {"worker":"foreman","requires":["human"],"to":{"pass":"dispatch","revise":"brief","stop":"halt"}},
       "dispatch": {"worker":"foreman","requires":["issues"],"to":{"pass":"integrate"}},
       "integrate": {"worker":"integrator","requires":["sha","checks"],"to":{"pass":"handoff","fail":"dispatch"}},

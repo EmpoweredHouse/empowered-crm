@@ -19,7 +19,7 @@ class DispatchTest(unittest.TestCase):
     def test_resume_and_revise(self):
         plan = self.advance("prepare", base=SHA, coordination="GRO-1")
         self.assertEqual((plan["model"], plan["effort"]), ("gpt-6.3-astra", "high"))
-        self.advance("brief", brief="v1")
+        self.advance("brief", brief="v1", issues=["GRO-53"], scenarios="owner examples")
         result = self.advance("approval", "revise", human="decision link")
         self.assertEqual(result["stage"], "brief")
         self.assertEqual(result, factory.next_stage(self.spec, self.run))
@@ -30,9 +30,21 @@ class DispatchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 factory.next_stage(self.spec, {**self.run, **changes})
         self.advance("prepare", base=SHA, coordination="GRO-1")
-        self.advance("brief", brief="v1")
+        self.advance("brief", brief="v1", issues=["GRO-53"], scenarios="owner examples")
         with self.assertRaisesRegex(ValueError, "human"):
             self.advance("approval")
+
+    def test_dispatch_preserves_approved_issue_set(self):
+        self.advance("prepare", base=SHA, coordination="GRO-1")
+        self.advance("brief", brief="v1", issues=["GRO-2"], scenarios="owner examples")
+        self.advance("approval", human="decision link")
+        with self.assertRaisesRegex(ValueError, "approved"):
+            self.advance("dispatch", issues=["GRO-2", "GRO-3"])
+        self.run["events"].pop()
+        self.advance("dispatch", issues=["GRO-2"])
+        self.advance("integrate", "fail", sha=SHA, checks="tests failed")
+        with self.assertRaisesRegex(ValueError, "approved"):
+            self.advance("dispatch", issues=["GRO-3"])
 
     def test_bad_graph(self):
         for field, value in [("worker", "unknown"), ("to", {"pass": "nowhere"}),
@@ -121,7 +133,7 @@ class QualityTest(unittest.TestCase):
         issue = self.run
         self.run = {**BASE, "events": []}
         self.advance("prepare", base=SHA, coordination="GRO-1")
-        self.advance("brief", brief="v1")
+        self.advance("brief", brief="v1", issues=["GRO-53"], scenarios="owner examples")
         self.advance("approval", human="approval link")
         self.advance("dispatch", issues=["GRO-53"])
         self.advance("integrate", sha=SHA, checks="CI")
