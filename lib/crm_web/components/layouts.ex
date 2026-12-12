@@ -247,47 +247,177 @@ defmodule CrmWeb.Layouts do
         }
       </script>
 
-      <main class="flex min-w-0 flex-1 flex-col">
-        <header
-          :for={title <- @title}
-          id="page-header"
-          class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6"
+      <div class="flex min-w-0 flex-1 flex-col">
+        <main
+          id="workspace-page"
+          class="flex flex-1 flex-col [&_:focus]:scroll-mb-16 [&_table]:relative"
         >
-          <.icon :if={title[:icon]} name={title.icon} class="size-4 shrink-0" />
-          <nav :if={title[:back]} aria-label="Breadcrumb" class="flex min-w-0 items-center gap-2">
-            <.link
-              id="back"
-              navigate={title.back}
-              class="btn btn-ghost btn-sm h-9 font-medium text-fg-secondary"
-            >
-              {title[:parent]}
-            </.link>
-            <span aria-hidden="true" class="text-fg-tertiary">/</span>
-            <h1 class="truncate text-[13px] font-medium" aria-current="page">
-              {render_slot(title)}
-            </h1>
-          </nav>
-          <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
-          <span :if={title[:count]} id="page-count" class="tabular-nums text-fg-tertiary">
-            {title.count}
-          </span>
-          <div class="ml-auto flex flex-wrap items-center gap-2">{render_slot(@actions)}</div>
-        </header>
-        <div
-          :if={@toolbar != []}
-          class="border-b border-line-faint px-4 py-2.5 md:px-6 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
-        >
-          {render_slot(@toolbar)}
-        </div>
-        <div :if={!@flush} class="flex-1 space-y-5 p-4 md:p-6">
-          {render_slot(@inner_block)}
-        </div>
-        <div :if={@flush} class="flex flex-1 flex-col">{render_slot(@inner_block)}</div>
-      </main>
+          <header
+            :for={title <- @title}
+            id="page-header"
+            class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6"
+          >
+            <.icon :if={title[:icon]} name={title.icon} class="size-4 shrink-0" />
+            <nav :if={title[:back]} aria-label="Breadcrumb" class="flex min-w-0 items-center gap-2">
+              <.link
+                id="back"
+                navigate={title.back}
+                class="btn btn-ghost btn-sm h-9 font-medium text-fg-secondary"
+              >
+                {title[:parent]}
+              </.link>
+              <span aria-hidden="true" class="text-fg-tertiary">/</span>
+              <h1 class="truncate text-[13px] font-medium" aria-current="page">
+                {render_slot(title)}
+              </h1>
+            </nav>
+            <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
+            <span :if={title[:count]} id="page-count" class="tabular-nums text-fg-tertiary">
+              {title.count}
+            </span>
+            <div class="ml-auto flex flex-wrap items-center gap-2">{render_slot(@actions)}</div>
+          </header>
+          <div
+            :if={@toolbar != []}
+            class="border-b border-line-faint px-4 py-2.5 md:px-6 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+          >
+            {render_slot(@toolbar)}
+          </div>
+          <div :if={!@flush} class="flex-1 space-y-5 p-4 md:p-6">
+            {render_slot(@inner_block)}
+          </div>
+          <div :if={@flush} class="flex flex-1 flex-col">{render_slot(@inner_block)}</div>
+        </main>
+        <.keybar navigation={@navigation} title={@title} />
+      </div>
     </div>
 
     <.flash_group flash={@flash} />
     """
+  end
+
+  attr :navigation, :map, required: true
+  attr :title, :list, required: true
+
+  defp keybar(assigns) do
+    ~H"""
+    <footer
+      id="keybar"
+      phx-hook="ShortcutHelp"
+      phx-update="ignore"
+      data-targets={Jason.encode!(hint_targets(@title, @navigation))}
+      class="sticky bottom-0 z-10 flex min-h-12 shrink-0 items-center gap-3 border-t border-line-faint bg-surface-1 px-3 text-xs text-fg-secondary sm:gap-6 md:px-6"
+    >
+      <span class="hidden items-center gap-2 sm:flex">
+        <.key>Tab</.key>
+        Move focus
+      </span>
+      <.action_hint />
+      <button
+        type="button"
+        id="help-open"
+        aria-haspopup="dialog"
+        aria-controls="shortcut-help"
+        aria-keyshortcuts="?"
+        class="ml-auto flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
+      >
+        <span data-help-key><.key>?</.key></span>
+        Help
+      </button>
+      <dialog
+        id="shortcut-help"
+        aria-labelledby="help-title"
+        class="m-auto max-h-[85dvh] w-[min(26rem,92vw)] overflow-y-auto rounded-xl border border-line-soft bg-surface-1 p-5 text-sm text-fg shadow-xl backdrop:bg-black/40"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <h2 id="help-title" class="text-base font-semibold">Keyboard shortcuts</h2>
+          <button type="button" id="help-close" autofocus class="btn btn-ghost min-h-11">Close</button>
+        </div>
+        <p class="mt-2 text-fg-secondary">
+          After closing help, use Tab to move focus and Enter to activate a link or button.
+        </p>
+        <ul class="mt-4 divide-y divide-line-faint">
+          <li class="flex items-center justify-between py-3">
+            Move forward
+            <.key>Tab</.key>
+          </li>
+          <li class="flex items-center justify-between py-3">
+            Move back
+            <.key>Shift + Tab</.key>
+          </li>
+          <li class="has-[[hidden]]:hidden"><.action_hint expanded /></li>
+          <li class="flex items-center justify-between py-3">
+            Open help outside fields
+            <.key>?</.key>
+          </li>
+          <li class="flex items-center justify-between py-3">
+            Close help
+            <.key>Esc</.key>
+          </li>
+        </ul>
+      </dialog>
+    </footer>
+    """
+  end
+
+  attr :expanded, :boolean, default: false
+
+  defp action_hint(assigns) do
+    ~H"""
+    <span
+      hidden
+      class={[
+        "min-w-0 items-center gap-2 [&:not([hidden])]:flex",
+        @expanded && "flex-row-reverse justify-between py-3"
+      ]}
+    >
+      <.key>Enter</.key>
+      <span data-action class="min-w-0"></span>
+    </span>
+    """
+  end
+
+  slot :inner_block, required: true
+
+  defp key(assigns) do
+    ~H"""
+    <kbd class="shrink-0 rounded border border-line-soft bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg">
+      {render_slot(@inner_block)}
+    </kbd>
+    """
+  end
+
+  # Only offer the breadcrumb when the member can also read the parent list.
+  defp hint_targets([%{back: path}], navigation) do
+    back = if Enum.any?(navigation.links, &(&1.path == path)), do: ["#back"], else: []
+
+    [
+      "form[phx-submit=save] button[id$=-form-submit]",
+      "#page-header button[phx-click=edit]",
+      "#favorite" | back
+    ]
+  end
+
+  defp hint_targets([], navigation) do
+    if Enum.any?(navigation.links, & &1.active?),
+      do: ["#block-submit"],
+      else: []
+  end
+
+  defp hint_targets(_title, navigation) do
+    create =
+      if navigation.can_create?,
+        do: [
+          "form[phx-submit=add] button[id$=-form-submit]",
+          "#page-header button[phx-click=toggle_add]",
+          "#page-header button[phx-click=add]",
+          "#campaign-add",
+          "#workflow-add"
+        ],
+        else: []
+
+    views = if Enum.any?(navigation.links, & &1.active?), do: ["#to-table", "#to-board"], else: []
+    ["#preview-open", "#preview-close"] ++ create ++ views
   end
 
   attr :id, :string, required: true

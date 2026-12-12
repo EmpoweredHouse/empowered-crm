@@ -24,6 +24,7 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/crm"
 import {hooks as designHooks} from "phoenix-colocated/ehos_design"
+import ShortcutHelp from "./shortcut_help"
 import topbar from "../vendor/topbar"
 
 // Only the opaque submission travels across a reload. LiveView recovers the fields.
@@ -53,7 +54,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
       active_submission: el.querySelector("[data-record-submission]")?.dataset.recordSubmission,
     }),
   }),
-  hooks: {...colocatedHooks, ...designHooks},
+  hooks: {...colocatedHooks, ...designHooks, ShortcutHelp},
 })
 
 // Show progress bar on live navigation and form submits

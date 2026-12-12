@@ -113,6 +113,14 @@ rewrites it. Write this application's own rules below it.
   own read, even when its list is unavailable. The phone drawer shares the desktop links and
   returns focus to its opener on Escape, close or live navigation. Check grants and routes in
   [NavigationLiveTest](../../test/crm_web/live/navigation_live_test.exs) and focus in a browser.
+- **Keyboard help follows focus.** Enter keeps its native behavior. The KeyBar and dialog
+  name only known action controls. Other links and buttons get generic hints so record values
+  stay out of help. With no focused control, a suggestion says to focus it first. Typing,
+  composition, pickers and open overlays keep their keys. Help and `?` share one dialog and
+  Escape or Close returns focus to the opener. Check suggestions with
+  [ShortcutHelpLiveTest](../../test/crm_web/live/shortcut_help_live_test.exs) and run the
+  [browser regression](../../integration/shortcut_help_test.js) on a local Workflows list
+  with create access and a synthetic record.
 - **Search, sorting and filters a query does not take are the page's**, over what the query
   answers (`CrmWeb.Live.Records`); a filter that must scale becomes a query parameter, in the
   contract.
