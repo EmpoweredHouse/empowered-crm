@@ -14,16 +14,18 @@ defmodule CrmWeb.Live.RecordTabs do
   import Phoenix.LiveView, only: [attach_hook: 4, put_flash: 3]
 
   alias CrmWeb.ContractCall
-  alias CrmWeb.Live.Records
+  alias CrmWeb.Live.{Files, RecordPanel, Records}
 
   @tabs [
-    {"timeline", "Timeline"},
-    {"notes", "Notes"},
-    {"tasks", "Tasks"},
-    {"emails", "Emails"},
-    {"meetings", "Meetings"},
-    {"files", "Files"}
+    {"timeline", "Timeline", "crm.timeline"},
+    {"notes", "Notes", "crm.notes_of_record"},
+    {"tasks", "Tasks", "crm.tasks_of_record"},
+    {"emails", "Emails", "crm.emails_of_record"},
+    {"meetings", "Meetings", "crm.meetings_of_record"},
+    {"files", "Files", "crm.attachments_of_record"}
   ]
+
+  @queries Map.new(@tabs, fn {key, _, query} -> {key, query} end)
 
   @objects %{
     "company" => Crm.Contracts.Companies,
@@ -40,59 +42,76 @@ defmodule CrmWeb.Live.RecordTabs do
   @doc "Sets the tabs up on a record page: `kind` is `:company`, `:person` or `:opportunity`."
   @spec mount(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
   def mount(socket, kind, record_id) do
+    tabs = visible_tabs(socket.assigns.actor, MapSet.new())
+    tab = Enum.find_value(tabs, fn {key, _, _} -> key end)
+
     socket
     |> assign(:tab_record, %{kind: kind, id: record_id})
-    |> assign(:tab, "timeline")
-    |> assign(:tab_rows, [])
+    |> assign(:tab, tab)
     |> assign(:note_form, to_form(%{"title" => "", "body" => ""}, as: :note))
     |> assign(:task_form, to_form(%{"title" => "", "due" => ""}, as: :task))
     |> assign(:files_title, "Files")
     |> attach_hook(:record_tabs, :handle_event, &handle_event/3)
-    |> CrmWeb.Live.Files.mount(:"#{kind}_id", record_id)
+    |> Files.setup(:"#{kind}_id", record_id)
     |> load()
   end
 
   @doc "Reads the open tab's rows again."
   @spec load(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
-  def load(%{assigns: %{tab: "files"}} = socket),
-    do: socket |> assign(:tab_rows, []) |> CrmWeb.Live.Files.load()
+  def load(%{assigns: %{tab: nil}} = socket),
+    do:
+      assign(socket,
+        panel_actor: socket.assigns.actor,
+        panel_result: :denied,
+        denied_queries: MapSet.new()
+      )
 
-  def load(%{assigns: %{tab: tab, tab_record: %{id: id}}} = socket) do
-    query =
-      case tab do
-        "timeline" -> "crm.timeline"
-        "notes" -> "crm.notes_of_record"
-        "tasks" -> "crm.tasks_of_record"
-        "emails" -> "crm.emails_of_record"
-        "meetings" -> "crm.meetings_of_record"
-      end
+  def load(%{assigns: %{tab: "files"}} = socket), do: Files.load(socket)
 
-    assign(socket, :tab_rows, ContractCall.rows(socket, query, %{record_id: id}))
+  def load(%{assigns: %{tab: tab, tab_record: %{id: id}}} = socket),
+    do: RecordPanel.load(socket, Map.fetch!(@queries, tab), %{record_id: id})
+
+  defp visible_tabs(actor, denied) do
+    for {_, _, query} = tab <- @tabs,
+        ContractCall.can?(actor, query),
+        not MapSet.member?(denied, query),
+        do: tab
   end
 
   @doc false
-  def handle_event("tab", %{"tab" => "files"}, socket) do
-    %{kind: kind, id: id} = socket.assigns.tab_record
+  def handle_event("retry_panel", _, %{assigns: %{panel_result: :unavailable}} = socket),
+    do: {:halt, load(socket)}
 
-    {:halt,
-     socket
-     |> assign(tab: "files", files_title: "Files")
-     |> CrmWeb.Live.Files.target(:"#{kind}_id", id)
-     |> load()}
+  def handle_event("retry_panel", _, socket), do: {:halt, socket}
+
+  def handle_event("tab", %{"tab" => tab}, socket) do
+    %{panel_actor: actor, denied_queries: denied} = socket.assigns
+
+    if List.keymember?(visible_tabs(actor, denied), tab, 0),
+      do: {:halt, open_tab(socket, tab)},
+      else: {:halt, socket}
   end
 
-  def handle_event("tab", %{"tab" => tab}, socket)
-      when tab in ~w(timeline notes tasks emails meetings),
-      do: {:halt, socket |> assign(:tab, tab) |> load()}
+  def handle_event(
+        "meeting_files",
+        %{"id" => id},
+        %{assigns: %{tab: "meetings", panel_result: {:ok, meetings}}} = socket
+      ) do
+    %{panel_actor: actor, denied_queries: denied} = socket.assigns
 
-  # A meeting's files: its recording, its transcript.
-  def handle_event("meeting_files", %{"id" => id, "title" => title}, socket) do
-    {:halt,
-     socket
-     |> assign(tab: "files", files_title: "Files of #{title}")
-     |> CrmWeb.Live.Files.target(:calendar_event_id, id)
-     |> load()}
+    with true <- List.keymember?(visible_tabs(actor, denied), "files", 0),
+         meeting when not is_nil(meeting) <- Enum.find(meetings, &(&1.calendar_event_id == id)) do
+      {:halt,
+       socket
+       |> assign(tab: "files", files_title: "Files of #{meeting.title || "the meeting"}")
+       |> Files.target(:calendar_event_id, id)
+       |> load()}
+    else
+      _ -> {:halt, socket}
+    end
   end
+
+  def handle_event("meeting_files", _, socket), do: {:halt, socket}
 
   def handle_event("add_note", %{"note" => params}, socket) do
     input = %{title: Records.blank(params["title"]), body: body(params["body"])}
@@ -130,6 +149,17 @@ defmodule CrmWeb.Live.RecordTabs do
 
   def handle_event(_event, _params, socket), do: {:cont, socket}
 
+  defp open_tab(socket, "files") do
+    %{kind: kind, id: id} = socket.assigns.tab_record
+
+    socket
+    |> assign(tab: "files", files_title: "Files")
+    |> Files.target(:"#{kind}_id", id)
+    |> load()
+  end
+
+  defp open_tab(socket, tab), do: socket |> assign(:tab, tab) |> load()
+
   defp create_and_link(socket, create, input, identity, link, done) do
     with {:ok, receipt} <- ContractCall.command(socket, create, input),
          id = Map.fetch!(receipt.identity, identity),
@@ -159,27 +189,27 @@ defmodule CrmWeb.Live.RecordTabs do
 
   @doc "The tabs, on a band across the record's content, with the open one's panel under it."
   attr :tab, :string, required: true
-  attr :rows, :list, required: true
+  attr :result, :any, required: true
+  attr :denied, :any, required: true
   attr :actor, :any, required: true
   attr :note_form, :any, required: true
   attr :task_form, :any, required: true
-  attr :files, :list, required: true
   attr :uploads, :map, required: true
   attr :files_trash, :boolean, required: true
   attr :files_title, :string, required: true
 
   def tabs(assigns) do
-    assigns = assign(assigns, :tabs, @tabs)
+    assigns = assign(assigns, :tabs, visible_tabs(assigns.actor, assigns.denied))
 
     ~H"""
-    <section id="record-tabs" class="flex flex-col">
+    <section :if={@tabs != []} id="record-tabs" class="flex flex-col">
       <div
         role="tablist"
         aria-label="Record tabs"
         class="flex flex-wrap gap-x-5 border-b border-line-faint bg-surface-1 px-4 md:px-6"
       >
         <button
-          :for={{key, label} <- @tabs}
+          :for={{key, label, _} <- @tabs}
           id={"tab-#{key}"}
           role="tab"
           type="button"
@@ -198,15 +228,26 @@ defmodule CrmWeb.Live.RecordTabs do
         </button>
       </div>
 
-      <div id={"tab-panel-#{@tab}"} role="tabpanel" class="flex flex-col gap-4 p-4 md:p-6">
-        <.activities :if={@tab == "timeline"} rows={@rows} />
-        <.notes :if={@tab == "notes"} rows={@rows} actor={@actor} form={@note_form} />
-        <.tasks :if={@tab == "tasks"} rows={@rows} actor={@actor} form={@task_form} />
-        <.emails :if={@tab == "emails"} rows={@rows} />
-        <.meetings :if={@tab == "meetings"} rows={@rows} />
-        <CrmWeb.Live.Files.files
+      <div
+        :if={@result != :denied}
+        id={"tab-panel-#{@tab}"}
+        role="tabpanel"
+        class="flex flex-col gap-4 p-4 md:p-6"
+      >
+        <RecordPanel.content :let={rows} :if={@tab != "files"} result={@result}>
+          <.activities :if={@tab == "timeline"} rows={rows} />
+          <.notes :if={@tab == "notes"} rows={rows} actor={@actor} form={@note_form} />
+          <.tasks :if={@tab == "tasks"} rows={rows} actor={@actor} form={@task_form} />
+          <.emails :if={@tab == "emails"} rows={rows} />
+          <.meetings
+            :if={@tab == "meetings"}
+            rows={rows}
+            show_files={List.keymember?(@tabs, "files", 0)}
+          />
+        </RecordPanel.content>
+        <Files.files
           :if={@tab == "files"}
-          files={@files}
+          result={@result}
           uploads={@uploads}
           trash={@files_trash}
           actor={@actor}
@@ -383,6 +424,8 @@ defmodule CrmWeb.Live.RecordTabs do
 
   attr :rows, :list, required: true
 
+  attr :show_files, :boolean, required: true
+
   defp meetings(assigns) do
     ~H"""
     <.empty :if={@rows == []} id="meetings-empty">No meetings name this record.</.empty>
@@ -405,11 +448,11 @@ defmodule CrmWeb.Live.RecordTabs do
             </span>
           </span>
           <button
+            :if={@show_files}
             id={"meeting-files-#{meeting.calendar_event_id}"}
             type="button"
             phx-click="meeting_files"
             phx-value-id={meeting.calendar_event_id}
-            phx-value-title={meeting.title || "the meeting"}
             class="btn btn-ghost btn-xs"
           >
             Files

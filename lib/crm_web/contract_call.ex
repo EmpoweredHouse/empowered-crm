@@ -61,12 +61,17 @@ defmodule CrmWeb.ContractCall do
   @spec query(as(), String.t(), map()) :: {:ok, term()} | {:error, String.t()}
   def query(as, name, params \\ %{}) do
     with {:ok, actor} <- actor(as),
-         {:ok, answer} <- EhosContract.call({:query, name}, encode(params), actor: actor) do
+         {:ok, answer} <- query_result(actor, name, params) do
       {:ok, answer}
     else
       {:error, reason} -> {:error, message(name, reason)}
     end
   end
+
+  @doc "Asks as a verified actor, retaining the engine reason for a caller that handles refusals."
+  @spec query_result(Actor.t(), String.t(), map()) :: {:ok, term()} | {:error, term()}
+  def query_result(actor, name, params),
+    do: EhosContract.call({:query, name}, encode(params), actor: actor)
 
   @doc "The rows `query/3` answers, or none when it is refused: a page shows what it may read."
   @spec rows(as(), String.t(), map()) :: [struct()]

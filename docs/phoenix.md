@@ -462,3 +462,11 @@ The helper checks supplied aggregate identities against the receipt and checks t
 record on task and note links and unlinks. Creation has no linked record in its receipt.
 A form that creates and links must bind the original subject and record to the submission
 across reconnects and keep separate keys for the two commands.
+
+## Reading a record tab
+
+Company, person and opportunity tabs and standalone Files render an empty state only
+when the contract returns an empty list. A missing grant hides the tab or section.
+A refused refresh removes the previous rows. An ended session offers sign-in, and a
+temporary failure offers **Try again**. Retry reads the open panel with a fresh actor
+and the server's target and trash selection. It never submits a form or repeats a command.

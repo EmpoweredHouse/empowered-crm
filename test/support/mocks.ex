@@ -1,3 +1,5 @@
+Hammox.defmock(CrmWeb.RecordQueryMock, for: CrmWeb.RecordQuery)
+
 defmodule Crm.Mocks do
   @moduledoc """
   The mocks of the application's behaviours, each named in `config/test.exs` where its behaviour's
@@ -15,6 +17,7 @@ defmodule Crm.Mocks do
   def setup_mocks(tags) do
     Hammox.set_mox_from_context(tags)
     Hammox.verify_on_exit!(tags)
+    Hammox.stub_with(CrmWeb.RecordQueryMock, CrmWeb.RecordQueryImpl)
     :ok
   end
 end

@@ -310,11 +310,11 @@ defmodule CrmWeb.OpportunityLive do
 
         <RecordTabs.tabs
           tab={@tab}
-          rows={@tab_rows}
-          actor={@actor}
+          result={@panel_result}
+          denied={@denied_queries}
+          actor={@panel_actor}
           note_form={@note_form}
           task_form={@task_form}
-          files={@files}
           uploads={@uploads}
           files_trash={@files_trash}
           files_title={@files_title}

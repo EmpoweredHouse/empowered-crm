@@ -10,6 +10,7 @@ import Config
 config :logger, translator_inspect_opts: [limit: 0, printable_limit: 0]
 config :opentelemetry, traces_exporter: :none
 config :crm, CrmWeb.Health, port: 4001
+config :crm, CrmWeb.RecordQuery, CrmWeb.RecordQueryImpl
 
 config :ehos_contract,
   applications: [:crm],

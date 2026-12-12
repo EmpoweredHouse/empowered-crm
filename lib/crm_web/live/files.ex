@@ -16,37 +16,50 @@ defmodule CrmWeb.Live.Files do
 
   alias Crm.Attachments.FileStore
   alias CrmWeb.ContractCall
-  alias CrmWeb.Live.{Labels, Records}
+  alias CrmWeb.Live.{Labels, RecordPanel, Records}
 
   @doc """
   Sets the files up on a page: `field` names the target (`:company_id`, …, `:calendar_event_id`)
   and `id` the target itself.
   """
   @spec mount(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def mount(socket, field, id) do
+  def mount(socket, field, id), do: socket |> setup(field, id) |> load()
+
+  @doc "Prepares uploads without reading files until the tab opens."
+  @spec setup(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def setup(socket, field, id) do
     socket
     |> assign(:files_target, {field, id})
     |> assign(:files_trash, false)
     |> allow_upload(:file, accept: :any, max_entries: 1, max_file_size: FileStore.max_size())
     |> attach_hook(:files, :handle_event, &handle_event/3)
-    |> load()
   end
 
   @doc "Points the files at another target, as the meetings of a record do."
   @spec target(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def target(socket, field, id), do: socket |> assign(:files_target, {field, id}) |> load()
+  def target(socket, field, id), do: assign(socket, :files_target, {field, id})
 
   @doc "Reads the files again."
   @spec load(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def load(%{assigns: %{files_target: {_field, id}, files_trash: trash}} = socket) do
-    assign(
-      socket,
-      :files,
-      ContractCall.rows(socket, "crm.attachments_of_record", %{record_id: id, in_trash: trash})
-    )
+    RecordPanel.load(socket, "crm.attachments_of_record", %{record_id: id, in_trash: trash})
   end
 
   @doc false
+  def handle_event("retry_panel", _, %{assigns: %{panel_result: :unavailable}} = socket),
+    do: {:halt, load(socket)}
+
+  def handle_event("retry_panel", _, socket), do: {:halt, socket}
+
+  def handle_event(event, _, %{assigns: %{tab: tab}} = socket)
+      when tab != "files" and
+             event in ~w(files_trash file_action attach_file validate_file cancel_file),
+      do: {:halt, socket}
+
+  def handle_event(event, _, %{assigns: %{panel_result: state}} = socket)
+      when is_atom(state) and event in ~w(files_trash file_action attach_file),
+      do: {:halt, socket}
+
   def handle_event("validate_file", _params, socket), do: {:halt, socket}
 
   def handle_event("attach_file", _params, socket) do
@@ -127,13 +140,21 @@ defmodule CrmWeb.Live.Files do
   end
 
   @doc "The files, the trash of them, and the upload."
-  attr :files, :list, required: true
+  attr :result, :any, required: true
   attr :uploads, :map, required: true
   attr :trash, :boolean, required: true
   attr :actor, :any, required: true
   attr :title, :string, default: "Files"
 
   def files(assigns) do
+    ~H"""
+    <RecordPanel.content :let={files} result={@result}>
+      <.listing files={files} actor={@actor} title={@title} trash={@trash} uploads={@uploads} />
+    </RecordPanel.content>
+    """
+  end
+
+  defp listing(assigns) do
     ~H"""
     <section id="files" class="flex flex-col gap-3">
       <div class="flex items-center justify-between">
