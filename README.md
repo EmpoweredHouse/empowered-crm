@@ -24,9 +24,10 @@ mix setup                                       # dependencies, the database, th
 mix phx.server
 ```
 
-The application answers at [localhost:4000](http://localhost:4000), and
-its health checks at `localhost:4001/health/ready`. People sign in through EHOS, so
-locally the sign-in answers 503; the tests sign in with a test credential instead.
+Open the sign-in link printed by Phoenix and choose `crm.member`.
+The CRM runs at [localhost:4100](http://localhost:4100) and reports readiness at
+[localhost:4101/health/ready](http://localhost:4101/health/ready).
+See [Local development](docs/local-development.md) for sign-in and troubleshooting.
 
 ## Everyday commands
 

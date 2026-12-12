@@ -294,6 +294,8 @@ production's own data and secrets. `ehosctl promote` and `approve` come with
   `ehosctl credential crm` prints a credential for `curl`.
 - **Migrations run before the new release starts**, while the old one still serves. A column or a
   table is dropped in two deploys: one that stops using it, then one that drops it.
+  The [contract storage upgrade](docs/operations.md#upgrading-from-the-old-contract-engine)
+  requires stopping old nodes before the migration because it renames tables.
 - **Read what it logs** with `ehosctl logs crm --env production`, or on the
   application's page in the console; `--follow` prints new lines as they come, and `--grep`,
   `--since` and `--deployment` narrow them. In production each line is a JSON object with its

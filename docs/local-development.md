@@ -58,32 +58,14 @@ It never prints the startup token or credential. This complements `mix precommit
 The smoke check also verifies the token-removal redirect, retained destination and stylesheet
 link introduced by the updated library.
 
-## How the approaches differ
+## Upgrades and external services
 
 The CRM pins the engine and auth packages to the same release in `mix.exs`.
 An existing development database needs `mix ecto.migrate` with the old server stopped.
 See [operations](operations.md#upgrading-from-the-old-contract-engine) for the rollout constraints.
 
-Our previous setup already used Emil's library authentication: development configuration,
-the supervision child and the router. Its extra `scripts/dev.py` launcher read the startup link
-and opened it automatically. That launcher is removed to exercise the upstream workflow directly.
-The required library wiring and the separate local ports remain.
-
-Emil's release adds a styled sign-in page and removes the token from its displayed address.
-It retains the startup token, loopback restrictions, CSRF protection, credential verification,
-capability checks and session renewal. It does not start PostgreSQL, select sample profiles,
-open the browser automatically or simulate the application's external providers.
-
-The proposed [Local Workspace PRD](https://github.com/EmpoweredHouse/ehos-tools/blob/main/docs/local-workspace-prd.md)
-has broader scope: one-command startup, named personas, repeatable fixtures and reset,
-dependency scenarios, captured mail and machine-readable diagnostics. It remains a draft;
-the link becomes available on GitHub when the document is published there.
-Emil's mechanism supplies its authentication foundation, not the complete workspace.
-
-The library separately supplies local people, grants and mail adapters, documented in its
-[without-EHOS guide](../deps/ehos_contract_auth/packages/ehos_contract_auth/docs/without-ehos.md).
-This upgrade does not configure those adapters or replace CRM's OAuth providers. The local mail
-adapter acknowledges messages; it is not the PRD's inspectable outbox.
+The CRM uses the [platform development mode](../deps/ehos_contract_auth/packages/ehos_contract_auth/docs/without-ehos.md)
+for sign-in. It leaves the optional local people, grants and mail adapters disabled.
 
 OAuth mailbox/calendar connections still need provider clients configured for localhost;
 [operations.md](operations.md) describes them. Real EHOS sign-in, cross-application credentials,

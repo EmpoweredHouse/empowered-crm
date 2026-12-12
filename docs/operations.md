@@ -3,10 +3,7 @@
 What deploying and running this application takes beyond the cycle in
 [DEVELOPMENT.md](../DEVELOPMENT.md), which the template rewrites on an upgrade.
 
-- **Signing in locally needs no EHOS.** Where DEVELOPMENT.md says `/auth/ehos/sign-in` answers
-  503, in development here it signs the browser in as `dev-member`, holding every capability
-  (`CrmWeb.DevSignInController`). Its credential lasts ten minutes and is not renewed: when a page
-  answers 503, sign in again.
+- For local sign-in and credential renewal, see [Local development](local-development.md#sign-in).
 - **Secrets per environment**, beside `vault_master_key`: `google_client_id`,
   `google_client_secret`, `microsoft_client_id`, `microsoft_client_secret` and
   `provider_token_key` (32 random bytes, base64: `openssl rand -base64 32`). Losing the token key
