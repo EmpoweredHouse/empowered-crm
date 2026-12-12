@@ -196,4 +196,5 @@ issue before work and clear it on exit. Post tests, summary and UI screenshots. 
 
 ## Review-proven rules
 
-<!-- Rules from merged reviews go here. -->
+<!-- With author agreement, add recurring defects from merged PR reviews. Give each rule
+a bold sentence, how to apply it and the PRs that found it. Exclude style and one-offs. -->

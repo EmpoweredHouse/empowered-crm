@@ -49,7 +49,9 @@ work into linked issues. Keep it outside the current dispatch until cleared.
 | Implement a bounded change, reproduce a defect, write tests or exercise a UI | Astra 6.3 (`gpt-6.3-astra`) |
 | Independently test and review the candidate | Opus 5.5 (`claude-opus-5-5`) for Astra work, Astra 6.3 for Opus work, in a fresh read-only session |
 
-Check T3 models and effort settings before launch. The lead can do decomposition and design
+Check T3 capabilities before launch. Select a provider that advertises the requested model
+and effort. Set `target.providerInstanceId` to that provider’s ID on each cross-provider
+delegation, including review. The lead can do decomposition and design
 directly only when already running Astra 6.3 High. Otherwise delegate that analysis before
 publishing the brief, using `target.model` set to `gpt-6.3-astra` and `target.options` set to
 `{"reasoningEffort":"high"}`. Record the model and effort in the planning claim and brief.
