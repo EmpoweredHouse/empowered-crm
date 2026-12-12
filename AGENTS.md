@@ -173,9 +173,9 @@ here.
 
 ## Mandatory Linear workflow
 
-Linear owns progress. Follow [Milestone dispatch](docs/milestone-dispatch.md). Brief first, then delegate
-each cleared issue to a separate Astra 6.3 or Opus 5.5 agent. Verify its active session on the
-issue before work and clear it on exit. Post tests, summary and UI screenshots. Honor human gates.
+Linear owns progress. Follow [Milestone dispatch](docs/milestone-dispatch.md). Use one dedicated
+worktree per milestone. Brief first, then delegate each cleared issue to its own Astra 6.3 or Opus 5.5
+agent. Verify its Linear session before work and clear it on exit. Post tests, summary and UI screenshots. Honor human gates.
 
 ## Key patterns
 
