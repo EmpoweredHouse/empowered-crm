@@ -35,6 +35,11 @@ module.exports = async function checkKeyboardNavigation(page) {
   await press("Shift+?")
   assert.equal(await help.isVisible(), false)
   await chord("c")
+  await press("/")
+  assert.equal(await page.locator("#search-palette").isVisible(), false)
+  await press("Control+k")
+  await page.locator("#palette-term:focus").waitFor()
+  await press("Escape")
   await open()
   assert.equal(await toggle.isChecked(), false)
   await toggle.check()
@@ -58,6 +63,7 @@ module.exports = async function checkKeyboardNavigation(page) {
       {altKey: true}, {shiftKey: true}, {repeat: true}
     ]) {
       native("g", flags)
+      native("k", {ctrlKey: true, ...flags, ...(flags.ctrlKey ? {metaKey: true} : {})})
       native("p")
       key("g")
       native("c", flags)
@@ -101,36 +107,36 @@ module.exports = async function checkKeyboardNavigation(page) {
       native("g", {}, target)
       native("p")
       native("?", {}, target)
+      native("k", {ctrlKey: true}, target)
       fixture.remove()
     }
     key("g")
     document.activeElement.addEventListener("keydown", event => event.preventDefault(), {once: true})
     key("c")
     native("p")
-    native("/")
-    // The palette owns opening search. Only an available trigger may take slash.
-    const search = document.createElement("button")
-    search.id = "search-open"
-    search.setAttribute("aria-haspopup", "dialog")
-    search.textContent = "Search"
-    document.body.append(search)
-    let clicks = 0
-    search.onclick = () => clicks++
+    const search = document.querySelector("button#search-open[aria-haspopup=dialog]")
     search.disabled = true
     native("/")
     search.disabled = false
     search.hidden = true
     native("/")
     search.hidden = false
-    if (key("/") || clicks !== 1) throw Error("Slash did not open search exactly once")
-    if (key("/", {shiftKey: true}) || clicks !== 2) throw Error("Shift-produced slash did not open search")
-    search.remove()
     key("g")
     const link = document.querySelector("#nav-people")
     link.removeAttribute("data-go-to")
     native("p")
     link.dataset.goTo = "p"
   })
+  for (const shiftKey of [false, true]) {
+    const intercepted = await page.evaluate(shiftKey =>
+      !document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "/", shiftKey, bubbles: true, cancelable: true
+      })), shiftKey)
+    assert.equal(intercepted, true)
+    await page.locator("#palette-term:focus").waitFor()
+    await press("Escape")
+    await page.locator("#workflow-add:focus").waitFor()
+  }
   await press("g")
   await page.locator("[data-go-pending]").waitFor({state: "visible"})
   await page.locator("[data-go-pending]").waitFor({state: "hidden", timeout: 3000})

@@ -17,7 +17,7 @@ defmodule CrmWeb.TasksLive do
     {:ok,
      socket
      |> assign(:page_title, "Tasks")
-     |> assign(:adding, false)
+     |> assign(:adding, socket.assigns.open_create?)
      |> assign(:form, blank_form())
      |> stream_configure(:tasks, dom_id: &"task-#{&1.task_id}")}
   end
@@ -124,7 +124,7 @@ defmodule CrmWeb.TasksLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-check-circle" count={@count}>
         {if(@trash, do: "Tasks in the trash", else: "Tasks")}
       </:title>

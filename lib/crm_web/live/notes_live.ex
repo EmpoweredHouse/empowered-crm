@@ -84,7 +84,7 @@ defmodule CrmWeb.NotesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-document-text" count={@count}>
         {if(@trash, do: "Notes in the trash", else: "Notes")}
       </:title>

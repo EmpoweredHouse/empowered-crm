@@ -19,7 +19,7 @@ defmodule CrmWeb.CompaniesLive do
     {:ok,
      socket
      |> assign(:page_title, "Companies")
-     |> assign(:adding, false)
+     |> assign(:adding, socket.assigns.open_create?)
      |> assign(:form, blank_form())
      |> stream_configure(:companies, dom_id: &"company-#{&1.company_id}")}
   end
@@ -170,7 +170,7 @@ defmodule CrmWeb.CompaniesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-building-office-2" count={@count}>
         {if(@trash, do: "Companies in the trash", else: "Companies")}
       </:title>

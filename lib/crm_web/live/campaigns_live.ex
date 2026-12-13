@@ -59,7 +59,7 @@ defmodule CrmWeb.CampaignsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-paper-airplane" count={length(@campaigns)}>Campaigns</:title>
       <:actions>
         <.form

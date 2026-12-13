@@ -26,6 +26,31 @@ defmodule CrmWeb.Navigation do
     %{links: links, can_create?: can_create?}
   end
 
+  @forms %{
+    companies: "company",
+    people: "person",
+    tasks: "task",
+    opportunities: "opportunity",
+    campaigns: "campaign",
+    workflows: "workflow"
+  }
+
+  @doc "Primary forms only. The Notes and Dashboards add buttons issue commands immediately."
+  @spec forms(EhosContract.Actor.t()) :: [map()]
+  def forms(actor) do
+    for entry <- destinations(),
+        name = @forms[entry.key],
+        ContractCall.can?(actor, entry.create) do
+      %{
+        key: entry.key,
+        label: "New " <> name,
+        form: name <> "-form",
+        view: hd(entry.views),
+        path: entry.path <> "?create=1"
+      }
+    end
+  end
+
   defp destinations do
     [
       %{

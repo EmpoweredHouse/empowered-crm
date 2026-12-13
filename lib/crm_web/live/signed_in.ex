@@ -23,7 +23,7 @@ defmodule CrmWeb.Live.SignedIn do
   @kinds Favorites.kinds()
 
   @doc false
-  def on_mount(:default, _params, session, socket) do
+  def on_mount(:default, params, session, socket) do
     case Session.actor(session) do
       {:ok, actor} ->
         {:cont,
@@ -31,6 +31,7 @@ defmodule CrmWeb.Live.SignedIn do
          |> assign(:actor, actor)
          |> assign(:navigation, Navigation.for_view(actor, socket.view))
          |> assign(:session, Map.take(session, [Session.session_key()]))
+         |> CrmWeb.Live.Palette.attach(params)
          |> load_favorites()
          |> attach_hook(:workspace, :handle_event, &handle_event/3)}
 

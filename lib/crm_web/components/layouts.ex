@@ -89,6 +89,7 @@ defmodule CrmWeb.Layouts do
       </Layouts.crm>
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
+  attr :palette, :map, default: nil
   attr :navigation, :map, required: true, doc: "the member’s workspace links and permissions"
   attr :favorites, :list, default: [], doc: "the person's favorites, `%{path:, label:}`"
 
@@ -295,6 +296,7 @@ defmodule CrmWeb.Layouts do
           </div>
           <div :if={@flush} class="flex flex-1 flex-col">{render_slot(@inner_block)}</div>
         </main>
+        <CrmWeb.PaletteComponents.palette state={@palette} />
         <.keybar navigation={@navigation} title={@title} />
       </div>
     </div>
@@ -313,9 +315,9 @@ defmodule CrmWeb.Layouts do
       phx-hook="ShortcutHelp"
       phx-update="ignore"
       data-targets={Jason.encode!(hint_targets(@title, @navigation))}
-      class="sticky bottom-0 z-10 flex min-h-12 shrink-0 items-center gap-3 border-t border-line-faint bg-surface-1 px-3 text-xs text-fg-secondary sm:gap-6 md:px-6"
+      class="sticky bottom-0 z-10 flex min-h-12 shrink-0 items-center gap-3 border-t border-line-faint bg-surface-1 px-3 text-xs text-fg-secondary sm:gap-3 md:px-6 lg:gap-6"
     >
-      <span class="hidden items-center gap-2 sm:flex">
+      <span class="hidden items-center gap-2 lg:flex">
         <.key>Tab</.key>
         Move focus
       </span>
@@ -324,16 +326,25 @@ defmodule CrmWeb.Layouts do
         <.key>G</.key><span>Go to…</span>
       </span>
       <span data-go-pending hidden role="status" class="space-x-1"><.key>G</.key><span>then…</span></span>
-      <span data-search-hint hidden class="space-x-1">
-        <.key>/</.key><span>Search</span>
-      </span>
+      <button
+        id="search-open"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="search-palette"
+        aria-keyshortcuts="Control+k Meta+k"
+        phx-click="palette:open"
+        class="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
+      >
+        <.icon name="hero-magnifying-glass" class="size-4" /> Search
+        <span data-search-hint hidden class="max-sm:hidden"><.key>/</.key></span>
+      </button>
       <button
         type="button"
         id="help-open"
         aria-haspopup="dialog"
         aria-controls="shortcut-help"
         aria-keyshortcuts="?"
-        class="ml-auto flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
+        class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
       >
         <span data-help-key><.key>?</.key></span>
         Help
@@ -371,6 +382,10 @@ defmodule CrmWeb.Layouts do
           <li class="flex items-center justify-between py-3">
             Close help
             <.key>Esc</.key>
+          </li>
+          <li class="flex items-center justify-between gap-2 py-3">
+            Search outside fields
+            <.key>Ctrl / ⌘ K</.key>
           </li>
           <li data-search-hint hidden class="items-center justify-between py-3 [&:not([hidden])]:flex">
             Search

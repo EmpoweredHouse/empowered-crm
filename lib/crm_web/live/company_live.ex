@@ -151,7 +151,13 @@ defmodule CrmWeb.CompanyLive do
     assigns = assign(assigns, :deleted, assigns.company.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites} flush>
+    <Layouts.crm
+      flash={@flash}
+      palette={@palette}
+      navigation={@navigation}
+      favorites={@favorites}
+      flush
+    >
       <:title back={~p"/companies"} parent="Companies">
         {Records.name(@company.name, "Unnamed company")}
       </:title>

@@ -218,7 +218,13 @@ defmodule CrmWeb.AccountsSettingsLive do
 
     ~H"""
     <div class="contents max-md:[&_.toast]:top-auto max-md:[&_.toast]:bottom-16 max-md:[&_.toast]:z-40 [&_.toast>.alert]:max-w-full">
-      <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites} flush>
+      <Layouts.crm
+        flash={@flash}
+        palette={@palette}
+        navigation={@navigation}
+        favorites={@favorites}
+        flush
+      >
         <div class="flex flex-1 flex-col lg:flex-row">
           <nav
             aria-label="Settings"

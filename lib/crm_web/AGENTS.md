@@ -131,6 +131,21 @@ rewrites it. Write this application's own rules below it.
   `button#search-open[aria-haspopup=dialog]` that opens the search palette. The palette owns
   that button and focus restoration. Run the [keyboard regression](../../integration/keyboard_navigation_test.js)
   in a fresh signed-in browser on Workflows with all workspace grants.
+- **The palette opens records and forms without issuing commands.** Pass `palette={@palette}`
+  to `Layouts.crm`. [The signed-in hook](live/palette.ex) refreshes access on open and
+  activation. Destinations come from [Navigation](navigation.ex). Create access is independent
+  of listing. Offer only existing forms, since adding a note or dashboard immediately writes
+  a record. Focus an open form without clearing its draft. A new page checks create access
+  again before honoring `?create=1`. Push a history entry so Back restores the exact preview.
+- **Search stays in the dialog.** Ctrl or Command K works outside editors and overlays even
+  with character shortcuts disabled. Send only `term` and the input revision for a search.
+  Never store the term in a URL, browser storage or a diagnostic. Hide earlier choices on
+  input and discard state on close. Follow the [grouped search rules](../../docs/data-model.md#grouped-results-for-the-command-palette)
+  and run [PaletteLiveTest](../../test/crm_web/live/palette_live_test.exs). After building assets,
+  run `mix test integration/palette_browser_test.exs` alone with Playwright resolvable by Node
+  and Chromium installed. It exercises the real Help and keyboard checks on a loopback port
+  with sandboxed records and a transient query failure. Set `PALETTE_SHOTS` to an existing
+  private directory for synthetic screenshots.
 - **Settings keeps account and blocklist access independent.** Show only readable personal
   destinations and omit empty groups. A cancellation or connection failure while reading accounts,
   sync status, credential status or the blocklist leaves the other section usable.

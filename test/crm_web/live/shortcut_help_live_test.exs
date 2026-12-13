@@ -46,7 +46,7 @@ defmodule CrmWeb.ShortcutHelpLiveTest do
       assert has_element?(page, "#nav-people[data-go-to=p]")
       assert has_element?(page, "#nav-settings[data-go-to=s]")
       refute has_element?(page, "[data-go-to=c]")
-      refute has_element?(page, "#search-open")
+      assert has_element?(page, "#search-open")
     end
 
     {:ok, page, _} = live(signed_in(conn, "reader", []), ~p"/people")

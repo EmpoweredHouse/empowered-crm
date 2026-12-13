@@ -112,7 +112,7 @@ defmodule CrmWeb.OpportunityBoardLive do
       assign(assigns, :can_move?, ContractCall.can?(assigns.actor, "crm.move_opportunity"))
 
     ~H"""
-    <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-currency-dollar">Opportunities by stage</:title>
       <:actions>
         <.view_switch label="View">

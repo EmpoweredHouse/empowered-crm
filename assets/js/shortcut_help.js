@@ -19,10 +19,8 @@ try {
 
 function characterKey(event) {
   // Shift may produce "?" or "/" and Safari can end composition just before keydown.
-  return enabled && !event.defaultPrevented && !event.repeat &&
-    !event.ctrlKey && !event.altKey && !event.metaKey && (!event.shiftKey || event.key === "?" || event.key === "/") &&
-    !event.isComposing && event.keyCode !== 229 && !inField(event.target) &&
-    !inField(document.activeElement) && !document.querySelector(overlays)
+  return enabled &&
+    !event.ctrlKey && !event.altKey && !event.metaKey && (!event.shiftKey || event.key === "?" || event.key === "/")
 }
 
 function destinations() {
@@ -160,7 +158,18 @@ export default {
     document.addEventListener("keydown", event => {
       const waiting = deadline > performance.now()
       if (deadline) this.reset()
-      if (compositionTarget?.isConnected || !characterKey(event)) return
+      if (compositionTarget?.isConnected || event.defaultPrevented || event.repeat ||
+          event.isComposing || event.keyCode === 229 || inField(event.target) ||
+          inField(document.activeElement) || document.querySelector(overlays)) return
+
+      if (event.key.toLowerCase() === "k" && event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey) {
+        const search = searchTrigger()
+        if (!search) return
+        event.preventDefault()
+        search.click()
+        return
+      }
+      if (!characterKey(event)) return
 
       const letter = event.key.toLowerCase()
       if (waiting) {
