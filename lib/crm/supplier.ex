@@ -29,6 +29,20 @@ defmodule Crm.Supplier do
     {:ok, %{expected_deletion_id: nil}}
   end
 
+  def supply(%{subject: member}, %{name: action, given: %{person_id: id}})
+      when action in [:claim_person_ownership, :release_person_ownership] do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    row = Crm.People.PersonOwnership.find(id)
+
+    case action do
+      :claim_person_ownership ->
+        {:ok, %{owner_id: member, person_unowned: match?(%{owner_id: nil}, row)}}
+
+      :release_person_ownership ->
+        {:ok, %{owner_id: member, owns_person: match?(%{owner_id: ^member}, row)}}
+    end
+  end
+
   def supply(_actor, %{name: name, given: given})
       when name in [:select_main_contact, :clear_main_contact] do
     :ok = EhosContract.Store.lock(ReadModels.repo())

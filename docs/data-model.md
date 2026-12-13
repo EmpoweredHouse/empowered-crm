@@ -254,7 +254,7 @@ company or a branch of an OR, also require unrestricted company list and find
 grants. A missing people grant refuses the request. A missing conditional grant,
 invalid filter or invalid range returns an empty page before reading records.
 Retry with a renewed credential after access changes. Workflows keep their
-existing list and find queries.
+existing list and find queries. [Person ownership](operations.md#person-ownership) uses a separate lookup.
 
 [DirectoryPage](../lib/crm/directory_page.ex) checks the decoded parameter byte
 limits before parsing filter JSON and rejects duplicate keys. The SQL predicate

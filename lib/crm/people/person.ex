@@ -45,6 +45,18 @@ defmodule Crm.People.Person do
     do: emit(%CompanyChanged{person_id: id, company_id: company})
 
   @impl true
+  def claim_person_ownership(%ClaimPersonOwnership{person_unowned: true} = command, _state),
+    do: emit(%OwnershipClaimed{person_id: command.person_id, owner_id: command.owner_id})
+
+  def claim_person_ownership(_, _state), do: reject(:only_an_unowned_person)
+
+  @impl true
+  def release_person_ownership(%ReleasePersonOwnership{owns_person: true} = command, _state),
+    do: emit(%OwnershipReleased{person_id: command.person_id, owner_id: command.owner_id})
+
+  def release_person_ownership(_, _state), do: reject(:only_the_person_owner)
+
+  @impl true
   def delete_person(%DeletePerson{person_id: id}, _state), do: emit(%Deleted{person_id: id})
 
   @impl true
