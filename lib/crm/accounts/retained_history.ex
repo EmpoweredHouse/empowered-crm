@@ -53,6 +53,11 @@ defmodule Crm.Accounts.RetainedHistory do
   defp policies(ids, channel, viewer) do
     active = ConnectedAccountsTable.settings(ids)
     histories = for id <- ids, %{} = h <- [ConnectionHistory.read(id)], do: {id, h}
+    from_histories(histories, active, channel, viewer)
+  end
+
+  @spec from_histories(map() | list(), map(), atom(), String.t()) :: map()
+  def from_histories(histories, active, channel, viewer) do
     subjects = Enum.uniq(for {_, h} <- histories, do: {:workspace_member, h.owner_id})
     erased = Personal.erased_among(Crm.Repo, subjects)
 

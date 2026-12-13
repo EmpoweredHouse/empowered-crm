@@ -79,6 +79,9 @@ defmodule CrmWeb.Endpoint do
   # to recover repeated values, so only discard the raw copy here.
   defp protect_directory_search(%{path_info: [api, queries, name | _]} = conn, _opts) do
     case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
+      {"api", "queries", "crm.last_contacts"} ->
+        protect_contacts(Plug.Conn.fetch_query_params(conn))
+
       {"api", "queries", name}
       when name in ~w(crm.search_companies crm.page_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities) ->
         %{Plug.Conn.fetch_query_params(conn) | query_string: ""}
@@ -89,4 +92,21 @@ defmodule CrmWeb.Endpoint do
   end
 
   defp protect_directory_search(conn, _opts), do: conn
+
+  # Preserve only the unambiguous repeated list before clearing the URL for request logging.
+  defp protect_contacts(conn) do
+    pairs = Enum.group_by(URI.query_decoder(conn.query_string), &elem(&1, 0), &elem(&1, 1))
+
+    params =
+      case pairs do
+        %{"kind" => [kind], "record_ids" => ids}
+        when map_size(pairs) == 2 and kind in ["person", "company"] ->
+          %{"kind" => kind, "record_ids" => ids}
+
+        _ ->
+          %{}
+      end
+
+    %{conn | query_string: "", query_params: params, params: params}
+  end
 end

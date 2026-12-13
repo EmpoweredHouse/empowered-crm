@@ -90,17 +90,7 @@ defmodule Crm.Import.EligibilityTable do
   end
 
   defp lookup(connections, field, ids) do
-    rows =
-      ReadModels.rows(
-        table(),
-        from(r in "import_eligibility",
-          where:
-            r.connected_account_id in ^connections and
-              fragment("?->>?::text", r.data, ^field) in ^ids and
-              not is_nil(fragment("?->>'completion_position'", r.data))
-        ),
-        Row
-      )
+    rows = projected(connections, field, ids)
 
     indexed = Map.new(rows, &{&1.observation_position, Map.drop(&1, [:__struct__, :__meta__])})
 
@@ -110,6 +100,101 @@ defmodule Crm.Import.EligibilityTable do
         {obs, position} <- Evidence.confirmed(channel, id, positions),
         indexed[obs.__meta__.position] == row(channel, obs, position),
         do: {obs, position}
+  end
+
+  defp projected(connections, field, ids) do
+    ReadModels.rows(
+      table(),
+      from(r in "import_eligibility",
+        where:
+          r.connected_account_id in ^connections and
+            fragment("?->>?::text", r.data, ^field) in ^ids and
+            not is_nil(fragment("?->>'completion_position'", r.data))
+      ),
+      Row
+    )
+  end
+
+  @spec snapshot() :: integer() | nil
+  def snapshot do
+    case Repo.get(EhosContract.SubscriptionRecord, @subscription) do
+      %{status: "running", position: position} -> position
+      _ -> nil
+    end
+  end
+
+  @doc "The last completion per connection fences lag independently, including empty imports."
+  @spec heads(atom(), [String.t()]) :: map()
+  def heads(_, []), do: %{}
+
+  def heads(channel, ids) do
+    type = "crm.import_evidence.#{channel}_import_completed"
+    tags = Enum.map(ids, &EhosContract.Key.tag(:connected_account_id, &1))
+
+    query =
+      from e in EhosContract.Event,
+        where: e.type == ^type and fragment("? && ?::text[]", e.tags, ^tags),
+        distinct: fragment("?->>'connected_account_id'", e.payload),
+        order_by: [desc: e.position],
+        select:
+          {fragment("?->>'connected_account_id'", e.payload),
+           {e.position, fragment("?->>'attempt_id'", e.payload)}}
+
+    Map.new(Repo.all(query, log: false))
+  end
+
+  @doc "An empty success cannot resolve a failed observation of the latest revision."
+  @spec outstanding(atom(), [String.t()]) :: MapSet.t()
+  def outstanding(_, []), do: MapSet.new()
+
+  def outstanding(channel, ids) do
+    field = if channel == :mail, do: "message_id", else: "calendar_event_id"
+
+    query =
+      from r in "import_eligibility",
+        where:
+          r.connected_account_id in ^ids and
+            fragment("?->>'channel'", r.data) == ^to_string(channel),
+        group_by: [r.connected_account_id, fragment("?->>?::text", r.data, ^field)],
+        having:
+          max(r.revision_position) >
+            coalesce(
+              filter(
+                max(r.revision_position),
+                not is_nil(fragment("?->>'completion_position'", r.data))
+              ),
+              0
+            ),
+        distinct: true,
+        select: r.connected_account_id
+
+    MapSet.new(Repo.all(query, log: false))
+  end
+
+  @spec batch(atom(), [map()], map(), map(), map()) :: {list(), MapSet.t()}
+  def batch(channel, visible, histories, sources, own_heads) do
+    field = if channel == :mail, do: :message_id, else: :calendar_event_id
+    ids = Enum.map(visible, &Map.fetch!(&1, field))
+    rows = projected(Map.keys(sources), to_string(field), ids)
+    indexed = Map.new(rows, &{&1.observation_position, Map.drop(&1, [:__struct__, :__meta__])})
+    attempts = Enum.map(rows, & &1.attempt_id) ++ Enum.map(own_heads, fn {_, {_, id}} -> id end)
+    manifests = Evidence.manifests(channel, attempts, histories, sources)
+
+    confirmed =
+      for {completion, observations} <- manifests,
+          obs <- observations,
+          position = completion.__meta__.position,
+          indexed[obs.__meta__.position] == row(channel, obs, position),
+          do: {obs, position}
+
+    verified =
+      for {completion, _} <- manifests,
+          own_heads[completion.connected_account_id] ==
+            {completion.__meta__.position, completion.attempt_id},
+          into: MapSet.new(),
+          do: completion.connected_account_id
+
+    {confirmed, verified}
   end
 
   @impl true

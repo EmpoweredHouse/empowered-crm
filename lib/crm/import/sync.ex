@@ -79,6 +79,35 @@ defmodule Crm.Import.Sync do
     |> Map.new(fn {kind, status} -> {String.to_existing_atom(kind), status} end)
   end
 
+  @doc "Operational health for a viewer's channels. Parked work still counts."
+  @spec coverage([String.t()], atom()) :: map()
+  def coverage([], _), do: %{}
+
+  def coverage(ids, channel) do
+    kind = to_string(channel)
+    pending = from r in "import_retries", where: r.kind == ^kind, select: r.connected_account_id
+
+    query =
+      from a in "connected_accounts",
+        join: t in "provider_tokens",
+        on:
+          t.connected_account_id == a.connected_account_id and
+            t.provider == fragment("?->>'provider'", a.data),
+        left_join: s in "import_syncs",
+        on: s.connected_account_id == a.connected_account_id and s.kind == ^kind,
+        where: a.connected_account_id in ^ids,
+        select:
+          {a.connected_account_id,
+           %{
+             synced: not is_nil(s.synced_at),
+             pending:
+               not is_nil(s.failure) or not is_nil(s.attempt_id) or
+                 a.connected_account_id in subquery(pending)
+           }}
+
+    Map.new(Repo.all(query, log: false))
+  end
+
   defp put(account_id, kind, fields) do
     row = Map.merge(%{connected_account_id: account_id, kind: Atom.to_string(kind)}, fields)
 

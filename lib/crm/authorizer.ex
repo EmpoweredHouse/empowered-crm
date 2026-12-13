@@ -10,6 +10,9 @@ defmodule Crm.Authorizer do
 
   @impl true
   @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
+  def authorize(actor, %{kind: :query, capability: "crm.last_contacts"} = request),
+    do: check(actor, request, "record_id", Model.capabilities(request.contract))
+
   def authorize(actor, %{kind: :query, capability: capability} = request)
       when capability in ["crm.search_companies", "crm.page_companies"],
       do: search(actor, request, "company_id", "crm.list_companies", "crm.find_company")
@@ -29,11 +32,24 @@ defmodule Crm.Authorizer do
   @doc "Check both company grants before using the relationship in a people page."
   @spec companies?(Actor.t()) :: boolean()
   def companies?(actor) do
-    contract = Crm.Contracts.Companies
+    permits?(
+      actor,
+      Crm.Contracts.Companies,
+      "company_id",
+      ~w(crm.list_companies crm.find_company)
+    )
+  end
+
+  @spec people?(Actor.t()) :: boolean()
+  def people?(actor),
+    do: permits?(actor, Crm.Contracts.People, "person_id", ~w(crm.list_people crm.find_person))
+
+  @spec permits?(Actor.t(), module(), String.t(), [String.t()]) :: boolean()
+  def permits?(actor, contract, dimension, capabilities) do
     model = Model.fetch(contract)
     declared = Model.capabilities(contract)
 
-    Enum.all?(~w(crm.list_companies crm.find_company), fn capability ->
+    Enum.all?(capabilities, fn capability ->
       request = %Authorizer.Request{
         kind: :query,
         capability: capability,
@@ -42,7 +58,7 @@ defmodule Crm.Authorizer do
         version: model.version
       }
 
-      check(actor, request, "company_id", declared) == :ok
+      check(actor, request, dimension, declared) == :ok
     end)
   end
 

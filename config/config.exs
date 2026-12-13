@@ -102,7 +102,7 @@ config :phoenix, :json_library, Jason
 
 config :phoenix,
        :filter_parameters,
-       ~w(password token title body markdown due submission term q filter)
+       ~w(password token title body markdown due submission term q filter record_ids)
 
 # Campaigns send through EHOS's mail API; the tests give a stand-in.
 config :crm, Crm.Campaigns.Sender, mailer: EhosContract.Auth.Mail, links: CrmWeb.CampaignLinks

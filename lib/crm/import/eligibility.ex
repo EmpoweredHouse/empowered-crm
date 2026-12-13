@@ -93,10 +93,17 @@ defmodule Crm.Import.Eligibility do
 
   defp eligible(_, _, _, _), do: nil
 
-  defp verified?(%{exchanged_at: %DateTime{} = at} = obs, source) do
+  defp verified?(%{exchanged_at: %DateTime{}} = obs, source) do
     history = Crm.Accounts.ConnectionHistory.read(obs.connected_account_id)
 
-    {history.provider, obs.direction, obs.provenance} in [
+    verified_mail?(obs, source, history.provider)
+  end
+
+  defp verified?(_, _), do: false
+
+  @spec verified_mail?(struct(), struct(), atom()) :: boolean()
+  def verified_mail?(%{exchanged_at: %DateTime{} = at} = obs, source, provider) do
+    {provider, obs.direction, obs.provenance} in [
       {:google, :incoming, :gmail_internal_date},
       {:microsoft, :incoming, :outlook_received_date_time},
       {:microsoft, :outgoing, :outlook_sent_date_time}
@@ -105,7 +112,7 @@ defmodule Crm.Import.Eligibility do
       not DateTime.after?(at, obs.__meta__.occurred_at)
   end
 
-  defp verified?(_, _), do: false
+  def verified_mail?(_, _, _), do: false
 
   defp thread?(_, %{threads: false}), do: false
 

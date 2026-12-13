@@ -138,7 +138,12 @@ defmodule Crm.Import.Evidence do
   defp source_event(obs, source) do
     {field, id} = identity(obs)
     unit = if field == :message_id, do: :message, else: :calendar_event
-    events = Store.read_stream(Repo, Key.stream(unit, [id]))
+    validate_source(obs, source, Store.read_stream(Repo, Key.stream(unit, [id])))
+  end
+
+  defp validate_source(obs, source, events) do
+    {field, id} = identity(obs)
+    unit = if field == :message_id, do: :message, else: :calendar_event
 
     with [first | _] <- events,
          true <-
@@ -225,22 +230,10 @@ defmodule Crm.Import.Evidence do
         ]
   def confirmed(channel, id, positions) do
     with {observations, [completion | _]} <- attempt(channel, id),
-         %{
-           owner_id: owner,
-           connected_account_id: connection,
-           attempt_id: ^id,
-           verified_source_position: source,
-           observation_count: count,
-           manifest_digest: digest
-         } <- completion,
-         %{owner_id: ^owner, closed_at: stop} = history <- ConnectionHistory.read(connection),
-         true <- is_nil(stop) or completion.__meta__.position < stop,
-         %{position: ^source} <- Sources.read(connection, history, channel),
-         true <- source < completion.__meta__.position,
-         binding = Map.take(completion, [:owner_id, :connected_account_id, :attempt_id]),
-         matching = Enum.filter(observations, &matches?(&1, binding)),
-         {^count, ^digest} <- manifest(matching) do
-      # Always verify the entire manifest before narrowing source reads to visible rows.
+         connection = completion.connected_account_id,
+         %{} = history <- ConnectionHistory.read(connection),
+         %{position: source} <- Sources.read(connection, history, channel),
+         {:ok, matching} <- verified_manifest(id, observations, completion, history, source) do
       for obs <- matching,
           positions == :all or MapSet.member?(positions, obs.__meta__.position),
           valid_revision?(obs, source),
@@ -249,6 +242,84 @@ defmodule Crm.Import.Evidence do
       _ -> []
     end
   end
+
+  defp verified_manifest(id, observations, completion, history, source) do
+    binding = Map.take(completion, [:owner_id, :connected_account_id, :attempt_id])
+    matching = Enum.filter(observations, &matches?(&1, binding))
+
+    with %{owner_id: owner, closed_at: stop} <- history,
+         true <- is_integer(source) and source < completion.__meta__.position,
+         true <- is_nil(stop) or completion.__meta__.position < stop,
+         %{
+           owner_id: ^owner,
+           attempt_id: ^id,
+           verified_source_position: ^source,
+           observation_count: count,
+           manifest_digest: digest
+         } <- completion,
+         {^count, ^digest} <- manifest(matching) do
+      {:ok, matching}
+    else
+      _ -> :invalid
+    end
+  end
+
+  @doc "Verify whole attempts before the caller selects any projected observations."
+  @spec manifests(atom(), [String.t()], map(), map()) :: [{struct(), [struct()]}]
+  def manifests(channel, ids, histories, sources) do
+    streams = Map.new(ids, &{stream(channel, &1), &1})
+    events = Crm.Import.Streams.read(Map.keys(streams))
+
+    decoded =
+      events
+      |> Map.values()
+      |> List.flatten()
+      |> decode(ImportEvidence)
+      |> Map.new(&{&1.__meta__.position, &1})
+
+    for {key, rows} <- events,
+        attempt = Enum.map(rows, &Map.fetch!(decoded, &1.position)),
+        {observations, [completion | _]} <- [
+          Enum.split_while(attempt, &Map.has_key?(&1, :revision_position))
+        ],
+        connection = completion.connected_account_id,
+        {:ok, matching} <- [
+          verified_manifest(
+            streams[key],
+            observations,
+            completion,
+            histories[connection],
+            sources[connection]
+          )
+        ],
+        do: {completion, matching}
+  end
+
+  @doc "Recover only selected exact revisions with a batch of decryption keys."
+  @spec revisions(atom(), [struct()], map()) :: map()
+  def revisions(channel, observations, sources) do
+    {unit, contract} =
+      if channel == :mail,
+        do: {:message, Crm.Contracts.Messages},
+        else: {:calendar_event, Crm.Contracts.Calendar}
+
+    keys = for obs <- observations, {_, id} = identity(obs), do: Key.stream(unit, [id])
+    streams = Crm.Import.Streams.read(keys)
+
+    events =
+      for obs <- observations,
+          {_, id} = identity(obs),
+          stream = Map.get(streams, Key.stream(unit, [id]), []),
+          %EhosContract.Event{} = event <- [
+            validate_source(obs, Map.fetch!(sources, obs.connected_account_id), stream)
+          ],
+          do: event
+
+    events |> decode(contract) |> Map.new(&{&1.__meta__.position, &1})
+  end
+
+  defp decode(rows, contract),
+    do: Consumer.decode_all!(Model.fetch(contract), Codec.values(Crm.Domain), rows)
 
   @spec manifest([struct()]) :: {non_neg_integer(), String.t()} | :invalid
   def manifest(events) do

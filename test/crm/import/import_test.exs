@@ -958,6 +958,7 @@ defmodule Crm.Import.ImportTest do
 
     assert [~U[2026-10-01 09:00:00Z]] = Eligibility.dates(:person, brian, @tim)
     assert [%{received_at: ~U[2026-10-01 10:00:00Z]}] = emails(brian)
+    assert contacts([brian]) == [contact(brian, "2026-10-01T09:00:00Z", "stale")]
   end
 
   test "a parked lookup cannot certify partial mail until the provider redelivers it" do
@@ -1095,7 +1096,255 @@ defmodule Crm.Import.ImportTest do
     assert large == small
   end
 
-  defp count_date_queries(target) do
+  @contact_grants ~w(crm.last_contacts crm.find_person crm.list_people crm.list_companies crm.find_company crm.emails_of_record crm.meetings_of_record crm.connected_accounts_of_member)
+  @mail_time "2026-09-21T14:13:20.000Z"
+  @meeting_time "2026-11-05T15:30:00Z"
+
+  defp contacts(ids, opts \\ []) do
+    token =
+      EhosContract.Auth.Testing.credential(
+        opts[:viewer] || "member-tim",
+        @contact_grants -- (opts[:without] || []),
+        opts[:scopes] || %{}
+      )
+
+    url =
+      "/api/queries/crm.last_contacts?kind=#{opts[:kind] || "person"}&" <>
+        URI.encode_query(Enum.map(ids, &{"record_ids", &1}))
+
+    Phoenix.ConnTest.build_conn()
+    |> Plug.Conn.put_req_header("authorization", "Bearer " <> token)
+    |> Phoenix.ConnTest.dispatch(CrmWeb.Endpoint, :get, url, nil)
+    |> CrmWeb.ApiCase.rows()
+  end
+
+  defp contact(id, at, freshness),
+    do: %{"record_id" => id, "last_contact_at" => at, "freshness" => freshness}
+
+  test "Anna and Ben see only their channels and never another owner's import health" do
+    brian = person("brian@airbnb.com")
+    other = person("other@example.test")
+    id = account(:google)
+    mail_pass(id, ["m1"], 404)
+    calendar_pass(id, %{}, 404)
+
+    assert contacts([brian, other]) == [
+             contact(brian, @meeting_time, "current"),
+             contact(other, nil, "current")
+           ]
+
+    assert contacts([brian], viewer: "anna") == [contact(brian, @meeting_time, "unavailable")]
+
+    assert contacts([brian], viewer: "ben", without: ["crm.meetings_of_record"]) == [
+             contact(brian, @mail_time, "unavailable")
+           ]
+
+    assert contacts([brian], scopes: %{"crm.meetings_of_record" => %{"record_id" => [brian]}}) ==
+             [contact(brian, @mail_time, "current")]
+
+    assert contacts([brian], without: ["crm.connected_accounts_of_member"]) == [
+             contact(brian, @meeting_time, "unavailable")
+           ]
+
+    assert contacts([brian], without: ["crm.find_person"]) == []
+    assert contacts([brian], without: ["crm.list_people"]) == []
+
+    assert contacts([brian], without: ["crm.emails_of_record", "crm.meetings_of_record"]) == [
+             contact(brian, nil, "unavailable")
+           ]
+
+    assert contacts([brian]) == [contact(brian, @meeting_time, "current")]
+    disconnect(id)
+    assert contacts([brian]) == [contact(brian, @meeting_time, "unavailable")]
+    EhosContract.erase(:workspace_member, "member-tim", actor: Actor.system(:mail_sync))
+    assert contacts([brian], viewer: "anna") == [contact(brian, nil, "unavailable")]
+  end
+
+  test "a company needs a current visible participant, never a link alone" do
+    brian = person("brian@airbnb.com")
+    other = person("other@example.test")
+    id = account(:google)
+    mail_pass(id, ["m1"], 404)
+    drain_evidence()
+    company = CrmWeb.LiveCase.given("crm.add_company", %{name: "Customer"}, :company_id)
+    params = %{message_thread_id: Crm.Import.Ids.of("thread", id, "thread-m1")}
+
+    for target <- [%{person_id: other}, %{company_id: company}] do
+      assert {:ok, _} = ContractCall.command(@tim, "crm.link_thread", Map.merge(params, target))
+    end
+
+    assert contacts([other]) == [contact(other, nil, "stale")]
+    assert contacts([company], kind: "company") == [contact(company, nil, "stale")]
+
+    assert {:ok, _} =
+             ContractCall.command(@tim, "crm.move_person_to_company", %{
+               person_id: brian,
+               company_id: company
+             })
+
+    assert contacts([company], kind: "company") == [contact(company, @mail_time, "stale")]
+
+    assert contacts([company], kind: "company", without: ["crm.list_people"]) == [
+             contact(company, nil, "stale")
+           ]
+
+    assert {:ok, _} = ContractCall.command(@tim, "crm.delete_person", %{person_id: brian})
+    assert contacts([company], kind: "company") == [contact(company, nil, "stale")]
+    assert contacts([brian]) == []
+  end
+
+  test "a lagging mailbox cannot hide another connection or lend it a date" do
+    a = person("a@example.test")
+    b = person("b@example.test")
+    first = account(:google)
+    second = account(:google)
+    mail_pass(first, ["one"], 404, fn _ -> "a@example.test" end)
+    drain_evidence()
+    mail_pass(second, ["two"], 404, fn _ -> "b@example.test" end)
+    mail = [without: ["crm.meetings_of_record"]]
+
+    assert contacts([a, b], mail) == [
+             contact(a, @mail_time, "unavailable"),
+             contact(b, nil, "unavailable")
+           ]
+
+    drain_evidence()
+
+    assert contacts([a, b], mail) == [
+             contact(a, @mail_time, "current"),
+             contact(b, @mail_time, "current")
+           ]
+
+    EhosContract.erase(:correspondent, Crm.Import.Ids.correspondent("b@example.test"),
+      actor: Actor.system(:mail_sync)
+    )
+
+    assert contacts([a, b], mail) == [
+             contact(a, @mail_time, "current"),
+             contact(b, nil, "current")
+           ]
+
+    EhosContract.erase(:person, a, actor: Actor.system(:mail_sync))
+    assert contacts([a, b], mail) == []
+  end
+
+  test "a failed replacement retains the previous end, a cancellation suppresses it immediately" do
+    brian = person("brian@airbnb.com")
+    id = account(:google)
+    mail_pass(id, ["m1"], 404)
+    calendar_pass(id, %{}, 404)
+    patch = %{"end" => %{"dateTime" => "2026-11-05T16:00:00Z"}}
+    remember_failure(id, :calendar)
+    calendar_pass(id, patch, 503)
+    assert contacts([brian]) == [contact(brian, @meeting_time, "stale")]
+    assert contacts([brian], viewer: "ben") == [contact(brian, @meeting_time, "unavailable")]
+    # The replacement is complete, but a separate lookup is still outstanding.
+    calendar_pass(id, patch, 404)
+    assert contacts([brian]) == [contact(brian, "2026-11-05T16:00:00Z", "stale")]
+    calendar_pass(id, %{"end" => %{"dateTime" => "2099-12-01T10:00:00Z"}}, 404)
+    assert contacts([brian]) == [contact(brian, @mail_time, "stale")]
+    calendar_pass(id, %{}, 404)
+    remember_failure(id, :calendar)
+    calendar_pass(id, %{"status" => "cancelled"}, 503)
+    assert contacts([brian]) == [contact(brian, @mail_time, "stale")]
+  end
+
+  test "empty retries cannot certify failed mail, even after parking or duplicate delivery" do
+    brian = person("brian@airbnb.com")
+    id = account(:google)
+    mail = [without: ["crm.meetings_of_record"]]
+    remember_failure(id, :mail)
+
+    for _ <- 1..3 do
+      mail_pass(id, ["m1"], 503)
+      drain_evidence()
+      assert contacts([brian], mail) == [contact(brian, nil, "stale")]
+    end
+
+    mail_pass(id, [], 503)
+    drain_evidence()
+    assert contacts([brian], mail) == [contact(brian, nil, "stale")]
+    mail_pass(id, ["m1", "m1"], 503)
+    drain_evidence()
+    assert contacts([brian], mail) == [contact(brian, @mail_time, "stale")]
+    mail_pass(id, ["unavailable"], 200)
+    drain_evidence()
+    assert contacts([brian], mail) == [contact(brian, @mail_time, "current")]
+    {:ok, _} = Run.begin_attempt(id, :mail)
+    assert contacts([brian], mail) == [contact(brian, @mail_time, "stale")]
+  end
+
+  test "only the incoming sender counts, and outbound Gmail has no verified date" do
+    sender = person("sender@example.test")
+    other = person("other@example.test")
+    id = account(:google)
+
+    gmail(["incoming", "sent"], %{
+      "incoming" =>
+        gmail_message("incoming", "sender@example.test", "tim@apple.dev",
+          headers: [%{"name" => "Cc", "value" => "other@example.test"}]
+        ),
+      "sent" => gmail_message("sent", "tim@apple.dev", "other@example.test", labels: ["SENT"])
+    })
+
+    assert :ok = perform_job(Job, %{connected_account_id: id, kind: "mail"})
+    drain_evidence()
+
+    assert contacts([sender, other]) == [
+             contact(sender, @mail_time, "stale"),
+             contact(other, nil, "stale")
+           ]
+  end
+
+  test "forty meetings with several completed attempts use the same reads as one" do
+    id = account(:google)
+    brian = person("brian@airbnb.com")
+    mail_pass(id, ["one"], 404)
+
+    counts =
+      for range <- [1..1, 2..12, 13..40] do
+        google_calendar(for n <- range, do: google_event(%{"id" => "meeting-#{n}"}))
+        assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+        drain_evidence()
+        assert length(meetings(brian)) == range.last
+
+        count_queries(fn ->
+          assert contacts([brian]) == [contact(brian, @meeting_time, "current")]
+        end)
+      end
+
+    assert [one, one, one] = counts
+    assert one in 1..50
+  end
+
+  test "query count grows by chunks across visible participants, attempts and connections" do
+    first = account(:google)
+    second = account(:google)
+    people = Map.new(1..100, fn n -> {n, person("p#{n}@example.test")} end)
+
+    counts =
+      for {id, range} <- [{first, 1..1}, {first, 2..20}, {second, 21..40}, {second, 41..101}] do
+        keys = Enum.map(range, &to_string/1)
+        mail_pass(id, keys, 404, fn n -> "p#{if n == "101", do: "100", else: n}@example.test" end)
+        drain_evidence()
+        ids = for i <- 1..min(range.last, 100), do: people[i]
+
+        count_queries(fn ->
+          assert contacts(ids) == Enum.map(ids, &contact(&1, @mail_time, "stale"))
+        end)
+      end
+
+    assert contacts([person("extra@example.test") | Map.values(people)]) == []
+    assert [one, twenty, forty, boundary] = counts
+    assert one <= 40
+    assert one > 0
+    assert {one, one, one + 3} == {twenty, forty, boundary}
+  end
+
+  defp count_date_queries(target),
+    do: count_queries(fn -> assert [_] = Eligibility.dates(:person, target, @tim) end)
+
+  defp count_queries(run) do
     ref = make_ref()
     counter = :counters.new(1, [])
 
@@ -1103,7 +1352,7 @@ defmodule Crm.Import.ImportTest do
       :telemetry.attach(ref, [:crm, :repo, :query], &__MODULE__.count_query/4, {self(), counter})
 
     try do
-      assert [_] = Eligibility.dates(:person, target, @tim)
+      run.()
       :counters.get(counter, 1)
     after
       :telemetry.detach(ref)
