@@ -64,23 +64,37 @@ defmodule Crm.DeclarationApiTest do
       for {name, required} <- @queries do
         capability = "crm." <> name
 
-        %{success: input, expected: expected} =
-          Crm.DeclarationFixtures.requests(name, member_token)
+        fixture = Crm.DeclarationFixtures.requests(name, member_token)
+        %{success: input, expected: expected} = fixture
+        reads = Map.get(fixture, :read_grants, [])
 
         params = Map.new(input, fn {key, value} -> {to_string(key), value} end)
-        assert map_size(expected) > 0
         before = count_events()
         assert get(build_conn(), "/api/queries/" <> capability, params).status == 401
         assert count_events() == before
         assert query(denied, capability, params).status == 403
         assert count_events() == before
 
-        unless capability in ordinary do
-          assert query(member_token, capability, params).status == 403
-          assert count_events() == before
-        end
+        token =
+          if capability in ordinary do
+            assert Enum.uniq(reads) == reads
+            assert Enum.all?(reads, &(&1 in ordinary and &1 != capability))
 
-        token = EhosContract.Auth.Testing.credential("declaration-query", [capability])
+            for grant <- [capability | reads] do
+              reduced =
+                EhosContract.Auth.Testing.credential("declaration-member", ordinary -- [grant])
+
+              assert query(reduced, capability, params).status == 403, "allowed without #{grant}"
+              assert count_events() == before
+            end
+
+            member_token
+          else
+            assert reads == []
+            assert query(member_token, capability, params).status == 403
+            assert count_events() == before
+            EhosContract.Auth.Testing.credential("declaration-query", [capability])
+          end
 
         for key <- Map.keys(required) do
           assert Map.has_key?(params, key)
@@ -91,9 +105,29 @@ defmodule Crm.DeclarationApiTest do
 
         response = query(token, capability, params) |> json_response(200)
         assert count_events() == before
-        rows = Map.get(response, "rows", [response["row"]])
-        assert Enum.any?(rows, &(is_map(&1) and Map.take(&1, Map.keys(expected)) == expected))
+        assert_rows(response, List.wrap(expected))
       end
+    end
+
+    defp assert_rows(response, expected) do
+      assert [first | _] = expected
+      assert is_map(first) and map_size(first) > 0
+      keys = Enum.sort(Map.keys(first))
+      assert Enum.all?(keys, &is_binary/1)
+
+      assert Enum.all?(expected, &(Enum.sort(Map.keys(&1)) == keys))
+
+      assert Enum.uniq(expected) == expected
+
+      rows =
+        case response do
+          %{"row" => row} when not is_map_key(response, "rows") -> [row]
+          %{"rows" => rows} when is_list(rows) and not is_map_key(response, "row") -> rows
+        end
+
+      assert Enum.all?(rows, &is_map/1), "unexpected query rows"
+      actual = Enum.map(rows, &Map.take(&1, keys))
+      assert Enum.sort(actual) === Enum.sort(expected), "unexpected query rows"
     end
   end
 

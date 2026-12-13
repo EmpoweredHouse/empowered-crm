@@ -82,21 +82,45 @@ QUERY_SOURCE = """
   query(:probe_companies, "Probe all", reads: :companies, by: :member)
 """
 QUERY_REQUESTS = '''
-  def requests(name, token) when name in ["probe_company", "probe_companies"] do
+  def requests("probe_company", token) do
     id = create(token, "crm.add_company", %{name: "Query probe"}, "company_id")
-    params = if name == "probe_company", do: %{company_id: id}, else: %{}
-    %{success: params, expected: %{"company_id" => id, "name" => "Query probe"}}
+    %{
+      success: %{company_id: id},
+      expected: %{"company_id" => id, "name" => "Query probe"},
+      read_grants: ~w(crm.list_companies crm.find_company crm.list_people crm.find_person)
+    }
+  end
+
+  def requests("probe_companies", token) do
+    create(token, "crm.add_company", %{name: "Outside selection"}, "company_id")
+    rows =
+      for name <- ["Selected B", "Selected A"] do
+        id = create(token, "crm.add_company", %{name: name}, "company_id")
+        %{"company_id" => id, "name" => name}
+      end
+
+    %{success: %{}, expected: rows}
   end
 '''
 
 
 def query_handlers():
+    path = Path("lib/crm/authorizer.ex")
+    marker = '  def authorize(actor, %{kind: :query, capability: "crm.last_contacts"}'
+    path.write_text(path.read_text().replace(marker, '''  def authorize(actor, %{kind: :query, capability: "crm.probe_company"} = request) do
+    if companies?(actor) and people?(actor),
+      do: Auth.authorize(actor, request),
+      else: {:error, :forbidden}
+  end
+
+''' + marker))
     folder = Path("lib/crm/companies")
     for source, target in [("find_company", "probe_company"), ("list_companies", "probe_companies")]:
         body = (folder / (source + ".ex")).read_text()
         body = body.replace(source, target).replace(source.title().replace("_", ""), target.title().replace("_", ""))
         body = body.replace("%ProbeCompanies{in_trash: in_trash}", "%ProbeCompanies{}").replace(
             "deleted = in_trash == true", "deleted = false")
+        body = body.replace("r.deleted == ^deleted", 'r.deleted == ^deleted and like(r.name, "Selected %")')
         (folder / (target + ".ex")).write_text(body)
 
 
@@ -116,19 +140,38 @@ def prove_queries(base, spec):
 
     refused(d.CAPABILITIES, "no entry for: crm.probe_companies, crm.probe_company")
     inventory.write_text(d.capabilities(base, spec))
-    for name in spec["queries"]:
-        path = Path("lib/crm/companies/" + name + ".ex")
+    api = "scripts/declaration_api_test.exs"
+
+    def reject_change(path, old, new, reason):
         original = path.read_text()
-        broken = original.replace("r.company_id == ^id", "r.company_id != ^id").replace(
-            "deleted = false", "deleted = true")
-        path.write_text(broken)
-        refused("scripts/declaration_api_test.exs", "Enum.any?")
-        print("Rejected wrong result for", name, flush=True)
+        d.require(old in original, "missing mutation target " + old)
+        path.write_text(original.replace(old, new))
+        refused(api, reason)
         d.require(not Path(env["DECLARATION_RECEIPT"]).exists(), "broken query passed")
         path.write_text(original)
-    d.mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors", env=env)
+
+    authorizer = Path("lib/crm/authorizer.ex")
+    combined = "companies?(actor) and people?(actor)"
+    reject_change(authorizer, combined, "people?(actor)", "allowed without crm.list_companies")
+    reject_change(authorizer, combined, "companies?(actor)", "allowed without crm.list_people")
+
+    many = Path("lib/crm/companies/probe_companies.ex")
+    reject_change(many, ' and like(r.name, "Selected %")', "", "unexpected query rows")
+    print("Rejected extra unselected row", flush=True)
+    reject_change(many, 'like(r.name, "Selected %")', 'r.name == "Selected A"', "unexpected query rows")
+    print("Rejected missing selected row", flush=True)
+    reject_change(many, "    )\n  end", "    ) |> then(fn [a, _b] -> [a, a] end)\n  end",
+                  "unexpected query rows")
+    print("Rejected duplicate result row", flush=True)
+    reject_change(Path(d.FIXTURE), "expected: rows", "expected: rows ++ rows", "Enum.uniq(expected)")
+    reject_change(Path("lib/crm/companies/probe_company.ex"), "r.company_id == ^id",
+                  "r.company_id != ^id", "unexpected query rows")
+    print("Rejected wrong result for probe_company", flush=True)
+    reject_change(many, "deleted = false", "deleted = true", "unexpected query rows")
+    print("Rejected wrong result for probe_companies", flush=True)
+    d.mix(".", "test", api, "--warnings-as-errors", env=env)
     d.require(Path(env["DECLARATION_RECEIPT"]).is_file(), "missing query proof")
-    print("Verified required and parameterless query responses and refusals", flush=True)
+    print("Verified combined member grants, each grant denial, required 422 and exact one/many 200 without writes", flush=True)
 
 
 def existing(source, name="probe_owner"):
@@ -437,6 +480,7 @@ def successive(root, source, implementation, handler, fixture):
                 files[PROBE] = Path(PROBE).read_text()
                 files[DOMAIN] = Path(DOMAIN).read_text()
                 prove_queries(base, spec)
+                d.mix(".", "format", "lib/crm/authorizer.ex", "lib/crm/companies/probe_companies.ex")
                 d.mix(".", "test", TEST, d.CAPABILITIES, "--warnings-as-errors")
                 d.mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
                       env=dict(os.environ, DECLARATION_COMMANDS='["add_probe"]',

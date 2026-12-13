@@ -76,14 +76,36 @@ scenario. The authenticated 422 body must name that invariant under `rejected`, 
 event count must stay unchanged. Malformed input alone cannot cover an invariant.
 Keep the business refusal in the normal API tests as well.
 
-For every new query, the same `requests/2` returns
+For every new query, `requests/2` returns the valid input and all expected rows.
+Use the IDs returned by authenticated setup. A single row can use
 `%{success: params, expected: %{"company_id" => id, "name" => "Example"}}`.
-Use a nonempty string-keyed subset of one expected JSON row, with enough fields
-to distinguish the seeded record and its business result. The checker requires
-401 without credentials, 403 without the capability and 200 with a matching row
-in `row` or `rows`. It removes each required key separately and requires a 422
-naming that missing key. Every query request leaves the event count unchanged.
-Check the fixture's expected data independently, including its relevance to the query.
+For a member query that also needs both directory reads, a fixture can return
+
+```elixir
+%{
+  success: %{company_id: company_id},
+  read_grants: ~w(crm.list_companies crm.find_company crm.list_people crm.find_person),
+  expected: [
+    %{"person_id" => first_id, "name" => first_name},
+    %{"person_id" => second_id, "name" => second_name}
+  ]
+}
+```
+
+Include every additional required member read in `read_grants`. Omit it for a standalone
+query. The checker uses the compiled member grants for success and removes the action
+and each listed grant in turn, requiring 403 each time. It checks 401 without a credential
+and 403 with no grants. For administrator-only queries it requires member denial and
+uses just the action for success. Each missing required key must give a 422 naming that
+key. Valid input must give 200. Every query request leaves the event count unchanged.
+
+Use one or more distinct expected rows with the same nonempty set of string keys.
+Include identity and business values. The checker compares those fields across the
+entire result in any order and rejects missing, extra, duplicate or wrong rows.
+Reviewers verify that the fixture lists all required reads and selects meaningful
+fields and records independently of the response. Check restricted scopes, field
+visibility, ordering, pagination and empty results separately where applicable.
+Seed an out-of-scope record to exercise exclusion.
 
 The independent implementation reviewer inspects the full fixture, its prerequisites,
 the protected API helper and credential assertions on each candidate. Record the evidence
@@ -167,7 +189,7 @@ After the ordinary base checks, run `python3 -B scripts/prove_declaration.py` to
 the failures and exercise isolated validation, schema refusal and real handler/API checks
 in disposable source archives. The proof checks two successive additions to the same
 aggregate and inventory, a new administrator-only contract, required and parameterless
-queries in a mixed declaration, and ordinary query revisions
+queries in a mixed declaration, combined company and person access, and ordinary query revisions
 between and after declarations. It submits complete synthetic histories to
 `factory.py next` through milestone handoff, including a normal registration, signed-in
 pages and unrelated work. Missing reviews, unreviewed route and helper edits, wrong
