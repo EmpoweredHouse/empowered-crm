@@ -148,6 +148,79 @@ defmodule Crm.DeclarationFixtures do
     }
   end
 
+  def requests("set_account_brief", token) do
+    params = Map.put(account(token), :brief, "Review in May")
+    accepted(command(token, "crm.set_account_brief", params))
+    current = %{params | expected_revision: 1}
+
+    %{
+      success: %{current | brief: "Review in June"},
+      rejection: %{},
+      refusals: %{
+        "valid_account_brief" => %{current | brief: String.duplicate("x", 2001)},
+        "current_account_field_revision" => params
+      }
+    }
+  end
+
+  def requests("set_account_rating", token) do
+    params = Map.put(account(token), :rating, 4)
+
+    %{
+      success: params,
+      rejection: %{},
+      refusals: %{"valid_account_rating" => %{params | rating: 6}}
+    }
+  end
+
+  def requests("clear_account_rating", token) do
+    params = account(token)
+    accepted(command(token, "crm.set_account_rating", Map.put(params, :rating, 3)))
+    %{success: %{params | expected_revision: 1}, rejection: %{}}
+  end
+
+  def requests("set_account_tags", token) do
+    params = Map.put(account(token), :tags, [" Retail ", "RETAIL"])
+
+    %{
+      success: params,
+      rejection: %{},
+      refusals: %{"valid_account_tags" => %{params | tags: [" "]}}
+    }
+  end
+
+  def requests("find_account_context", token) do
+    params = account(token)
+    accepted(command(token, "crm.set_account_brief", Map.put(account(token), :brief, "Separate")))
+    accepted(command(token, "crm.set_account_brief", Map.put(params, :brief, "May")))
+    accepted(command(token, "crm.set_account_rating", Map.put(params, :rating, 4)))
+
+    accepted(
+      command(
+        token,
+        "crm.set_account_tags",
+        Map.put(params, :tags, [" Retail ", "retail", "Local"])
+      )
+    )
+
+    %{
+      success: %{company_id: params.company_id},
+      read_grants: ["crm.find_company"],
+      expected: %{
+        "company_id" => params.company_id,
+        "brief" => "May",
+        "rating" => 4,
+        "tags" => ["Retail", "Local"],
+        "brief_revision" => 1,
+        "rating_revision" => 1,
+        "tags_revision" => 1
+      }
+    }
+  end
+
+  defp account(token),
+    do: %{company_id: create(token, "crm.add_company", %{}, "company_id"), expected_revision: 0}
+
   defp expected_view(id, pub) do
     import Ecto.Query
 

@@ -3,6 +3,12 @@ defmodule Crm.Contracts.Companies do
   The companies the business has or wants a relationship with: Twenty's Company. A member adds
   one, changes its details, gives it an account owner, and deletes it to the trash, from where it
   is restored. Two companies never share a domain.
+
+  Before brief or tag entry, warn against personal details, secrets and private correspondence.
+  The decision sets subject_id to the company's own id. Edits and clears leave earlier text
+  recoverable under that company's account context key until permanent destruction triggers
+  key erasure. Trash and restoration retain the key. Erasing a person leaves this text alone.
+  Audit metadata and numeric rating history survive company destruction.
   """
 
   use EhosContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.companies"
@@ -57,6 +63,23 @@ defmodule Crm.Contracts.Companies do
     )
 
     invariant(:main_contact_is_present, "Only a selected main contact can be cleared")
+
+    invariant(
+      :valid_account_brief,
+      "The brief holds up to 2,000 characters of plain text"
+    )
+
+    invariant(:valid_account_rating, "Business attractiveness is an integer from 1 to 5")
+
+    invariant(
+      :valid_account_tags,
+      "Keep at most 20 distinct trimmed nonblank labels of up to 40 characters each"
+    )
+
+    invariant(
+      :current_account_field_revision,
+      "An edit must match the current revision of its own field, independent of the other fields"
+    )
 
     command :add_company, "Add a company",
       by: [:member, :mail_sync, :calendar_sync, :workflow],
@@ -136,6 +159,70 @@ defmodule Crm.Contracts.Companies do
       field(:contact_present, :boolean, supplied_by: :host)
     end
 
+    command :set_account_brief, "Set the account brief",
+      by: :member,
+      description: """
+      Empty text clears the brief.
+      Require this command's grant on every attempt. The host checks the brief revision
+      under the append lock. Advance only that revision on success.
+      """,
+      emits: :account_brief_changed,
+      rejects: [:only_an_active_company, :current_account_field_revision, :valid_account_brief],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:brief, :string)
+      field(:expected_revision, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+    end
+
+    command :set_account_rating, "Rate the account",
+      by: :member,
+      description: """
+      Rate business attractiveness from 1 to 5.
+      Require this command's grant on every attempt. The host checks the rating revision
+      under the append lock. Advance only that revision on success.
+      """,
+      emits: :account_rated,
+      rejects: [:only_an_active_company, :current_account_field_revision, :valid_account_rating],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:rating, :integer)
+      field(:expected_revision, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+    end
+
+    command :clear_account_rating, "Clear the account rating",
+      by: :member,
+      description: """
+      An explicit clear advances the rating revision even when no rating is present.
+      Require this command's grant on every attempt. The host checks the rating revision
+      under the append lock. Advance only that revision on success.
+      """,
+      emits: :account_rating_cleared,
+      rejects: [:only_an_active_company, :current_account_field_revision],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:expected_revision, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+    end
+
+    command :set_account_tags, "Replace the account tags",
+      by: :member,
+      description: """
+      Trim labels and deduplicate ignoring case, keeping the first spelling and order.
+      An empty list clears the tags.
+      Require this command's grant on every attempt. The host checks the tags revision
+      under the append lock. Advance only that revision on success.
+      """,
+      emits: :account_tags_changed,
+      rejects: [:only_an_active_company, :current_account_field_revision, :valid_account_tags],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:tags, {:list, :string})
+      field(:expected_revision, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+    end
+
     command(:delete_company, "Delete a company to the trash",
       by: [:member, :workflow],
       emits: :deleted,
@@ -187,6 +274,23 @@ defmodule Crm.Contracts.Companies do
     end
 
     event(:main_contact_cleared, "Main contact cleared", source: "GRO-73 v1")
+
+    event :account_brief_changed, "Account brief changed", source: "GRO-75 v2" do
+      field(:subject_id, :id, subject: :company_account_context)
+      field(:brief, :string, personal: :subject_id)
+    end
+
+    event :account_rated, "Account rated", source: "GRO-75 v2" do
+      field(:rating, :integer)
+    end
+
+    event(:account_rating_cleared, "Account rating cleared", source: "GRO-75 v2")
+
+    event :account_tags_changed, "Account tags changed", source: "GRO-75 v2" do
+      field(:subject_id, :id, subject: :company_account_context)
+      field(:tags, {:list, :string}, personal: :subject_id)
+    end
+
     event(:deleted, "Company deleted to the trash")
     event(:restored, "Company restored from the trash")
     event(:destroyed, "Company destroyed for good")
@@ -316,6 +420,49 @@ defmodule Crm.Contracts.Companies do
     param(:company_id, {:id, :company})
     param(:candidate_id, {:id, :person}, optional: true, label: "Person considered for selection")
   end
+
+  read_model :account_contexts, "Account context",
+    delivery: :in_transaction,
+    projects: [
+      :added,
+      :account_brief_changed,
+      :account_rated,
+      :account_rating_cleared,
+      :account_tags_changed,
+      :deleted,
+      :restored,
+      :destroyed
+    ] do
+    field(:company_id, :id, subject: :company_account_context)
+    field(:brief, :string, personal: :company_id)
+    field(:brief_revision, :integer)
+    field(:rating, :integer, optional: true)
+    field(:rating_revision, :integer)
+    field(:tags, {:list, :string}, personal: :company_id)
+    field(:tags_revision, :integer)
+  end
+
+  query :find_account_context, "A company's account context",
+    reads: :account_contexts,
+    by: :member,
+    returns: :one,
+    description: """
+    Require both crm.find_account_context and crm.find_company for this company on every read.
+    Start empty and unrated with zero revisions, including on replay.
+    Trash hides the context. Restore retains it. Destruction removes it.
+    Seal the brief and the entire tag list in storage under the company's account context key.
+    On replay, skip erased content without resealing it or creating a new key.
+    Keep values out of logs, workflow inputs, search, dashboard dimensions and the timeline.
+    """ do
+    param(:company_id, {:id, :company})
+  end
+
+  effect(:erase_destroyed_account_context, "Erase the destroyed company's account context key",
+    handles: :destroyed,
+    delivery: :at_least_once,
+    idempotency: [key: :event_id, owner: :self],
+    source: "GRO-75 v2"
+  )
 
   process_manager :empty_trash, "A company's time in the trash" do
     correlate(:company_id)
@@ -473,6 +620,551 @@ defmodule Crm.Contracts.Companies do
     given(:main_contact_selected, %{company_id: "company-1", person_id: "person-1"})
     query(:find_company_main_contact, %{company_id: "company-1"})
     answers(%{company_id: "company-1", person_id: "person-1"})
+  end
+
+  scenario "a member edits the brief after independent rating and tag changes" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{rating: 5})
+    given(:account_tags_changed, %{subject_id: "company-1", tags: ["Retail"]})
+
+    command(:set_account_brief, %{
+      brief: "Renew in May",
+      expected_revision: 0,
+      revision_current: true
+    })
+
+    expect(:account_brief_changed, %{subject_id: "company-1", brief: "Renew in May"})
+  end
+
+  scenario "a member rates the account" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    command(:set_account_rating, %{rating: 5, expected_revision: 0, revision_current: true})
+    expect(:account_rated, %{rating: 5})
+  end
+
+  scenario "a member clears the rating at its own revision" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{rating: 5})
+    given(:account_brief_changed, %{subject_id: "company-1", brief: "Renew in May"})
+    command(:clear_account_rating, %{expected_revision: 1, revision_current: true})
+    expect(:account_rating_cleared)
+  end
+
+  scenario "a member trims tags and keeps first spelling and order ignoring case" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_account_tags, %{
+      tags: [" Retail ", "Pilot", "retail", " PILOT "],
+      expected_revision: 0,
+      revision_current: true
+    })
+
+    expect(:account_tags_changed, %{subject_id: "company-1", tags: ["Retail", "Pilot"]})
+  end
+
+  scenario "empty text clears the brief" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_brief_changed, %{subject_id: "company-1", brief: "Renew in May"})
+    command(:set_account_brief, %{brief: "", expected_revision: 1, revision_current: true})
+    expect(:account_brief_changed, %{subject_id: "company-1", brief: ""})
+  end
+
+  scenario "an empty list clears the tags" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_tags_changed, %{subject_id: "company-1", tags: ["Retail"]})
+    command(:set_account_tags, %{tags: [], expected_revision: 1, revision_current: true})
+    expect(:account_tags_changed, %{subject_id: "company-1", tags: []})
+  end
+
+  scenario "a brief over 2000 characters is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_account_brief, %{
+      brief:
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      expected_revision: 0,
+      revision_current: true
+    })
+
+    rejected(:valid_account_brief)
+  end
+
+  scenario "a rating above five is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    command(:set_account_rating, %{rating: 6, expected_revision: 0, revision_current: true})
+    rejected(:valid_account_rating)
+  end
+
+  scenario "zero cannot stand for an absent rating" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    command(:set_account_rating, %{rating: 0, expected_revision: 0, revision_current: true})
+    rejected(:valid_account_rating)
+  end
+
+  scenario "a tag cannot be blank after trimming" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_account_tags, %{
+      tags: ["Retail", "  "],
+      expected_revision: 0,
+      revision_current: true
+    })
+
+    rejected(:valid_account_tags)
+  end
+
+  scenario "a trimmed label over forty characters is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_account_tags, %{
+      tags: ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+      expected_revision: 0,
+      revision_current: true
+    })
+
+    rejected(:valid_account_tags)
+  end
+
+  scenario "more than twenty distinct tags are refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_account_tags, %{
+      tags: [
+        "T0",
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9",
+        "T10",
+        "T11",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17",
+        "T18",
+        "T19",
+        "T20"
+      ],
+      expected_revision: 0,
+      revision_current: true
+    })
+
+    rejected(:valid_account_tags)
+  end
+
+  scenario "a stale brief edit is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_brief_changed, %{subject_id: "company-1", brief: "Renew in May"})
+    command(:set_account_brief, %{brief: "Old", expected_revision: 0, revision_current: false})
+    rejected(:current_account_field_revision)
+  end
+
+  scenario "trash prevents a brief edit" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_brief_changed, %{subject_id: "company-1", brief: "Renew in May"})
+    given(:deleted)
+    command(:set_account_brief, %{brief: "Old", expected_revision: 1, revision_current: true})
+    rejected(:only_an_active_company)
+  end
+
+  scenario "a stale rating edit is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{rating: 5})
+    command(:set_account_rating, %{rating: 1, expected_revision: 0, revision_current: false})
+    rejected(:current_account_field_revision)
+  end
+
+  scenario "trash prevents a rating edit" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{rating: 5})
+    given(:deleted)
+    command(:set_account_rating, %{rating: 1, expected_revision: 1, revision_current: true})
+    rejected(:only_an_active_company)
+  end
+
+  scenario "a stale rating clear edit is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{rating: 5})
+    command(:clear_account_rating, %{expected_revision: 0, revision_current: false})
+    rejected(:current_account_field_revision)
+  end
+
+  scenario "trash prevents a rating clear edit" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{rating: 5})
+    given(:deleted)
+    command(:clear_account_rating, %{expected_revision: 1, revision_current: true})
+    rejected(:only_an_active_company)
+  end
+
+  scenario "a stale tags edit is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_tags_changed, %{subject_id: "company-1", tags: ["Retail"]})
+    command(:set_account_tags, %{tags: ["Old"], expected_revision: 0, revision_current: false})
+    rejected(:current_account_field_revision)
+  end
+
+  scenario "trash prevents a tags edit" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_tags_changed, %{subject_id: "company-1", tags: ["Retail"]})
+    given(:deleted)
+    command(:set_account_tags, %{tags: ["Old"], expected_revision: 1, revision_current: true})
+    rejected(:only_an_active_company)
+  end
+
+  scenario "clearing an absent rating records an explicit clear" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    command(:clear_account_rating, %{expected_revision: 0, revision_current: true})
+    expect(:account_rating_cleared)
+  end
+
+  scenario "a member rates the account at the minimum of one" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    command(:set_account_rating, %{rating: 1, expected_revision: 0, revision_current: true})
+    expect(:account_rated, %{rating: 1})
+  end
+
+  scenario "a brief of exactly 2000 characters is accepted" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_account_brief, %{
+      brief:
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      expected_revision: 0,
+      revision_current: true
+    })
+
+    expect(:account_brief_changed, %{
+      subject_id: "company-1",
+      brief:
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    })
+  end
+
+  scenario "twenty distinct tags including a forty character label fit after trimming and deduplication" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_account_tags, %{
+      tags: [
+        " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ",
+        "T0",
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9",
+        "T10",
+        "T11",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17",
+        "T18",
+        " t0 "
+      ],
+      expected_revision: 0,
+      revision_current: true
+    })
+
+    expect(:account_tags_changed, %{
+      subject_id: "company-1",
+      tags: [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "T0",
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9",
+        "T10",
+        "T11",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17",
+        "T18"
+      ]
+    })
+  end
+
+  scenario "a repeated clear at the old rating revision is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rating_cleared)
+    command(:clear_account_rating, %{expected_revision: 0, revision_current: false})
+    rejected(:current_account_field_revision)
+  end
+
+  scenario "an existing company starts without an invented rating" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    query(:find_account_context, %{company_id: "company-1"})
+
+    answers(%{
+      company_id: "company-1",
+      brief: "",
+      brief_revision: 0,
+      rating: nil,
+      rating_revision: 0,
+      tags: [],
+      tags_revision: 0
+    })
+  end
+
+  scenario "changing the brief preserves rating and tags" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{company_id: "company-1", rating: 5})
+
+    given(:account_tags_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      tags: ["Retail"]
+    })
+
+    given(:account_brief_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      brief: "Renew in May"
+    })
+
+    query(:find_account_context, %{company_id: "company-1"})
+
+    answers(%{
+      company_id: "company-1",
+      brief: "Renew in May",
+      brief_revision: 1,
+      rating: 5,
+      rating_revision: 1,
+      tags: ["Retail"],
+      tags_revision: 1
+    })
+  end
+
+  scenario "clearing the rating advances only its revision" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{company_id: "company-1", rating: 5})
+
+    given(:account_tags_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      tags: ["Retail"]
+    })
+
+    given(:account_brief_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      brief: "Renew in May"
+    })
+
+    given(:account_rating_cleared, %{company_id: "company-1"})
+    query(:find_account_context, %{company_id: "company-1"})
+
+    answers(%{
+      company_id: "company-1",
+      brief: "Renew in May",
+      brief_revision: 1,
+      rating: nil,
+      rating_revision: 2,
+      tags: ["Retail"],
+      tags_revision: 1
+    })
+  end
+
+  scenario "clearing brief and tags preserves the rating" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{company_id: "company-1", rating: 5})
+
+    given(:account_tags_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      tags: ["Retail"]
+    })
+
+    given(:account_brief_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      brief: "Renew in May"
+    })
+
+    given(:account_brief_changed, %{company_id: "company-1", subject_id: "company-1", brief: ""})
+    given(:account_tags_changed, %{company_id: "company-1", subject_id: "company-1", tags: []})
+    query(:find_account_context, %{company_id: "company-1"})
+
+    answers(%{
+      company_id: "company-1",
+      brief: "",
+      brief_revision: 2,
+      rating: 5,
+      rating_revision: 1,
+      tags: [],
+      tags_revision: 2
+    })
+  end
+
+  scenario "trash hides account context" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{company_id: "company-1", rating: 5})
+
+    given(:account_tags_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      tags: ["Retail"]
+    })
+
+    given(:account_brief_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      brief: "Renew in May"
+    })
+
+    given(:deleted, %{company_id: "company-1"})
+    query(:find_account_context, %{company_id: "company-1"})
+    answers(nil)
+  end
+
+  scenario "restoring a company preserves account context and revisions" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{company_id: "company-1", rating: 5})
+
+    given(:account_tags_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      tags: ["Retail"]
+    })
+
+    given(:account_brief_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      brief: "Renew in May"
+    })
+
+    given(:deleted, %{company_id: "company-1"})
+    given(:restored, %{company_id: "company-1"})
+    query(:find_account_context, %{company_id: "company-1"})
+
+    answers(%{
+      company_id: "company-1",
+      brief: "Renew in May",
+      brief_revision: 1,
+      rating: 5,
+      rating_revision: 1,
+      tags: ["Retail"],
+      tags_revision: 1
+    })
+  end
+
+  scenario "a destroyed company has no account context" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{company_id: "company-1", rating: 5})
+
+    given(:account_tags_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      tags: ["Retail"]
+    })
+
+    given(:account_brief_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      brief: "Renew in May"
+    })
+
+    given(:deleted, %{company_id: "company-1"})
+    given(:destroyed, %{company_id: "company-1"})
+    query(:find_account_context, %{company_id: "company-1"})
+    answers(nil)
+  end
+
+  scenario "an explicit clear when unrated advances only the rating revision" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rating_cleared, %{company_id: "company-1"})
+    query(:find_account_context, %{company_id: "company-1"})
+
+    answers(%{
+      company_id: "company-1",
+      brief: "",
+      brief_revision: 0,
+      rating: nil,
+      rating_revision: 1,
+      tags: [],
+      tags_revision: 0
+    })
+  end
+
+  scenario "an account restored after clearing retains empty values and their revisions" do
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:account_rated, %{company_id: "company-1", rating: 5})
+
+    given(:account_tags_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      tags: ["Retail"]
+    })
+
+    given(:account_brief_changed, %{
+      company_id: "company-1",
+      subject_id: "company-1",
+      brief: "Renew in May"
+    })
+
+    given(:account_brief_changed, %{company_id: "company-1", subject_id: "company-1", brief: ""})
+    given(:account_tags_changed, %{company_id: "company-1", subject_id: "company-1", tags: []})
+    given(:account_rating_cleared, %{company_id: "company-1"})
+    given(:deleted, %{company_id: "company-1"})
+    given(:restored, %{company_id: "company-1"})
+    query(:find_account_context, %{company_id: "company-1"})
+
+    answers(%{
+      company_id: "company-1",
+      brief: "",
+      brief_revision: 2,
+      rating: nil,
+      rating_revision: 2,
+      tags: [],
+      tags_revision: 2
+    })
   end
 
   scenario "a member deletes a company to the trash" do

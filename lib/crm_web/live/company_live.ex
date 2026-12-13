@@ -7,7 +7,7 @@ defmodule CrmWeb.CompanyLive do
 
   use CrmWeb, :live_view
 
-  alias CrmWeb.ContractCall
+  alias CrmWeb.{AccountContext, ContractCall}
   alias CrmWeb.Live.{Records, RecordTabs}
 
   @impl true
@@ -30,6 +30,8 @@ defmodule CrmWeb.CompanyLive do
     id = socket.assigns.company_id
 
     socket
+    |> assign(:account, AccountContext.load(socket))
+    |> assign(:account_message, nil)
     |> assign(:company, ContractCall.row(socket, "crm.find_company", %{company_id: id}))
     |> assign(:people, ContractCall.rows(socket, "crm.list_people", %{company_id: id}))
     |> assign(
@@ -39,6 +41,12 @@ defmodule CrmWeb.CompanyLive do
   end
 
   @impl true
+  def handle_event(event, params, socket)
+      when event in ~w(save-account draft-account reload-account) do
+    {account, message} = AccountContext.handle(socket, event, params)
+    {:noreply, assign(socket, account: account, account_message: message)}
+  end
+
   def handle_event("edit", _params, socket),
     do: {:noreply, assign(socket, editing: true, form: edit_form(socket.assigns.company))}
 
@@ -266,6 +274,8 @@ defmodule CrmWeb.CompanyLive do
               </span>
             </:field>
           </.fields>
+
+          <AccountContext.panel :if={!@deleted} account={@account} message={@account_message} />
 
           <.related id="company-people-section" label="People" count={length(@people)}>
             <.empty :if={@people == []} id="company-people-empty">Nobody works here yet.</.empty>

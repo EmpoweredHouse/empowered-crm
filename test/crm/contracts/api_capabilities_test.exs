@@ -11,6 +11,11 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.clear_account_rating", :command, %{}),
+        entry("crm.set_account_brief", :command, %{}),
+        entry("crm.set_account_rating", :command, %{}),
+        entry("crm.set_account_tags", :command, %{}),
+        entry("crm.find_account_context", :query, %{company_id: "company-1"}),
         entry("crm.publish_workspace_view", :command, %{}),
         entry("crm.revise_workspace_view", :command, %{}),
         entry("crm.withdraw_workspace_view", :command, %{}),

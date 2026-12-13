@@ -221,7 +221,7 @@ cover the grammar independently of public list queries.
 row through the narrower directory read model. An unrestricted member credential
 must allow paging, listing and finding companies on every request. These grants cover
 the directory fields together. A scope on any of them refuses the request before
-record SQL. The separate [main contact](operations.md#company-main-contact) leaves list, find and workflow reads unchanged.
+record SQL. [Main contact](operations.md#company-main-contact) and [account context](operations.md#company-account-context) leave list, find and workflow reads unchanged.
 
 The filter catalogue uses the stored company and owner IDs, company name, primary
 domain URL and annual revenue. The URL is the displayed link, including scheme and

@@ -372,10 +372,35 @@
         subject: [type: :string, optional: true]
       ]
     },
+    "crm.companies.account_brief_changed" => %{
+      1 => [
+        brief: [type: :string, personal: :subject_id],
+        company_id: [type: :id],
+        subject_id: [type: :id, subject: :company_account_context]
+      ]
+    },
     "crm.companies.account_owner_assigned" => %{
       1 => [
         account_owner_id: [type: :id, optional: true],
         company_id: [type: :id]
+      ]
+    },
+    "crm.companies.account_rated" => %{
+      1 => [
+        company_id: [type: :id],
+        rating: [type: :integer]
+      ]
+    },
+    "crm.companies.account_rating_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.account_tags_changed" => %{
+      1 => [
+        company_id: [type: :id],
+        subject_id: [type: :id, subject: :company_account_context],
+        tags: [type: {:list, :string}, personal: :subject_id]
       ]
     },
     "crm.companies.added" => %{

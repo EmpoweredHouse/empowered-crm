@@ -14,6 +14,18 @@ defmodule Crm.Authorizer do
     do: check(actor, request, "workspace_view_id", Model.capabilities(request.contract))
 
   def authorize(actor, %{capability: capability} = request)
+      when capability in ~w(crm.set_account_brief crm.set_account_rating crm.clear_account_rating crm.set_account_tags),
+      do: check(actor, request, "company_id", Model.capabilities(request.contract))
+
+  def authorize(actor, %{capability: "crm.find_account_context"} = request) do
+    declared = Model.capabilities(request.contract)
+
+    with :ok <- check(actor, request, "company_id", declared) do
+      check(actor, %{request | capability: "crm.find_company"}, "company_id", declared)
+    end
+  end
+
+  def authorize(actor, %{capability: capability} = request)
       when capability in ~w(crm.claim_person_ownership crm.release_person_ownership),
       do: check(actor, request, "person_id", Model.capabilities(request.contract))
 
