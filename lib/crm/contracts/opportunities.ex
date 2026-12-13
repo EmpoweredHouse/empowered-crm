@@ -160,6 +160,32 @@ defmodule Crm.Contracts.Opportunities do
     field(:deleted_at, :timestamp, optional: true)
   end
 
+  # A separate result shape keeps contacts and deal details out of search responses.
+  read_model :opportunity_search_hits, "Opportunity search results", projects: [] do
+    field(:kind, {:enum, [:opportunity]})
+    field(:id, :id)
+    field(:label, :string)
+  end
+
+  query :search_opportunities, "Search opportunities by name",
+    reads: :opportunity_search_hits,
+    by: :member,
+    description: """
+    Each page requires unrestricted search, list and read access to opportunities.
+    Return up to 20 opportunities in any stage with nonblank names, excluding the trash.
+    Match literal text in names only using ICU lowercase. Rank exact matches before
+    prefixes and other substrings, then by normalized name and ID. Blank terms, terms
+    over 128 UTF-8 bytes before or after trimming, and pages outside 1–100 return no
+    results without reading opportunities.
+    """ do
+    param(:term, :string, label: "Text in the opportunity name")
+
+    param(:page, :integer,
+      optional: true,
+      label: "Page number, starting at 1 and defaulting to 1"
+    )
+  end
+
   query :list_opportunities, "Opportunities, by name",
     reads: :opportunities,
     by: [:member, :workflow] do

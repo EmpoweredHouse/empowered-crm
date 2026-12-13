@@ -1,7 +1,7 @@
 defmodule Crm.Contracts.DirectorySearchTest do
   use Crm.DataCase, async: false
 
-  alias Crm.Contracts.{Companies, People}
+  alias Crm.Contracts.{Companies, Opportunities, People, Tasks}
   alias EhosContract.{Model, Subscription, Testing}
 
   test "members can request a page of company names and IDs" do
@@ -24,10 +24,32 @@ defmodule Crm.Contracts.DirectorySearchTest do
            }
   end
 
+  test "members searching tasks receive only the kind, ID and title" do
+    fields = search_fields(Tasks, :search_tasks, :task_search_hits)
+
+    assert fields == %{
+             kind: {{:enum, [:task]}, false, nil, nil},
+             id: {:id, false, nil, nil},
+             label: {:string, false, nil, nil}
+           }
+  end
+
+  test "members searching opportunities receive only the kind, ID and name" do
+    fields = search_fields(Opportunities, :search_opportunities, :opportunity_search_hits)
+
+    assert fields == %{
+             kind: {{:enum, [:opportunity]}, false, nil, nil},
+             id: {:id, false, nil, nil},
+             label: {:string, false, nil, nil}
+           }
+  end
+
   test "search hit models register without consuming events or keeping separate rows" do
     keys = [
       "crm.companies:read_model:company_search_hits",
-      "crm.people:read_model:person_search_hits"
+      "crm.opportunities:read_model:opportunity_search_hits",
+      "crm.people:read_model:person_search_hits",
+      "crm.tasks:read_model:task_search_hits"
     ]
 
     assert Testing.drain(only: keys) == %{applied: 0, effects: 0, failing: []}
