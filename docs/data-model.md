@@ -73,6 +73,30 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   removed participants from the index. If found, recover those associations before opening
   reads. A lookup by a missing association alone cannot discover the candidate.
 
+- **Only completed imports establish exchange dates.** The private evidence in
+  [the import contract](../lib/crm/contracts/import_evidence.ex) points to exact revisions.
+  An attempt observes each source revision once in its recording transaction. The first
+  completion binds that channel, connection, owner and verified resource to the count and
+  digest of the same ordered observations. It commits with the final cursor. A replacement
+  attempt fences the old writer even at the same cursor. An expired cursor starts a fresh
+  attempt. Empty runs confirm nothing from previous batches. A repeat can confirm only a
+  freshly seen, matching incomplete revision on its own connection. Historical receipts
+  without observations stay unverified.
+- **Receipt and exchange have different meanings.** The display receipt may use a fallback.
+  Normal inbound Gmail uses acceptance time unless a migration or conflicting sent label
+  makes it unreliable. Outgoing Gmail has no verified send time. Outlook uses receipt for
+  incoming and send for outgoing. Missing, invalid, contradictory and future evidence
+  contributes no date. Meetings contribute their scheduled end after a valid timed interval,
+  without implying attendance. All-day, ambiguous and canceled meetings contribute none.
+- **Evidence grants no access.** The projection keeps opaque references only. The reader
+  checks current directory, channel and applicable thread grants, frozen sharing, erasure
+  and typed record links in one snapshot. It uses the greatest completed source position
+  per item, then the latest completion. An incomplete change retains the prior end only
+  while the association survives. Cancellation takes effect immediately. A completed
+  replacement supersedes even if it supplies no date. Sender erasure destroys personal
+  exchange fields without breaking other entries in the manifest. Owner erasure removes
+  the references. See [recovery](operations.md#recovering-import-evidence).
+
 - **The trash empties itself.** A record deleted to the trash is destroyed for good 30 days later
   unless it is restored (`process_manager :empty_trash` in each record contract); deleting it again
   starts the 30 days over. A member with the destroy grant can act immediately, including

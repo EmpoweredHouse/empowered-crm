@@ -15,17 +15,34 @@ defmodule Crm.Import.Sync do
   def cursor(account_id, kind),
     do: Repo.one(from(s in query(account_id, kind), select: s.cursor))
 
+  @spec claim(Run.t(), String.t()) :: {:ok, :saved}
+  def claim(run, attempt), do: put(run.id, run.kind, %{attempt_id: attempt})
+
+  @spec current?(Run.t()) :: boolean()
+  def current?(run),
+    do: Repo.one(from(s in query(run.id, run.kind), select: s.attempt_id)) == run.attempt
+
+  @spec finish(Run.t(), String.t() | nil) :: {:ok, :saved} | {:error, term()}
+  def finish(%{attempt: attempt} = run, cursor) when is_binary(attempt) do
+    Run.write(run, fn _ ->
+      with :ok <- Crm.Import.Evidence.complete(run), do: save(run, cursor)
+    end)
+  end
+
   @doc "Records a run that got to `cursor`."
   @spec done(Run.t(), String.t() | nil) :: {:ok, :saved} | {:error, term()}
   def done(run, cursor) do
-    Run.write(run, fn _ ->
-      put(run.id, run.kind, %{
-        cursor: cursor,
-        synced_at: DateTime.utc_now(),
-        failure: nil,
-        failures: 0
-      })
-    end)
+    Run.write(run, fn _ -> save(run, cursor) end)
+  end
+
+  defp save(run, cursor) do
+    put(run.id, run.kind, %{
+      cursor: cursor,
+      attempt_id: nil,
+      synced_at: DateTime.utc_now(),
+      failure: nil,
+      failures: 0
+    })
   end
 
   @doc "Records a run that failed, by the failure's kind."
@@ -36,6 +53,7 @@ defmodule Crm.Import.Sync do
 
       put(run.id, run.kind, %{
         cursor: run.cursor,
+        attempt_id: nil,
         failed_at: DateTime.utc_now(),
         failure: kind_of(reason),
         failures: failures + 1

@@ -29,7 +29,9 @@ defmodule Crm.Import.History do
     hint: "ical_uid"
   }
 
-  @spec classify(map(), atom(), [map()], :delta | :replay) :: [{map(), :keep | :skip | :defer}]
+  @spec classify(map(), atom(), [map()], :delta | :replay) :: [
+          {map(), :keep | :repeat | :skip | :defer}
+        ]
   def classify(account, channel, items, mode) do
     id = account.connected_account_id
     current = ConnectionHistory.read(id)
@@ -179,6 +181,7 @@ defmodule Crm.Import.History do
   # A replay can include unrelated, stale revisions. Only a live delta
   # may change an already recorded meeting.
   defp decide(_, id, [{id, true}], {@calendar, :delta}, _), do: :keep
+  defp decide(_, id, [{id, true}], _, _), do: :repeat
   defp decide(_, _, [{_, true}], _, _), do: :skip
   defp decide(_, _, _, _, _), do: :defer
 end
