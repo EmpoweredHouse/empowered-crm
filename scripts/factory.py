@@ -166,6 +166,25 @@ def check_records(spec, run, issues, candidate, records):
     require(seen == issues, "issue list differs from dispatch")
 
 
+def replay(spec, history, *, release=False):
+    result = next_stage(spec, history)
+    if release:
+        authorize(result)
+        if result["base"] != result["contractBase"]:
+            run_checks()
+            authorize(result)
+        result["authorized"] = True
+    elif result["stage"] == "build":
+        result = {"stage": "build", "authorized": False, "base": result["base"],
+                  "contractBase": result["contractBase"], "candidate": result["candidate"],
+                  "action": "Run authorize in the clean worker checkout before dispatch."}
+    elif result["stage"] == "review":
+        # Check the submitted build against the same checkpoint before review.
+        start = next_stage(spec, {**history, "events": history["events"][:-1]})
+        authorize({**start, "candidate": result["candidate"]})
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["validate", "next", "score", "authorize"])
@@ -175,21 +194,7 @@ def main():
         result = {"valid": True}
         if args.command in ("next", "authorize"):
             history = json.load(sys.stdin)
-            result = next_stage(spec, history)
-            if args.command == "authorize":
-                authorize(result)
-                if result["base"] != result["contractBase"]:
-                    run_checks()
-                    authorize(result)
-                result["authorized"] = True
-            elif result["stage"] == "build":
-                result = {"stage": "build", "authorized": False, "base": result["base"],
-                          "contractBase": result["contractBase"], "candidate": result["candidate"],
-                          "action": "Run authorize in the clean worker checkout before dispatch."}
-            elif result["stage"] == "review":
-                # Check the submitted build against the same checkpoint before review.
-                start = next_stage(spec, {**history, "events": history["events"][:-1]})
-                authorize({**start, "candidate": result["candidate"]})
+            result = replay(spec, history, release=args.command == "authorize")
         elif args.command == "score":
             result = {"quality": score(spec, json.load(sys.stdin))}
         print(json.dumps(result, indent=2))
