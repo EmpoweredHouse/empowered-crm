@@ -184,19 +184,63 @@ deal contacts are independent. Workflow reads retain their existing fields.
 
 Use the revision from the main contact query with the candidate ID for a selection,
 or without a candidate for a clear. The revision covers the selection and both
-records' lifecycle and employment events, even a move away and back. On a stale
-revision, reload and review the current choice. The supplier holds the append lock
+records' lifecycle and employment events, even a move away and back.
+The supplier holds the append lock
 before reading either record. Every request, including an accepted key retried
 after permission changes, needs the action and unrestricted list and find grants
 for both directories.
 
-The inline projection starts at the log head on first registration. On a database
-with existing records, pause writers through the upgrade, migrate, start the new
-release and reset `crm.companies:read_model:company_main_contacts` through
-`EhosContract.Subscription.rebuild/2` with `Crm.Repo`. Wait for the subscription to
-return to `running` before reopening traffic. Recovery uses the same reset and
-ordered replay. Never skip a failed event. Earlier lifecycle events reconstruct
-eligibility without inferring selections. Partial rebuilds supply no revision.
+### Concurrent retries
+
+If two identical selects or clears overlap, one can return 422
+`main_contact_revision_is_current` even though the other succeeded. After the
+in-flight request finishes, retry once with the same credential, idempotency key
+and unchanged body, including the original revision. A duplicate 200 confirms
+the original write without appending again. If still stale, reload and review
+the current choice before issuing a new command. Never automatically substitute
+a fresh revision or key.
+
+EHOS checks the key before the supplier waits for the append lock. A stale
+decision bypasses the second check in the append path. Only the dispatcher can
+return the original receipt here. It needs to recheck the key after the locked
+lookup and before rejecting the command. CRM keeps stale revisions invalid.
+
+### Populated upgrades and recovery
+
+1. Close traffic and pause **all** writers, including jobs, workflows and
+   imports. Drain in-flight work and stop old nodes. Keep writers paused through
+   migration, startup and replay. Start the new release with the subscription
+   runner available and application writers still disabled.
+2. Explicitly rebuild the inline projection with
+   `EhosContract.Subscription.rebuild(Crm.Repo, "crm.companies:read_model:company_main_contacts")`.
+   Confirm the reset succeeded and that this ordered replay completes and returns
+   to `running`. First registration starts at the log head, so `running` alone
+   can mean existing records are missing. Partial replay supplies no revision.
+   Keep traffic closed on failure, correct the cause and repeat the rebuild.
+   Never skip an event.
+3. Verify known company and employment histories before reopening traffic and
+   resuming writers. Legacy events establish eligibility without selecting anyone.
+
+Before the first selection or clear event, a rollback can leave the additive
+tables in place. Once either event exists, **recover forward**. The old release
+cannot fold a company stream containing either event, even after a clear.
+Reverting the migration cannot make that history readable. Keep writers stopped,
+deploy compatible code and repeat the rebuild and verification above.
+
+Repeat the full rebuild on every re-upgrade after **any** old writer window.
+An old node can still trash a person without clearing the projection. On restart
+the subscription can say `running` while the company still links to that person.
+
+### Disposable checks
 
 Run `MIX_TEST_PARTITION=gro73race1 mix test integration/main_contact_race_test.exs`
 on a disposable local partition to check committed races and transaction rollback.
+
+For the two-release drill, set `MIX_ENV=test` and use the same fresh
+`MIX_TEST_PARTITION=gro73rollback1` in both checkouts. Set `probe` to the absolute
+path of the new release's `integration/main_contact_upgrade.exs`. Run each phase
+with `mix run "$probe" PHASE` in order. On the pre-feature release create and
+migrate the database and run `populate`. On the new release migrate and run
+`upgrade`. Back on the old release run `old-writer` without undoing migrations.
+Finally run `recover` on the new release. This deliberately exercises the unsafe
+writer window with synthetic records only.

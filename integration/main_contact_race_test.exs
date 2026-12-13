@@ -15,6 +15,25 @@ defmodule Crm.MainContactRaceTest do
     %{token: token, company: company, person: person}
   end
 
+  for action <- ["crm.select_main_contact", "crm.clear_main_contact"] do
+    test "identical concurrent #{action} retries append once", ctx do
+      action = unquote(action)
+      params = prepare(ctx, action)
+      key = Ecto.UUID.generate()
+      submit = fn -> command(ctx.token, action, params, key) end
+      before_count = Repo.aggregate(EhosContract.Event, :count)
+      {first, waiting} = race(submit, submit)
+      accepted(first)
+      duplicate = Map.replace!(Jason.decode!(first.resp_body), "duplicate", true)
+      retry = submit.()
+      accepted(retry)
+      assert Jason.decode!(retry.resp_body) == duplicate
+      assert Repo.aggregate(EhosContract.Event, :count) == before_count + 1
+      assert contact(ctx)["person_id"] == params[:person_id]
+      assert_duplicate_or_stale(waiting, duplicate)
+    end
+  end
+
   test "a replacement beats an already waiting clear", ctx do
     select_person(ctx)
     clear = %{company_id: ctx.company, expected_revision: contact(ctx)["revision"]}
@@ -70,10 +89,31 @@ defmodule Crm.MainContactRaceTest do
              ctx.company
   end
 
+  # EHOS checks the key before the supplier waits. A stale refusal skips its append check.
+  defp assert_duplicate_or_stale(%{status: 422} = response, _duplicate),
+    do:
+      assert(Jason.decode!(response.resp_body)["rejected"] == "main_contact_revision_is_current")
+
+  defp assert_duplicate_or_stale(%{status: 200} = response, duplicate),
+    do: assert(Jason.decode!(response.resp_body) == duplicate)
+
+  defp prepare(ctx, "crm.select_main_contact"), do: selection(ctx)
+
+  defp prepare(ctx, "crm.clear_main_contact") do
+    select_person(ctx)
+    %{company_id: ctx.company, expected_revision: contact(ctx)["revision"]}
+  end
+
   defp compete(ctx, action, params, winner) do
+    {_, result} = race(fn -> command(ctx.token, action, params) end, winner)
+    assert result.status == 422
+    assert Jason.decode!(result.resp_body)["rejected"] == "main_contact_revision_is_current"
+  end
+
+  defp race(waiter, winner) do
     parent = self()
 
-    {:ok, task} =
+    {:ok, {first, task}} =
       Repo.transaction(fn ->
         :ok = EhosContract.Store.lock(Repo)
 
@@ -82,19 +122,16 @@ defmodule Crm.MainContactRaceTest do
             Sandbox.unboxed_run(Repo, fn ->
               [[pid]] = Repo.query!("SELECT pg_backend_pid()").rows
               send(parent, {:waiting, pid})
-              command(ctx.token, action, params)
+              waiter.()
             end)
           end)
 
         assert_receive {:waiting, pid}, 5000
         wait_for_lock(pid, System.monotonic_time(:millisecond) + 3000)
-        winner.()
-        task
+        {winner.(), task}
       end)
 
-    result = Task.await(task)
-    assert result.status == 422
-    assert Jason.decode!(result.resp_body)["rejected"] == "main_contact_revision_is_current"
+    {first, Task.await(task)}
   end
 
   defp wait_for_lock(pid, deadline) do
