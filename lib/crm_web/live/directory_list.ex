@@ -152,6 +152,7 @@ defmodule CrmWeb.Live.DirectoryList do
       search_error: false,
       lookup_error: false,
       rows: [],
+      calendar: nil,
       more: false,
       opts: opts,
       companies: %{},
@@ -290,12 +291,30 @@ defmodule CrmWeb.Live.DirectoryList do
     case SavedDirectory.change(socket.assigns, action, params) do
       :ok -> push_patch(socket, to: socket.assigns.base)
       :repair -> paused_menu(socket, params["id"])
+      :calendar_unavailable -> paused_menu(socket, nil)
       _ -> if valid?(socket), do: assign(socket, view_error: true), else: pause(socket)
     end
   end
 
   defp change("layout", %{"layout" => layout} = params, socket, c) do
-    patch(socket, %{c | layout: layout, grouping: params["grouping"]}, socket.assigns.preview_id)
+    month = if layout == "calendar", do: c.month || Date.beginning_of_month(Date.utc_today())
+
+    next = %{
+      c
+      | layout: layout,
+        grouping: params["grouping"],
+        date_field: params["date_field"],
+        month: month
+    }
+
+    patch(socket, next, socket.assigns.preview_id)
+  end
+
+  defp change("month", %{"step" => step}, socket, %{layout: "calendar"} = c)
+       when step in ["-1", "1"] and not (step == "-1" and c.month == ~D[0001-01-01]) and
+              not (step == "1" and c.month == ~D[9999-12-01]) do
+    month = Date.shift(c.month, month: String.to_integer(step))
+    patch(socket, %{c | month: month}, socket.assigns.preview_id)
   end
 
   defp change("search", %{"q" => q}, socket, c) when byte_size(q) <= 128,

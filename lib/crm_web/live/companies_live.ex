@@ -1,6 +1,6 @@
 defmodule CrmWeb.CompaniesLive do
   @moduledoc """
-  The companies, as a table or board: searched by name and filtered by domain, sorted by a column, and the trash,
+  The companies, as a table, board or calendar: searched by name and filtered by domain, sorted by a column, and the trash,
   from where a company is restored. A company is added here. A row opens the company in a panel
   beside the list (`?preview=<id>`), with its people and opportunities, each read for that
   company alone; opening or closing it leaves the list as it is, and the panel opens the
@@ -187,11 +187,12 @@ defmodule CrmWeb.CompaniesLive do
       </.empty>
 
       <div
-        :if={@rows != [] || @previewed || @controls.layout == "board"}
+        :if={@rows != [] || @previewed || @controls.layout != "table"}
         class="flex flex-wrap items-start gap-4"
       >
-        <div :if={@rows != [] || @controls.layout == "board"} class="min-w-0 flex-[999_1_480px]">
+        <div :if={@rows != [] || @controls.layout != "table"} class="min-w-0 flex-[999_1_480px]">
           <DirectoryComponents.results
+            calendar={@calendar}
             controls={@controls}
             companies={@companies}
             id="companies"

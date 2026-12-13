@@ -58,7 +58,7 @@ defmodule CrmWeb.SavedDirectory do
   def current?(a),
     do: authorized?(a) and DirectoryViews.current?(a.actor.subject, a.kind, a.saved.revision)
 
-  @spec change(map(), String.t(), map()) :: :ok | :invalid | :repair
+  @spec change(map(), String.t(), map()) :: :ok | :invalid | :repair | :calendar_unavailable
   def change(a, action, attrs) do
     with {:ok, data} <- read(a),
          true <- data.revision == a.saved.revision,
@@ -66,6 +66,7 @@ defmodule CrmWeb.SavedDirectory do
          true <- authorized?(a) do
       if next == data, do: :ok, else: DirectoryViews.write(a.actor.subject, a.kind, next)
     else
+      :calendar_unavailable -> :calendar_unavailable
       :repair -> :repair
       _ -> :invalid
     end
@@ -77,14 +78,14 @@ defmodule CrmWeb.SavedDirectory do
     id = if a.panel == "new", do: Ecto.UUID.generate(), else: data.selected
 
     with true <- is_binary(id) and byte_size(name) in 1..160 and not String.contains?(name, <<0>>),
-         {:ok, _} <- Directory.load(a.session, a.actor, a.controls) do
+         {:ok, _} <- check_page(a, a.controls) do
       put(data, id, name, a.controls)
     end
   end
 
   defp edit(a, data, "open", %{"id" => id}) when is_binary(id) do
     with {:ok, c} <- restore(a, data, id, false),
-         {:ok, _} <- Directory.load(a.session, a.actor, c) do
+         {:ok, _} <- check_page(a, c) do
       {:ok, %{data | selected: id}}
     end
   end
@@ -93,7 +94,7 @@ defmodule CrmWeb.SavedDirectory do
     id = a.repair
 
     with {:ok, c} <- restore(a, data, id, true),
-         {:ok, _} <- Directory.load(a.session, a.actor, c) do
+         {:ok, _} <- check_page(a, c) do
       put(data, id, data.views[id]["name"], c)
     end
   end
@@ -104,6 +105,13 @@ defmodule CrmWeb.SavedDirectory do
 
   defp edit(_, data, "all", _), do: {:ok, %{data | selected: nil}}
   defp edit(_, _, _, _), do: :invalid
+
+  defp check_page(a, c) do
+    case Directory.load(a.session, a.actor, c) do
+      :invalid when c.layout == "calendar" -> :calendar_unavailable
+      result -> result
+    end
+  end
 
   defp put(data, id, name, c) do
     definition = %{
@@ -118,10 +126,20 @@ defmodule CrmWeb.SavedDirectory do
     }
 
     definition =
-      if c.layout == "board",
-        do:
-          Map.merge(definition, %{"version" => 2, "layout" => "board", "grouping" => c.grouping}),
-        else: definition
+      case c.layout do
+        "table" ->
+          definition
+
+        "board" ->
+          Map.merge(definition, %{"version" => 2, "layout" => "board", "grouping" => c.grouping})
+
+        "calendar" ->
+          Map.merge(definition, %{
+            "version" => 3,
+            "layout" => "calendar",
+            "date_field" => c.date_field
+          })
+      end
 
     view = %{"name" => name, "definition" => definition}
     {:ok, %{data | views: Map.put(data.views, id, view), selected: id}}
@@ -154,6 +172,21 @@ defmodule CrmWeb.SavedDirectory do
     else
       false -> :repair
       _ -> :invalid
+    end
+  end
+
+  defp decode(%{"version" => 3, "layout" => "calendar", "date_field" => field} = d, kind)
+       when map_size(d) == 9 and is_binary(field) and byte_size(field) in 1..64 do
+    table = Map.delete(%{d | "version" => 1, "layout" => "table"}, "date_field")
+
+    with {:ok, c} <- decode(table, kind) do
+      {:ok,
+       %{
+         c
+         | layout: "calendar",
+           date_field: field,
+           month: Date.beginning_of_month(Date.utc_today())
+       }}
     end
   end
 
@@ -233,7 +266,10 @@ defmodule CrmWeb.SavedDirectory do
   defp node_from(_, _), do: :invalid
 
   defp repair(c, opts) do
-    c = if Controls.layout_allowed?(c, opts), do: c, else: %{c | layout: "table", grouping: nil}
+    c =
+      if Controls.layout_allowed?(c, opts),
+        do: c,
+        else: %{c | layout: "table", grouping: nil, date_field: nil, month: nil}
 
     %{
       c

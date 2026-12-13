@@ -55,12 +55,14 @@ defmodule CrmWeb.Directory do
          {:ok, next} <- more(actor, name, params, rows),
          {:ok, choices} <- choices(actor, opts, "", 1),
          {:ok, labels} <- labels(actor, opts, controls, rows, choices),
+         {:ok, calendar} <- CrmWeb.DirectoryCalendar.load(session, actor, controls, rows),
          {:ok, ^actor} <- ContractCall.actor(session) do
       {:ok,
        %{
          controls: controls,
          opts: opts,
          rows: rows,
+         calendar: calendar,
          more: next,
          companies: labels,
          choices: choices,
