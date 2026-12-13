@@ -33,6 +33,10 @@ defmodule CrmWeb.SearchTraceTest do
             &cases(&1, auth, "term=" <> marker)
           )
 
+        page = "/api/queries/crm.page_people"
+        params = URI.encode_query(%{q: marker, filter: Jason.encode!(%{field: "job_title", op: "eq", value: marker})})
+        paths = [{page, auth, 200, params}, {page, "", 401, params}, {page, auth, 422, params <> "&page=bad"} | paths]
+
         unrelated = {"/api/queries/crm.list_tasks", auth, 200, "status=todo&status=done"}
 
         for {path, headers, expected, target} <- [unrelated | paths] do

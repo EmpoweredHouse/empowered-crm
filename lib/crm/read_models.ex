@@ -88,10 +88,13 @@ defmodule Crm.ReadModels do
 
   @doc "The rows `query`, a query of the table, selects, each as the read model's `row` struct."
   @spec rows(t(), Ecto.Queryable.t(), module()) :: [struct()]
-  def rows(%__MODULE__{} = t, query, row) do
+  def rows(t, query, row), do: rows(t, query, row, [])
+
+  @spec rows(t(), Ecto.Queryable.t(), module(), keyword()) :: [struct()]
+  def rows(%__MODULE__{} = t, query, row, opts) do
     query
     |> select([r], r.data)
-    |> repo().all()
+    |> repo().all(opts)
     |> Enum.map(&struct!(row, decode(t, &1)))
   end
 

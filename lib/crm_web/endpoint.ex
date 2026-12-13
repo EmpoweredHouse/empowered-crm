@@ -75,12 +75,12 @@ defmodule CrmWeb.Endpoint do
   plug Plug.Session, @session_options
   plug CrmWeb.Router
 
-  # Search reads scalar parameters. Other queries can need the original string
-  # to recover repeated values, so only discard the raw copy for search.
+  # Directory searches and pages read scalar parameters. Other queries can need the original string
+  # to recover repeated values, so only discard the raw copy here.
   defp protect_directory_search(%{path_info: [api, queries, name | _]} = conn, _opts) do
     case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
       {"api", "queries", name}
-      when name in ~w(crm.search_companies crm.search_people crm.search_tasks crm.search_opportunities) ->
+      when name in ~w(crm.search_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities) ->
         %{Plug.Conn.fetch_query_params(conn) | query_string: ""}
 
       _ ->

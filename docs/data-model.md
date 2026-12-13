@@ -172,6 +172,32 @@ nonnegative integers and ratings run from one to five. Money compares `amount_mi
 only within the same explicit `currency_code`. The [fixture tests](../test/crm/directory_filters_test.exs)
 cover the grammar independently of public list queries.
 
+## People pages
+
+[PagePeople](../lib/crm/people/page_people.ex) returns existing people rows. Each
+request needs unrestricted page, list and find grants for people. Company sorting
+uses the stored company ID. It and every company filter, including an unknown
+company or a branch of an OR, also require unrestricted company list and find
+grants. A missing people grant refuses the request. A missing conditional grant,
+invalid filter or invalid range returns an empty page before reading records.
+Retry with a renewed credential after access changes. Workflows keep their
+existing list and find queries.
+
+[DirectoryPage](../lib/crm/directory_page.ex) checks the decoded parameter byte
+limits before parsing filter JSON and rejects duplicate keys. The SQL predicate
+and fixture matcher use the same validated tree. The people catalogue permits
+exact company IDs and job titles, missing values and literal job containment.
+Omit the search term for all matches. A blank term yields no rows. Search checks
+display name, primary email and job title independently. PostgreSQL applies trash
+state, filters and search before the offset and limit. Sort text uses ICU lowercase
+and byte order, with blank names treated as missing. Surname order compares last
+then first name. Nulls come last in either direction and person ID always breaks
+ties ascending. Traversal is stable while data and permissions stay unchanged.
+
+The [API tests](../test/crm_web/page_people_api_test.exs) check page boundaries,
+grant changes, lifecycle and redaction. As with directory search, clients and
+proxies must protect URLs and database operators must protect bind values.
+
 ## Directory search
 
 A member needs permission to search, list and open records of the requested kind on every

@@ -13,8 +13,9 @@ defmodule Crm.Authorizer do
   def authorize(actor, %{kind: :query, capability: "crm.search_companies"} = request),
     do: search(actor, request, "company_id", "crm.list_companies", "crm.find_company")
 
-  def authorize(actor, %{kind: :query, capability: "crm.search_people"} = request),
-    do: search(actor, request, "person_id", "crm.list_people", "crm.find_person")
+  def authorize(actor, %{kind: :query, capability: capability} = request)
+      when capability in ["crm.search_people", "crm.page_people"],
+      do: search(actor, request, "person_id", "crm.list_people", "crm.find_person")
 
   def authorize(actor, %{kind: :query, capability: "crm.search_tasks"} = request),
     do: search(actor, request, "task_id", "crm.list_tasks", "crm.find_task")
@@ -23,6 +24,26 @@ defmodule Crm.Authorizer do
     do: search(actor, request, "opportunity_id", "crm.list_opportunities", "crm.find_opportunity")
 
   def authorize(actor, request), do: Auth.authorize(actor, request)
+
+  @doc "Check both company grants before using the relationship in a people page."
+  @spec companies?(Actor.t()) :: boolean()
+  def companies?(actor) do
+    contract = Crm.Contracts.Companies
+    model = Model.fetch(contract)
+    declared = Model.capabilities(contract)
+
+    Enum.all?(~w(crm.list_companies crm.find_company), fn capability ->
+      request = %Authorizer.Request{
+        kind: :query,
+        capability: capability,
+        contract: contract,
+        contract_id: model.id,
+        version: model.version
+      }
+
+      check(actor, request, "company_id", declared) == :ok
+    end)
+  end
 
   defp search(actor, request, dimension, list, find) do
     declared = Model.capabilities(request.contract)

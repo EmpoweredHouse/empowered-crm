@@ -1,6 +1,6 @@
 defmodule Crm.DirectoryFilters do
   @moduledoc """
-  Compiles a directory filter into a pure predicate for string-keyed fixtures.
+  Validates directory filters for both SQL queries and string-keyed fixtures.
 
   The caller supplies only active fields readable by this viewer, indexed by
   record kind and stable field ID. Recompile when permissions or definitions
@@ -13,39 +13,57 @@ defmodule Crm.DirectoryFilters do
   @invalid {:error, :invalid_filter}
 
   @type field_type ::
-          :text | :number | :boolean | :date | :money | :rating | :count | {:choice, [String.t()]}
+          :text
+          | :identifier
+          | :number
+          | :boolean
+          | :date
+          | :money
+          | :rating
+          | :count
+          | {:choice, [String.t()]}
   @type catalogue :: %{optional(:company | :person) => %{String.t() => field_type()}}
 
   @doc "Validates the whole tree before any fixture can be evaluated."
   @spec compile(:company | :person, term(), catalogue()) ::
           {:ok, (map() -> boolean())} | {:error, :invalid_filter}
-  def compile(kind, filter, catalogue) when kind in [:company, :person] do
+  def compile(kind, filter, catalogue) do
+    with {:ok, tree} <- validate(kind, filter, catalogue) do
+      {:ok, fn row -> evaluate(tree, row) end}
+    end
+  end
+
+  @type tree :: {:and | :or, [tree()]} | {:leaf, String.t(), field_type(), String.t(), term()}
+
+  @spec validate(:company | :person, term(), catalogue()) ::
+          {:ok, tree()} | {:error, :invalid_filter}
+  def validate(kind, filter, catalogue) when kind in [:company, :person] do
     with %{^kind => fields} when is_map(fields) <- catalogue,
-         {:ok, predicate, _remaining} <- parse(filter, fields, 1, @max_nodes) do
-      {:ok, predicate}
+         {:ok, tree, _remaining} <- parse(filter, fields, 1, @max_nodes) do
+      {:ok, tree}
     else
       _ -> @invalid
     end
   end
 
-  def compile(_, _, _), do: @invalid
+  def validate(_, _, _), do: @invalid
 
   defp parse(_, _, depth, budget) when depth > @max_depth or budget == 0, do: @invalid
 
   defp parse(%{"and" => [_ | _] = children} = node, fields, depth, budget)
        when map_size(node) == 1,
-       do: group(children, fields, depth + 1, budget - 1, [], &Enum.all?/2)
+       do: group(children, fields, depth + 1, budget - 1, [], :and)
 
   defp parse(%{"or" => [_ | _] = children} = node, fields, depth, budget)
        when map_size(node) == 1,
-       do: group(children, fields, depth + 1, budget - 1, [], &Enum.any?/2)
+       do: group(children, fields, depth + 1, budget - 1, [], :or)
 
   defp parse(%{"field" => key, "op" => op} = node, fields, _, budget)
        when is_binary(key) and byte_size(key) in 1..128 do
     type = Map.get(fields, key)
 
     if String.valid?(key) and op in operators(type) and valid_operand?(node, type) do
-      {:ok, fn row -> matches?(Map.get(row, key), type, op, node["value"]) end, budget - 1}
+      {:ok, {:leaf, key, type, op, node["value"]}, budget - 1}
     else
       @invalid
     end
@@ -54,18 +72,24 @@ defmodule Crm.DirectoryFilters do
   defp parse(_, _, _, _), do: @invalid
 
   defp group([child | rest], fields, depth, budget, acc, combine) do
-    with {:ok, predicate, left} <- parse(child, fields, depth, budget) do
-      group(rest, fields, depth, left, [predicate | acc], combine)
+    with {:ok, tree, left} <- parse(child, fields, depth, budget) do
+      group(rest, fields, depth, left, [tree | acc], combine)
     end
   end
 
   defp group([], _, _, budget, acc, combine) do
-    predicates = Enum.reverse(acc)
-    {:ok, fn row -> combine.(predicates, & &1.(row)) end, budget}
+    {:ok, {combine, Enum.reverse(acc)}, budget}
   end
 
   defp group(_, _, _, _, _, _), do: @invalid
 
+  defp evaluate({:and, children}, row), do: Enum.all?(children, &evaluate(&1, row))
+  defp evaluate({:or, children}, row), do: Enum.any?(children, &evaluate(&1, row))
+
+  defp evaluate({:leaf, key, type, op, value}, row),
+    do: matches?(Map.get(row, key), type, op, value)
+
+  defp operators(:identifier), do: ~w(unknown eq)
   defp operators(:text), do: ~w(unknown eq contains)
   defp operators(:boolean), do: ~w(unknown eq)
   defp operators({:choice, ids}) when is_list(ids), do: ~w(unknown eq)
@@ -78,12 +102,14 @@ defmodule Crm.DirectoryFilters do
   defp valid_operand?(%{"op" => "unknown"} = node, _), do: map_size(node) == 2
 
   defp valid_operand?(%{"value" => value} = node, type) when map_size(node) == 3,
-    do: (type != :text or (is_binary(value) and byte_size(value) <= 256)) and valid?(type, value)
+    do:
+      (type not in [:text, :identifier] or (is_binary(value) and byte_size(value) <= 256)) and
+        valid?(type, value)
 
   defp valid_operand?(_, _), do: false
 
-  defp valid?(:text, value) when is_binary(value),
-    do: String.valid?(value) and String.trim(value) != ""
+  defp valid?(type, value) when type in [:text, :identifier] and is_binary(value),
+    do: String.valid?(value) and not String.contains?(value, <<0>>) and String.trim(value) != ""
 
   defp valid?(:boolean, value), do: is_boolean(value)
   defp valid?(:number, value), do: is_number(value) and abs(value) <= @max_integer
