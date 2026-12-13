@@ -77,6 +77,7 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.unblock_handle", :command, %{blocklist_entry_id: "entry-1"}),
         entry("crm.connected_accounts_of_member", :query, %{owner_id: "member-1"}),
         entry("crm.blocklist_of_member", :query, %{owner_id: "member-1"}),
+        {"crm.last_contacts", &last_contacts/1},
         entry("crm.link_thread", :command, Map.put(link, :message_thread_id, "thread-1")),
         entry("crm.unlink_thread", :command, Map.put(link, :message_thread_id, "thread-1")),
         entry("crm.emails_of_record", :query, %{record_id: "company-1"}),
@@ -140,5 +141,13 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
       ])
 
     assert_every_entry_refuses(contracts(), entries)
+  end
+
+  defp last_contacts(token) do
+    build_conn()
+    |> put_req_header("authorization", "Bearer " <> token)
+    |> get(
+      "/api/queries/crm.last_contacts?kind=company&record_ids=company-1&record_ids=company-2"
+    )
   end
 end

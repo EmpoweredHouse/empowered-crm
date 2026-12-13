@@ -102,6 +102,20 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   exchange fields without breaking other entries in the manifest. Owner erasure removes
   the references. See [recovery](operations.md#recovering-import-evidence).
 
+- **Last contact belongs to the viewer.** [Accounts](../lib/crm/contracts/accounts.ex)
+  accepts one kind and 1–100 distinct IDs in order. Repeat `record_ids` in GET.
+  A wrong kind, missing, erased, trashed or unauthorized target invalidates the batch.
+  The viewer needs unrestricted list and find grants, including for people matched at
+  a company, and each channel’s read grant. Only current participants count. Manual
+  links alone never qualify. Mail requires the incoming sender or a direct outgoing
+  recipient. CRM campaigns supply no evidence. External bulk mail is not always identifiable.
+  No reliable exchange means a null time. Apply the same checks before sorting or totals.
+- **Freshness covers only the viewer’s authorized active imports.** Account settings
+  access is required. A verified sync is current regardless of contact age. Failures,
+  incomplete revisions and pending or parked work are stale. Shared or retained history
+  alone, missing authority or unverified projection state give no coverage. A delayed
+  completion affects only that connection and channel. All rows share one snapshot and instant.
+
 - **The trash empties itself.** A record deleted to the trash is destroyed for good 30 days later
   unless it is restored (`process_manager :empty_trash` in each record contract); deleting it again
   starts the 30 days over. A member with the destroy grant can act immediately, including

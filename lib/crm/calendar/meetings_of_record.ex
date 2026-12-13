@@ -57,6 +57,11 @@ defmodule Crm.Calendar.MeetingsOfRecord do
       |> ReadModels.rows(query, Row)
       |> ImportHistory.verified(:calendar, actor)
 
+    restore(items)
+  end
+
+  @spec restore(list()) :: [{struct(), atom()}]
+  def restore(items) do
     recovered = recover(for {_, _, event} <- items, event != nil, do: event)
 
     rows =

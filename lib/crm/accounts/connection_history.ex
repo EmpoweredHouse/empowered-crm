@@ -24,6 +24,17 @@ defmodule Crm.Accounts.ConnectionHistory do
   @spec read(String.t()) :: map() | nil
   def read(id), do: fold(id, Store.read_stream(Crm.Repo, Key.stream(:connected_account, [id]), 0))
 
+  @spec read_many([String.t()]) :: map()
+  def read_many(ids) do
+    keys = Map.new(ids, &{Key.stream(:connected_account, [&1]), &1})
+
+    for {key, events} <- Crm.Import.Streams.read(Map.keys(keys)),
+        id = Map.fetch!(keys, key),
+        %{} = history <- [fold(id, events)],
+        into: %{},
+        do: {id, history}
+  end
+
   @spec fold(String.t(), list()) :: map() | nil
   def fold(id, events) do
     key = Key.stream(:connected_account, [id])

@@ -54,9 +54,19 @@ defmodule CrmWeb.SearchTraceTest do
             {"/api/queries/crm.page_#{kind}", headers, status, params <> suffix}
           end
 
+        contacts =
+          for {headers, status, kind} <- [
+                {auth, 200, "company"},
+                {"", 401, "person"},
+                {auth, 422, "bad"}
+              ] do
+            {"/api/queries/crm.last_contacts", headers, status,
+             "kind=#{kind}&record_ids=#{marker}&record_ids=other"}
+          end
+
         unrelated = {"/api/queries/crm.list_tasks", auth, 200, "status=todo&status=done"}
 
-        for {path, headers, expected, target} <- [unrelated | pages ++ paths] do
+        for {path, headers, expected, target} <- [unrelated | contacts ++ pages ++ paths] do
           status = request(port, path <> "?" <> target, headers)
           assert status == expected, "Unexpected HTTP #{status} on #{path}, expected #{expected}"
           {path, status}
