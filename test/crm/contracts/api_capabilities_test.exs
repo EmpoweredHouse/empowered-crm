@@ -11,6 +11,9 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.clear_main_contact", :command, %{}),
+        entry("crm.select_main_contact", :command, %{}),
+        entry("crm.find_company_main_contact", :query, %{company_id: "company-1"}),
         entry("crm.add_company", :command, %{name: "Airbnb"}),
         entry("crm.edit_company", :command, %{company_id: "company-1", name: "Airbnb"}),
         entry("crm.assign_account_owner", :command, %{company_id: "company-1"}),

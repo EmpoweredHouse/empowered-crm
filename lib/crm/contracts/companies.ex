@@ -7,6 +7,18 @@ defmodule Crm.Contracts.Companies do
 
   use EhosContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.companies"
 
+  consumes(
+    Crm.Contracts.People,
+    [:added, :company_changed, :deleted, :restored, :destroyed],
+    as: [
+      added: :person_added,
+      company_changed: :person_company_changed,
+      deleted: :person_deleted,
+      restored: :person_restored,
+      destroyed: :person_destroyed
+    ]
+  )
+
   aggregate :company, "Company" do
     identity(:company_id, generated: :uuid)
 
@@ -33,6 +45,18 @@ defmodule Crm.Contracts.Companies do
     invariant(:only_an_active_company, "A company in the trash is not changed")
     invariant(:only_a_deleted_company, "Only a company in the trash is restored")
     invariant(:one_company_per_domain, "Two companies never share a domain")
+
+    invariant(
+      :main_contact_is_active_employee,
+      "The main contact must be an active person who works at this company"
+    )
+
+    invariant(
+      :main_contact_revision_is_current,
+      "The contact, employment and record lifecycles must still match the reviewed revision"
+    )
+
+    invariant(:main_contact_is_present, "Only a selected main contact can be cleared")
 
     command :add_company, "Add a company",
       by: [:member, :mail_sync, :calendar_sync, :workflow],
@@ -69,6 +93,47 @@ defmodule Crm.Contracts.Companies do
       from: :active,
       or_rejects: :only_an_active_company do
       field(:account_owner_id, {:id, :workspace_member}, optional: true)
+    end
+
+    command :select_main_contact, "Select a company's main contact",
+      by: :member,
+      description: """
+      Select or replace the main contact using the revision for this candidate.
+      Require permission to select and to list and find both companies and people,
+      including on retries. Validate eligibility and revision under the append lock.
+      """,
+      emits: :main_contact_selected,
+      rejects: [
+        :only_an_active_company,
+        :main_contact_revision_is_current,
+        :main_contact_is_active_employee
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:person_id, {:id, :person})
+      field(:expected_revision, :string)
+      field(:eligible_employee, :boolean, supplied_by: :host)
+      field(:revision_current, :boolean, supplied_by: :host)
+    end
+
+    command :clear_main_contact, "Clear a company's main contact",
+      by: :member,
+      description: """
+      Clear the contact at the reviewed revision. Require permission to clear and to list
+      and find both companies and people, including on retries. Check the revision and
+      presence of the contact under the append lock.
+      """,
+      emits: :main_contact_cleared,
+      rejects: [
+        :only_an_active_company,
+        :main_contact_revision_is_current,
+        :main_contact_is_present
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:expected_revision, :string)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:contact_present, :boolean, supplied_by: :host)
     end
 
     command(:delete_company, "Delete a company to the trash",
@@ -117,6 +182,11 @@ defmodule Crm.Contracts.Companies do
       field(:account_owner_id, {:id, :workspace_member}, optional: true)
     end
 
+    event :main_contact_selected, "Main contact selected", source: "GRO-73 v1" do
+      field(:person_id, {:id, :person})
+    end
+
+    event(:main_contact_cleared, "Main contact cleared", source: "GRO-73 v1")
     event(:deleted, "Company deleted to the trash")
     event(:restored, "Company restored from the trash")
     event(:destroyed, "Company destroyed for good")
@@ -212,6 +282,41 @@ defmodule Crm.Contracts.Companies do
     param(:company_id, {:id, :company})
   end
 
+  read_model :company_main_contacts, "Company main contacts",
+    delivery: :in_transaction,
+    projects: [
+      :added,
+      :deleted,
+      :restored,
+      :destroyed,
+      :main_contact_selected,
+      :main_contact_cleared,
+      :person_added,
+      :person_company_changed,
+      :person_deleted,
+      :person_restored,
+      :person_destroyed
+    ] do
+    field(:company_id, {:id, :company})
+    field(:person_id, {:id, :person}, optional: true)
+    field(:revision, :string)
+  end
+
+  query :find_company_main_contact, "A company's main contact",
+    reads: :company_main_contacts,
+    by: :member,
+    returns: :one,
+    description: """
+    Require permission for this query and to list and find both companies and people.
+    Return the active company's current selection and an opaque revision covering selection,
+    employment and lifecycle changes, including the candidate when supplied. Moving away,
+    unlinking, trashing or destroying either linked record invalidates the selection.
+    Restoration never selects a contact.
+    """ do
+    param(:company_id, {:id, :company})
+    param(:candidate_id, {:id, :person}, optional: true, label: "Person considered for selection")
+  end
+
   process_manager :empty_trash, "A company's time in the trash" do
     correlate(:company_id)
 
@@ -269,6 +374,105 @@ defmodule Crm.Contracts.Companies do
     given(:added, %{name: "Airbnb"})
     command(:assign_account_owner, %{account_owner_id: "member-tim"})
     expect(:account_owner_assigned, %{account_owner_id: "member-tim"})
+  end
+
+  scenario "a member selects an active employee as the main contact" do
+    actor(:member)
+    given(:added, %{name: "Airbnb"})
+
+    command(:select_main_contact, %{
+      person_id: "person-1",
+      expected_revision: "current",
+      eligible_employee: true,
+      revision_current: true
+    })
+
+    expect(:main_contact_selected, %{person_id: "person-1"})
+  end
+
+  scenario "a member cannot select someone who works at another company" do
+    actor(:member)
+    given(:added, %{name: "Airbnb"})
+
+    command(:select_main_contact, %{
+      person_id: "person-2",
+      expected_revision: "current",
+      eligible_employee: false,
+      revision_current: true
+    })
+
+    rejected(:main_contact_is_active_employee)
+  end
+
+  scenario "a stale selection cannot replace a newer main contact" do
+    actor(:member)
+    given(:added, %{name: "Airbnb"})
+    given(:main_contact_selected, %{person_id: "person-1"})
+
+    command(:select_main_contact, %{
+      person_id: "person-2",
+      expected_revision: "earlier",
+      eligible_employee: true,
+      revision_current: false
+    })
+
+    rejected(:main_contact_revision_is_current)
+  end
+
+  scenario "a member clears the selected main contact" do
+    actor(:member)
+    given(:added, %{name: "Airbnb"})
+    given(:main_contact_selected, %{person_id: "person-1"})
+
+    command(:clear_main_contact, %{
+      expected_revision: "current",
+      revision_current: true,
+      contact_present: true
+    })
+
+    expect(:main_contact_cleared)
+  end
+
+  scenario "a member cannot clear an absent main contact" do
+    actor(:member)
+    given(:added, %{name: "Airbnb"})
+
+    command(:clear_main_contact, %{
+      expected_revision: "current",
+      revision_current: true,
+      contact_present: false
+    })
+
+    rejected(:main_contact_is_present)
+  end
+
+  scenario "a stale clear cannot remove a newer main contact" do
+    actor(:member)
+    given(:added, %{name: "Airbnb"})
+    given(:main_contact_selected, %{person_id: "person-1"})
+    given(:main_contact_selected, %{person_id: "person-2"})
+
+    command(:clear_main_contact, %{
+      expected_revision: "earlier",
+      revision_current: false,
+      contact_present: true
+    })
+
+    rejected(:main_contact_revision_is_current)
+  end
+
+  scenario "a member finds the selected main contact" do
+    given(:added, %{company_id: "company-1", name: "Airbnb"})
+
+    given(:person_added, %{
+      person_id: "person-1",
+      subject_id: "person-1",
+      company_id: "company-1"
+    })
+
+    given(:main_contact_selected, %{company_id: "company-1", person_id: "person-1"})
+    query(:find_company_main_contact, %{company_id: "company-1"})
+    answers(%{company_id: "company-1", person_id: "person-1"})
   end
 
   scenario "a member deletes a company to the trash" do

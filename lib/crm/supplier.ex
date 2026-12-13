@@ -29,6 +29,12 @@ defmodule Crm.Supplier do
     {:ok, %{expected_deletion_id: nil}}
   end
 
+  def supply(_actor, %{name: name, given: given})
+      when name in [:select_main_contact, :clear_main_contact] do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    {:ok, Crm.Companies.MainContacts.facts(given)}
+  end
+
   def supply(_actor, %{name: name, given: given}) when name in [:add_company, :edit_company] do
     {:ok,
      %{domain_in_use: domain_in_use?(DomainName.of(given[:domain_name]), given[:company_id])}}

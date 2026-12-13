@@ -47,6 +47,26 @@ defmodule Crm.Companies.Company do
       })
 
   @impl true
+  def select_main_contact(%SelectMainContact{revision_current: false}, _state),
+    do: reject(:main_contact_revision_is_current)
+
+  def select_main_contact(%SelectMainContact{eligible_employee: false}, _state),
+    do: reject(:main_contact_is_active_employee)
+
+  def select_main_contact(%SelectMainContact{} = command, _state),
+    do: emit(%MainContactSelected{company_id: command.company_id, person_id: command.person_id})
+
+  @impl true
+  def clear_main_contact(%ClearMainContact{revision_current: false}, _state),
+    do: reject(:main_contact_revision_is_current)
+
+  def clear_main_contact(%ClearMainContact{contact_present: false}, _state),
+    do: reject(:main_contact_is_present)
+
+  def clear_main_contact(%ClearMainContact{company_id: id}, _state),
+    do: emit(%MainContactCleared{company_id: id})
+
+  @impl true
   def delete_company(%DeleteCompany{company_id: id}, _state), do: emit(%Deleted{company_id: id})
 
   @impl true
