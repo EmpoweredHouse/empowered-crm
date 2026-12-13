@@ -11,12 +11,12 @@ defmodule CrmWeb.DirectoryBrowserTest do
 
     {:ok, {_, port}} = ThousandIsland.listener_info(pid)
 
-    for {name, person, title} <- [
-          {"Orchid Studio", "Ada Park", "Design lead"},
-          {"Harbor Works", "Mira Lake", "Director"},
-          {"Juniper Labs", "Sam Bell", "Engineer"},
-          {"Northlight", "Eli Snow", "Partnerships"},
-          {"Cedar House", "Rowan Cole", "Product manager"}
+    for {name, person, title, owner} <- [
+          {"Orchid Studio", "Ada Park", "Design lead", "Ada"},
+          {"Harbor Works", "Mira Lake", "Director", "Mira"},
+          {"Juniper Labs", "Sam Bell", "Engineer", "Mira"},
+          {"Northlight", "Eli Snow", "Partnerships", nil},
+          {"Cedar House", "Rowan Cole", "Product manager", "Ada"}
         ] do
       domain = String.downcase(String.replace(name, " ", "")) <> ".example"
 
@@ -25,6 +25,7 @@ defmodule CrmWeb.DirectoryBrowserTest do
           "crm.add_company",
           %{
             name: name,
+            account_owner_id: owner,
             domain_name: %{primary_link_url: domain},
             annual_revenue: %{
               currency_code: "EUR",

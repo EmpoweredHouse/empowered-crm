@@ -294,6 +294,10 @@ defmodule CrmWeb.Live.DirectoryList do
     end
   end
 
+  defp change("layout", %{"layout" => layout} = params, socket, c) do
+    patch(socket, %{c | layout: layout, grouping: params["grouping"]}, socket.assigns.preview_id)
+  end
+
   defp change("search", %{"q" => q}, socket, c) when byte_size(q) <= 128,
     do: patch(socket, %{c | q: q, page: 1})
 
@@ -409,13 +413,14 @@ defmodule CrmWeb.Live.DirectoryList do
     end
   end
 
-  defp patch(socket, c) do
+  defp patch(socket, c, preview \\ nil) do
     a = socket.assigns
 
     case DirectoryControls.query(c, a.opts) do
       {:ok, _} ->
         ref = DirectorySnapshots.put(a.session, a.actor.subject, c)
-        push_patch(socket, to: a.base <> "?view=" <> ref)
+        params = if preview, do: %{view: ref, preview: preview}, else: %{view: ref}
+        push_patch(socket, to: a.base <> "?" <> URI.encode_query(params))
 
       _ ->
         pause(socket)

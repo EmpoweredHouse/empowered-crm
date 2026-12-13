@@ -516,6 +516,20 @@ company controls on a fresh list. If an existing selection depends on lost
 access, the list pauses. Retry reads the same selection with current permissions.
 Reset deliberately returns to the default list. Neither action repeats a command.
 
+### Directory boards
+
+Table and Board use the same authorized page. Switching keeps the applied search,
+filters, sort, page, trash state and open preview. Board groups companies by
+account owner and people by active company. Each group uses its record or owner
+ID, so equal labels stay separate. Groups follow first appearance and cards
+retain page order within each group. Ungrouped comes last, even when empty.
+It includes people without an active company and companies without an owner.
+A denied label lookup pauses the list. People offers Board only with company
+access. Counts cover this page alone. No additional query counts or fetches
+other groups. Cards use the table’s preview links and trash controls.
+The [signed-in board tests](../test/crm_web/live/directory_board_test.exs)
+compare membership across pages and exercise access loss and repair.
+
 ## Private directory views
 
 [DirectoryViews](../lib/crm/directory_views.ex) stores one encrypted collection for
@@ -535,8 +549,10 @@ credentials, grants, previews, row selections or search terms belong to a defini
 
 [SavedDirectory](../lib/crm_web/saved_directory.ex) restores the selected
 private view at page one on a fresh visit.
-Save captures applied rules, columns, table layout, company selection, trash and
-sort. A restore validates the full tree and runs current authorized queries for
+Save captures applied rules, columns, layout, company selection, trash and
+sort. Table definitions keep version 1. Version 2 adds the board grouping field.
+If the grouping becomes unavailable, confirmed repair switches to Table.
+A restore validates the full tree and runs current authorized queries for
 records and company labels. A missing company pauses the list until recovery.
 Unavailable fields pause it for repair. Confirmation removes affected rules and
 empty groups, hides unavailable columns and resets an unavailable sort. Cancel

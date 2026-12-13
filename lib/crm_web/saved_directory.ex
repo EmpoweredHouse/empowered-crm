@@ -117,6 +117,12 @@ defmodule CrmWeb.SavedDirectory do
       "filter" => encode(c.filter)
     }
 
+    definition =
+      if c.layout == "board",
+        do:
+          Map.merge(definition, %{"version" => 2, "layout" => "board", "grouping" => c.grouping}),
+        else: definition
+
     view = %{"name" => name, "definition" => definition}
     {:ok, %{data | views: Map.put(data.views, id, view), selected: id}}
   end
@@ -148,6 +154,15 @@ defmodule CrmWeb.SavedDirectory do
     else
       false -> :repair
       _ -> :invalid
+    end
+  end
+
+  defp decode(%{"version" => 2, "layout" => "board", "grouping" => field} = d, kind)
+       when map_size(d) == 9 and is_binary(field) do
+    table = Map.delete(%{d | "version" => 1, "layout" => "table"}, "grouping")
+
+    with {:ok, c} <- decode(table, kind) do
+      {:ok, %{c | layout: "board", grouping: field}}
     end
   end
 
@@ -218,6 +233,8 @@ defmodule CrmWeb.SavedDirectory do
   defp node_from(_, _), do: :invalid
 
   defp repair(c, opts) do
+    c = if Controls.layout_allowed?(c, opts), do: c, else: %{c | layout: "table", grouping: nil}
+
     %{
       c
       | columns: Enum.filter(c.columns, &(&1 in opts.columns)),
