@@ -80,7 +80,7 @@ defmodule CrmWeb.Endpoint do
   defp protect_directory_search(%{path_info: [api, queries, name | _]} = conn, _opts) do
     case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
       {"api", "queries", name}
-      when name in ~w(crm.search_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities) ->
+      when name in ~w(crm.search_companies crm.page_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities) ->
         %{Plug.Conn.fetch_query_params(conn) | query_string: ""}
 
       _ ->

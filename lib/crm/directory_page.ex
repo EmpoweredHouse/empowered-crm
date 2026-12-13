@@ -87,7 +87,10 @@ defmodule Crm.DirectoryPage do
   defp money(amount, code, "unknown", _), do: dynamic(is_nil(^amount) and is_nil(^code))
 
   defp money(amount, code, op, value) do
-    dynamic(^code == ^value["currency_code"] and ^compare(amount, op, value["amount_micros"]))
+    dynamic(
+      ^amount >= 0 and ^code == ^value["currency_code"] and
+        ^compare(amount, op, value["amount_micros"])
+    )
   end
 
   defp compare(field, "unknown", _), do: dynamic(is_nil(^field))
