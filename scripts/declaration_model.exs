@@ -1,0 +1,82 @@
+defmodule DeclarationModel do
+  @moduledoc "Read only CRM declaration syntax before compiling, then export the engine's model."
+  @dsl ~w(actor actor_is aggregate answers cancels command constraint consumes context correlate
+    effect ended ends_on entity event expect external field given identity initial invariant issues
+    lifecycle on operation param policy process_manager query read_model record rejected relation
+    scenario sets starts_on state status subdomain subject target term timer transition value)a
+
+  def guard_source(path) do
+    {:defmodule, _, [{:__aliases__, _, module}, [do: body]]} =
+      Code.string_to_quoted!(File.read!(path))
+
+    kind = kind(String.replace_prefix(path, "patch/", ""), module)
+    {:__block__, _, forms} = body
+    {uses, rest} = Enum.split_with(forms, &match?({:use, _, _}, &1))
+    [{:use, _, [{:__aliases__, _, [:EhosContract, ^kind]}, options]}] = uses
+    Macro.prewalk([options | rest], &allowed/1)
+    module
+  end
+
+  defp kind("lib/crm/domain.ex", [:Crm, :Domain]), do: :Domain
+
+  defp kind("lib/crm/contracts/" <> file, [:Crm, :Contracts, name]) do
+    true = file == Macro.underscore(Atom.to_string(name)) <> ".ex"
+    :Contract
+  end
+
+  defp allowed({:@, _, [{name, _, _}]} = node) when name in [:moduledoc, :steps], do: node
+
+  defp allowed({name, _, _} = node)
+       when name in @dsl or
+              name in [:__block__, :__aliases__, :%{}, :<>, :<<>>, :sigil_s, :moduledoc, :steps],
+       do: node
+
+  defp allowed({_, _, _}), do: raise("non-declaration expression")
+  defp allowed(node), do: node
+
+  def export(destination, isolated) do
+    models =
+      for mod <- Mix.Tasks.Compile.EhosContract.modules(Mix.Project.compile_path()),
+          Code.ensure_loaded!(mod),
+          isolated or function_exported?(mod, :__ehos_contract_model__, 0) do
+        false = function_exported?(mod, :__ehos_implementation__, 0)
+        EhosContract.Model.fetch(mod)
+      end
+
+    contracts = Enum.filter(models, &(&1.kind == :contract))
+    true = length(contracts) == length(Path.wildcard("lib/crm/contracts/*.ex"))
+    domain = EhosContract.Model.fetch(Crm.Domain)
+    commands = for m <- contracts, c <- m.commands, do: [m.id, c.unit, c.name, digest(c)]
+
+    invariants =
+      for m <- contracts, u <- m.units, i <- u.invariants, do: [m.id, u.name, i.name, digest(i)]
+
+    scenarios =
+      for m <- contracts,
+          s <- m.scenarios,
+          s.trigger.kind == :command,
+          do: [m.id, s.target.name, s.trigger.name, s.description, s.rejected, s.expect != []]
+
+    Jason.encode!(%{
+      versions: Enum.sort(for m <- models, do: [m.module, m.version]),
+      commands: Enum.sort(commands),
+      invariants: Enum.sort(invariants),
+      values:
+        digest(
+          Enum.map(domain.values, &{&1.name, &1.invariants})
+          |> Enum.reject(&(elem(&1, 1) == []))
+        ),
+      scenarios: Enum.sort(scenarios)
+    })
+    |> then(&File.write!(destination, &1))
+  end
+
+  defp digest(term),
+    do: :crypto.hash(:sha256, :erlang.term_to_binary(term, [:deterministic])) |> Base.encode16()
+end
+
+case System.argv() do
+  ["guard" | files] -> Enum.each(files, &DeclarationModel.guard_source/1)
+  ["export"] -> DeclarationModel.export("model.json", true)
+  ["candidate", file] -> DeclarationModel.export(file, false)
+end

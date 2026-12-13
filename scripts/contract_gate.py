@@ -1,4 +1,5 @@
 """Contract-first invariants for the issue workflow."""
+import re
 import subprocess
 import sys
 
@@ -57,6 +58,7 @@ class ContractGate:
     def __init__(self):
         self.base = self.approved = self.revision = self.proposal = None
         self.changes = set()
+        self.patch = None
         self.owner_approved = self.validated = False
 
     def apply(self, event):
@@ -71,6 +73,9 @@ class ContractGate:
             self.approved = self.revision = None
             self.owner_approved = self.validated = False
             self.proposal = event["proposal"]
+            self.patch = None
+            self.mode = event.get("mode", "commit")
+            require(self.mode in ("commit", "declaration"), "unknown contract mode")
             self.commands = names(event, "commands")
             self.invariants = names(event, "invariants")
             require(bool(self.commands) == ("command" in self.changes), "name every new command")
@@ -88,18 +93,34 @@ class ContractGate:
                 require(isinstance(cases, dict) and expected <= cases.keys()
                         and all(map(filled, cases.values())), f"missing {key} scenarios")
             self.revision, self.author = event["sha"], event["session"]
-            require(self.revision != self.base, "contract change needs a new revision")
+            if self.mode == "declaration":
+                self.patch = event["patch"]
+                require(self.commands and self.owner_approved and self.revision == self.base
+                        and re.fullmatch("[a-f0-9]{64}", self.patch), "invalid declaration checkpoint")
+            else:
+                require("patch" not in event and self.revision != self.base,
+                        "contract change needs a new revision")
             self.validated = False
         elif stage == "validate":
             require(event["sha"] == self.revision, "checks for another contract revision")
             checks = event.get("checks")
-            require(isinstance(checks, dict) and checks.keys() == CHECKS.keys() and
+            expected = CHECKS.keys()
+            if self.patch:
+                from declarations import CHECK_NAMES
+                expected = CHECK_NAMES
+                self.report = event["report"]
+                require(event["patch"] == self.patch and re.fullmatch("[0-9a-f]{64}", self.report),
+                        "stale validation patch or invalid report")
+            require(isinstance(checks, dict) and checks.keys() == expected and
                     all(type(code) is int for code in checks.values()), "missing check exit codes")
             self.validated = outcome == "pass"
             require(not self.validated or not any(checks.values()), "failed contract checks")
         elif stage == "contract_review":
             require(self.validated and event["sha"] == self.revision, "unvalidated contract")
             require(event["session"] != self.author, "independent contract review required")
+            if self.patch:
+                require(event["patch"] == self.patch and event["report"] == self.report
+                        and event["proposal"] == self.proposal, "stale declaration review")
             self.approved = self.revision if outcome == "pass" else None
         elif stage == "build":
             require(self.approved and event.get("contractBase") == self.approved,
@@ -107,7 +128,8 @@ class ContractGate:
 
     def assignment(self):
         require(self.approved, "contract checkpoint incomplete")
-        return {"base": self.base, "contractBase": self.approved}
+        return {"base": self.base, "contractBase": self.approved,
+                **({"patch": self.patch} if self.patch else {})}
 
 
 def run_checks():
