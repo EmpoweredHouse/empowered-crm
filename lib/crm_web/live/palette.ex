@@ -230,7 +230,9 @@ defmodule CrmWeb.Live.Palette do
     if (socket.view == entry.view or
           (socket.view == CrmWeb.OpportunityBoardLive and entry.key == :opportunities)) and
          !socket.assigns[:trash] and socket.assigns.navigation.can_create? do
-      socket |> close() |> assign(:adding, true) |> focus(entry, revision)
+      # Input can supersede this request before focus arrives. The hook closes
+      # the palette only when it accepts the matching focus event.
+      socket |> assign(:adding, true) |> focus(entry, revision)
     else
       push_navigate(socket, to: entry.path <> "?create=1")
     end

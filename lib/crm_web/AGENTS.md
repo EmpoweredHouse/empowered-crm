@@ -144,6 +144,8 @@ rewrites it. Write this application's own rules below it.
   The [palette hook](../../assets/js/palette.js) sends open, input and close in order.
   Keep open off `phx-click` because LiveView can lock the trigger until its reply.
   Use a fresh revision across openings so delayed results cannot become active.
+  For an in-page create form, the hook confirms closure only when the focus reply
+  still matches the active input. A newer search can then continue during a slow reply.
   Never store the term in a URL, browser storage or a diagnostic. Hide earlier choices on
   input and discard state on close. Follow the [grouped search rules](../../docs/data-model.md#grouped-results-for-the-command-palette)
   and run [PaletteLiveTest](../../test/crm_web/live/palette_live_test.exs). After building assets,

@@ -102,7 +102,10 @@ export default {
     this.handleEvent("palette-focus", ({form, revision: origin}) => {
       // A new page starts at zero. Same-page replies belong to one open dialog.
       if (origin !== revision || composing || (origin !== 0 && !dialog.open)) return
-      dismiss(false)
+      if (dialog.open) {
+        dismiss(false)
+        this.pushEvent("palette:close", {})
+      }
       document.getElementById(form)?.querySelector("input:not([type=hidden]):not(:disabled)")?.focus()
     })
     this.reset = () => dismiss(false)

@@ -84,6 +84,19 @@ async function delayedReopen(page, shot) {
   assert.equal(page.url(), base + preview)
   await press("Escape")
 
+  // Typing while a form opens supersedes the pending focus without a reopen.
+  await trigger.click()
+  await page.locator("#palette-create-companies").waitFor()
+  pending = []
+  await page.locator("#palette-create-companies").click()
+  await input.fill("Studio")
+  release()
+  await result.waitFor()
+  assert.equal(await input.inputValue(), "Studio")
+  assert.equal(await input.evaluate(el => document.activeElement === el), true)
+  await press("Escape")
+  await result.waitFor({state: "detached"})
+
   // A delayed same-page form activation belongs only to its original opening.
   await trigger.click()
   await page.locator("#palette-create-companies").waitFor()
