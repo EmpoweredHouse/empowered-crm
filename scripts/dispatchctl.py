@@ -151,7 +151,7 @@ def brief(data, spec):
 def startup(data):
     """Normalize one first-response usage sample. Never forward provider payloads."""
     provider, role, usage = data["provider"], data["role"], data["usage"]
-    require(provider in ("codex", "claude") and role in ("review", "playtest"),
+    require(provider in ("codex", "claude") and role in ("contract_review", "review", "playtest"),
             "unknown provider or role")
 
     def count(value):

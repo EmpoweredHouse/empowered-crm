@@ -62,7 +62,8 @@ the exact SHA and diff command. Give each fresh read-only child its brief plus r
 repository and session instructions. Keep unrelated history out. Follow the independent
 checks and retry limit. A brief never records a result or authorizes a retry.
 
-Measure launch to first response in milliseconds for each independent run. Pass only
+Measure launch to first response in milliseconds for each independent run
+(`contract_review`, `review` or `playtest`). Pass only
 the first response counters to `python3 -B scripts/dispatchctl.py startup`, for example
 
 ```json

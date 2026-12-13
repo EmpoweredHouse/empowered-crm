@@ -199,3 +199,8 @@ class RetryTest(unittest.TestCase):
             ref = ctl.dispatch("evidence", dict(data, report="verified", exitCode=0))
             with self.assertRaisesRegex(ValueError, "stale evidence"):
                 ctl.dispatch("reuse", dict(data, reference=ref))
+
+    def test_contract_review_startup(self):
+        data = dict(provider="codex", role="contract_review", startupMs=1,
+                    usage=dict(input_tokens=2, cached_input_tokens=1))
+        self.assertEqual(ctl.dispatch("startup", data)["role"], "contract_review")
