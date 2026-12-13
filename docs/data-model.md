@@ -150,6 +150,28 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   before that, a timeline written again, starts nothing. A schedule missed while the trigger did
   not run fires once, at its latest minute due, an hour back at most.
 
+## Directory filters
+
+[DirectoryFilters](../lib/crm/directory_filters.ex) compiles an internal filter into a
+predicate over authorized, string-keyed fixtures. The caller chooses the record kind
+and supplies a trusted catalogue such as `%{company: %{"custom:42" => :boolean}}`.
+Include only active fields and choices readable by the current viewer. Use stable IDs
+so renames preserve meaning. Recompile for each viewer and after permission or definition
+changes. An unavailable field invalidates the entire filter, even in an unused branch.
+
+A leaf such as `{"field":"custom:42","op":"eq","value":false}` stands alone or belongs
+to a nonempty `and` or `or` array. The tree allows 64 nodes including groups and five
+levels including the root. Field and choice IDs allow 128 UTF-8 bytes. Text operands
+allow 256 bytes of nonblank UTF-8. Equality is exact and text containment is literal
+and case-insensitive. Only `unknown` omits the value and matches missing or nil data.
+False and zero are known.
+
+Ordering applies to ISO calendar dates, numbers, counts, ratings and money. Numeric
+magnitude is bounded by the maximum signed 64-bit integer. Counts and money require
+nonnegative integers and ratings run from one to five. Money compares `amount_micros`
+only within the same explicit `currency_code`. The [fixture tests](../test/crm/directory_filters_test.exs)
+cover the grammar independently of public list queries.
+
 ## Directory search
 
 A member needs permission to search, list and open records of the requested kind on every
