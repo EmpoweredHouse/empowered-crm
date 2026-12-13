@@ -1,0 +1,284 @@
+defmodule CrmWeb.Live.DirectoryList do
+  @moduledoc "Shared lifecycle and interaction state of the two directory LiveViews."
+
+  import Phoenix.Component
+  import Phoenix.LiveView
+  alias CrmWeb.{ContractCall, Directory, DirectoryControls, DirectorySnapshots, Navigation}
+
+  @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def attach(%{view: view} = socket) when view in [CrmWeb.CompaniesLive, CrmWeb.PeopleLive] do
+    {kind, path} =
+      if view == CrmWeb.CompaniesLive, do: {:company, "/companies"}, else: {:person, "/people"}
+
+    if connected?(socket), do: schedule_check()
+
+    socket
+    |> attach_hook(:directory_access, :handle_info, &check/2)
+    |> assign(kind: kind, base: path, paused: false, panel: nil, draft: nil, issue: nil)
+    |> attach_hook(:directory, :handle_event, &event/3)
+  end
+
+  def attach(socket), do: socket
+
+  @spec open(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def open(socket, uri) do
+    params = Directory.parse(URI.parse(uri).query)
+    reload(assign(socket, :request, params))
+  end
+
+  @spec reload(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def reload(socket) do
+    a = socket.assigns
+
+    with {:ok, params} <- a.request,
+         {:ok, actor} <- fresh(socket),
+         {:ok, c} <- Directory.resolve(a.session, actor, a.kind, params),
+         {:ok, page} <- Directory.load(a.session, actor, c) do
+      socket
+      |> identity(actor)
+      |> refresh_favorites(a.paused or actor != a.actor)
+      |> assign(page)
+      |> assign(
+        params: Map.take(params, ~w(view trash)),
+        paused: false,
+        trash: c.trash,
+        adding: a.adding and not c.trash and Navigation.for_view(actor, socket.view).can_create?,
+        panel: if(a.panel == "fields" and a.controls.columns != c.columns, do: "fields"),
+        draft: nil,
+        issue: nil
+      )
+      |> socket.view.preview(params["preview"])
+    else
+      _ -> pause(socket)
+    end
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
+  end
+
+  defp fresh(socket) do
+    subject = socket.assigns.actor.subject
+
+    case ContractCall.actor(socket) do
+      {:ok, %{subject: ^subject} = actor} -> {:ok, actor}
+      _ -> :invalid
+    end
+  end
+
+  defp identity(socket, actor),
+    do: assign(socket, actor: actor, navigation: Navigation.for_view(actor, socket.view))
+
+  defp refresh_favorites(socket, true), do: CrmWeb.Live.SignedIn.load_favorites(socket)
+  defp refresh_favorites(socket, false), do: socket
+
+  defp pause(socket) do
+    a = socket.assigns
+
+    socket =
+      case fresh(socket) do
+        {:ok, actor} ->
+          socket |> identity(actor) |> refresh_favorites(actor != a.actor) |> assign(palette: nil)
+
+        _ ->
+          assign(socket,
+            navigation: %{links: [], can_create?: false},
+            favorites: [],
+            palette: nil
+          )
+      end
+
+    opts = DirectoryControls.options(a.kind, false)
+
+    socket
+    |> assign(
+      paused: true,
+      rows: [],
+      more: false,
+      opts: opts,
+      companies: %{},
+      choices: [],
+      lookup: "",
+      lookup_page: 1,
+      params: %{},
+      trash: false,
+      draft: nil,
+      panel: nil,
+      issue: nil,
+      controls: DirectoryControls.default(a.kind, opts),
+      adding: a.adding and socket.assigns.navigation.can_create?
+    )
+    |> socket.view.preview(nil)
+  end
+
+  defp schedule_check, do: Process.send_after(self(), :directory_access, :timer.seconds(30))
+
+  defp check(:directory_access, socket) do
+    schedule_check()
+    {:halt, if(valid?(socket), do: socket, else: pause(socket))}
+  end
+
+  defp check(_, socket), do: {:cont, socket}
+
+  defp event("directory-reset", _, socket),
+    do: {:halt, push_patch(socket, to: socket.assigns.base)}
+
+  defp event("directory-retry", _, socket), do: {:halt, reload(socket)}
+
+  defp event(event, params, socket) do
+    if valid?(socket), do: dispatch(event, params, socket), else: {:halt, pause(socket)}
+  end
+
+  defp valid?(socket) do
+    a = socket.assigns
+    fresh(socket) == {:ok, a.actor} and (a.paused or current?(a, a.actor))
+  end
+
+  defp current?(a, actor) do
+    {:ok, params} = a.request
+
+    Directory.resolve(a.session, actor, a.kind, params) == {:ok, a.controls} and
+      Directory.options(a.kind, actor) == a.opts
+  end
+
+  defp dispatch("directory:" <> action, params, socket) do
+    a = socket.assigns
+    {:halt, if(a.paused, do: socket, else: change(action, params, socket, a.controls))}
+  end
+
+  defp dispatch("add", %{"person" => %{"company_id" => id}}, socket) when id not in ["", nil] do
+    a = socket.assigns
+
+    if a.opts.picker and Enum.any?(a.choices, &(elem(&1, 1) == id)) and
+         match?(
+           %{deleted_at: nil},
+           ContractCall.row(socket, "crm.find_company", %{company_id: id})
+         ),
+       do: {:cont, socket},
+       else: {:halt, pause(socket)}
+  end
+
+  defp dispatch(event, %{"id" => id}, socket) when event in ~w(restore destroy) do
+    a = socket.assigns
+    field = if a.kind == :company, do: :company_id, else: :person_id
+
+    if a.trash and Enum.any?(a.rows, &(Map.fetch!(&1, field) == id)),
+      do: {:cont, socket},
+      else: {:halt, pause(socket)}
+  end
+
+  defp dispatch(_, _, socket), do: {:cont, socket}
+
+  defp change("search", %{"q" => q}, socket, c) when byte_size(q) <= 128,
+    do: patch(socket, %{c | q: q, page: 1})
+
+  defp change("trash", _, socket, c), do: patch(socket, %{c | trash: !c.trash, page: 1})
+
+  defp change("sort", %{"sort" => sort, "dir" => dir}, socket, c),
+    do: patch(socket, %{c | sort: sort, dir: dir, page: 1})
+
+  defp change("header", %{"column" => sort}, socket, c) do
+    dir = if c.sort == sort and c.dir == "asc", do: "desc", else: "asc"
+    patch(socket, %{c | sort: sort, dir: dir, page: 1})
+  end
+
+  defp change("next", _, socket, c) when socket.assigns.more,
+    do: patch(socket, %{c | page: c.page + 1})
+
+  defp change("previous", _, socket, c) when c.page > 1,
+    do: patch(socket, %{c | page: c.page - 1})
+
+  defp change("panel", %{"panel" => panel}, socket, c) when panel in ~w(filters fields company) do
+    panel = if socket.assigns.panel != panel, do: panel
+    draft = if panel == "filters", do: c.filter || DirectoryControls.group(socket.assigns.opts)
+    assign(socket, panel: panel, draft: draft, issue: nil)
+  end
+
+  defp change("cancel", _, socket, _), do: assign(socket, panel: nil, draft: nil, issue: nil)
+
+  defp change("column", %{"column" => key}, socket, c) when key != "name" do
+    columns = if key in c.columns, do: List.delete(c.columns, key), else: [key | c.columns]
+    patch(socket, %{c | columns: columns})
+  end
+
+  defp change("company", %{"company" => id}, socket, c) when is_binary(id),
+    do: patch(socket, %{c | company: if(id != "", do: id), page: 1})
+
+  defp change("lookup", %{"term" => term}, socket, _) when is_binary(term),
+    do: lookup(socket, term, 1)
+
+  defp change("browse", %{"step" => step}, socket, _) when step in ["1", "-1"],
+    do:
+      lookup(socket, socket.assigns.lookup, socket.assigns.lookup_page + String.to_integer(step))
+
+  defp change("clear", _, socket, c), do: patch(socket, %{c | filter: nil, page: 1})
+
+  defp change(action, %{"id" => id}, socket, _)
+       when action in ~w(group rule remove) and is_map(socket.assigns.draft) do
+    a = socket.assigns
+    tree = DirectoryControls.edit(a.draft, id, action, a.opts) || DirectoryControls.group(a.opts)
+
+    if length(DirectoryControls.nodes(tree)) <= 64,
+      do: assign(socket, draft: tree, issue: nil),
+      else: assign(socket, issue: "Use at most 64 rules and groups.")
+  end
+
+  defp change(action, %{"filter" => attrs}, socket, c)
+       when action in ~w(edit apply) and is_map(socket.assigns.draft) do
+    case DirectoryControls.update(socket.assigns.draft, attrs, socket.assigns.opts) do
+      {:ok, tree} when action == "edit" -> assign(socket, draft: tree, issue: nil)
+      {:ok, tree} -> apply_filter(socket, %{c | filter: tree, page: 1})
+      _ -> assign(socket, issue: "Check each field, operator and value (up to 256 bytes).")
+    end
+  end
+
+  defp change(_, _, socket, _), do: pause(socket)
+
+  defp lookup(socket, term, page) do
+    a = socket.assigns
+
+    with true <- a.opts.picker,
+         {:ok, choices} <- Directory.choices(a.actor, a.opts, term, page),
+         true <- valid?(socket) do
+      selected =
+        for tree <- [a.draft, a.controls.filter],
+            %{field: "company_id", value: id} <- DirectoryControls.nodes(tree),
+            do: id
+
+      retained =
+        Map.take(
+          a.companies,
+          selected ++ [a.controls.company | Enum.map(a.rows, & &1.company_id)]
+        )
+
+      labels = Map.merge(retained, Map.new(choices, fn {label, id} -> {id, label} end))
+      assign(socket, choices: choices, lookup: term, lookup_page: page, companies: labels)
+    else
+      _ -> pause(socket)
+    end
+  end
+
+  defp apply_filter(socket, c) do
+    case DirectoryControls.query(c, socket.assigns.opts) do
+      {:ok, _} ->
+        patch(socket, c)
+
+      _ ->
+        assign(socket,
+          draft: c.filter,
+          issue: "Check every value, currency and group. Use up to five levels and 4 KB."
+        )
+    end
+  end
+
+  defp patch(socket, c) do
+    a = socket.assigns
+
+    case DirectoryControls.query(c, a.opts) do
+      {:ok, _} ->
+        ref = DirectorySnapshots.put(a.session, a.actor.subject, c)
+        push_patch(socket, to: a.base <> "?view=" <> ref)
+
+      _ ->
+        pause(socket)
+    end
+  end
+end

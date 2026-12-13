@@ -378,8 +378,27 @@ defmodule CrmWeb.CoreComponents do
         <thead>
           <tr>
             <th :for={col <- @col} class={[th_class(), col[:num] && "text-right"]}>
+              <button
+                :if={@sorting && @sorting[:event] && col[:sort]}
+                type="button"
+                id={"sort-#{col[:sort]}"}
+                phx-click={@sorting.event}
+                phx-value-column={col[:sort]}
+                class="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+              >
+                {col[:label]}
+                <.icon
+                  :if={@sorting.sort == col[:sort]}
+                  name={
+                    if @sorting.dir == "desc",
+                      do: "hero-chevron-down-micro",
+                      else: "hero-chevron-up-micro"
+                  }
+                  class="size-3"
+                />
+              </button>
               <.link
-                :if={@sorting && col[:sort]}
+                :if={@sorting && !@sorting[:event] && col[:sort]}
                 id={"sort-#{col[:sort]}"}
                 patch={sort_path(@sorting, col[:sort])}
                 class="inline-flex items-center gap-1 hover:text-fg"

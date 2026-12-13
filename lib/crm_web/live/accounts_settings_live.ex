@@ -30,8 +30,22 @@ defmodule CrmWeb.AccountsSettingsLive do
     lists = Enum.reject(links, &(&1.key == :settings))
 
     case Enum.find(lists, &(&1.path == origin.path)) do
-      nil -> List.first(lists)
-      link -> %{link | path: link.path <> filters(origin.query)}
+      nil ->
+        List.first(lists)
+
+      %{key: key} = link when key in [:companies, :people] ->
+        %{link | path: link.path <> directory_suffix(origin.query)}
+
+      link ->
+        %{link | path: link.path <> filters(origin.query)}
+    end
+  end
+
+  defp directory_suffix(query) do
+    case CrmWeb.Directory.parse(query) do
+      {:ok, params} when map_size(params) == 0 -> ""
+      {:ok, params} -> "?" <> URI.encode_query(params)
+      :invalid -> "?view=invalid"
     end
   end
 

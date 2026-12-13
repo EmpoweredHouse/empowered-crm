@@ -12,59 +12,31 @@ defmodule CrmWeb.PeopleLive do
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.Records
 
-  @sorts ~w(name email company job added)
+  alias CrmWeb.DirectoryComponents
+  alias CrmWeb.Live.DirectoryList
 
   @impl true
   def mount(_params, _session, socket) do
-    companies = ContractCall.rows(socket, "crm.list_companies")
-
     {:ok,
-     socket
-     |> assign(:page_title, "People")
-     |> assign(:adding, socket.assigns.open_create?)
-     |> assign(:form, blank_form())
-     |> assign(:companies, Map.new(companies, &{&1.company_id, &1.name}))
-     |> assign(:company_options, company_options(companies))
-     |> stream_configure(:people, dom_id: &"person-#{&1.person_id}")}
+     assign(socket, page_title: "People", adding: socket.assigns.open_create?, form: blank_form())}
   end
 
   @impl true
-  def handle_params(params, _uri, socket) do
-    list = Map.take(params, ~w(q sort dir trash company))
+  def handle_params(_params, uri, socket), do: {:noreply, DirectoryList.open(socket, uri)}
 
-    socket =
-      if socket.assigns[:params] == list,
-        do: socket,
-        else:
-          socket
-          |> assign(:trash, params["trash"] == "true")
-          |> assign(:q, params["q"] || "")
-          |> assign(:company, Records.blank(params["company"]))
-          |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
-          |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
-          |> assign(:params, list)
-          |> load()
-
-    id = Records.blank(params["preview"])
-
-    {:noreply,
-     if(socket.assigns[:preview_id] == id and Map.has_key?(socket.assigns, :previewed),
-       do: socket,
-       else: preview(socket, id)
-     )}
-  end
-
-  # The person the panel shows, read again only when another is opened, or after a command.
-  defp preview(socket, nil),
+  @doc false
+  @spec preview(Phoenix.LiveView.Socket.t(), String.t() | nil) :: Phoenix.LiveView.Socket.t()
+  def preview(socket, nil),
     do: assign(socket, preview_id: nil, previewed: nil, previewed_company: nil)
 
-  defp preview(socket, id) do
+  def preview(socket, id) do
     person = ContractCall.row(socket, "crm.find_person", %{person_id: id})
 
     assign(socket,
       preview_id: id,
       previewed: person,
-      previewed_company: person && company_name(socket, person.company_id)
+      previewed_company:
+        socket.assigns.opts.picker && person && company_name(socket, person.company_id)
     )
   end
 
@@ -78,34 +50,9 @@ defmodule CrmWeb.PeopleLive do
     end
   end
 
-  defp load(socket) do
-    %{trash: trash, q: q, sort: sort, dir: dir, company: company} = socket.assigns
-
-    rows =
-      socket
-      |> ContractCall.rows("crm.list_people", %{in_trash: trash, company_id: company})
-      |> Records.search(q, &[Records.person_name(&1), email(&1), &1.job_title])
-      |> Records.sort(key(sort, socket.assigns.companies), dir)
-
-    socket |> assign(:count, length(rows)) |> stream(:people, rows, reset: true)
-  end
-
-  defp key("name", _companies), do: &Records.person_name/1
-  defp key("email", _companies), do: &email/1
-  defp key("company", companies), do: &companies[&1.company_id]
-  defp key("job", _companies), do: & &1.job_title
-  defp key("added", _companies), do: & &1.added_at
-
   defp email(person), do: Records.get(person.emails, :primary_email)
 
   @impl true
-  def handle_event("search", %{"q" => q}, socket),
-    do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
-
-  def handle_event("filter", %{"company" => company}, socket),
-    do:
-      {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "company", company)))}
-
   def handle_event("toggle_add", _params, socket),
     do: {:noreply, assign(socket, adding: !socket.assigns.adding, form: blank_form())}
 
@@ -129,8 +76,7 @@ defmodule CrmWeb.PeopleLive do
         {:noreply,
          socket
          |> put_flash(:info, "Person restored")
-         |> load()
-         |> preview(socket.assigns.preview_id)}
+         |> DirectoryList.reload()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -143,8 +89,7 @@ defmodule CrmWeb.PeopleLive do
         {:noreply,
          socket
          |> put_flash(:info, "Person deleted for good")
-         |> load()
-         |> preview(socket.assigns.preview_id)}
+         |> DirectoryList.reload()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -211,7 +156,7 @@ defmodule CrmWeb.PeopleLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
-      <:title icon="hero-users" count={@count}>
+      <:title icon="hero-users">
         {if(@trash, do: "People in the trash", else: "People")}
       </:title>
       <:actions>
@@ -225,17 +170,19 @@ defmodule CrmWeb.PeopleLive do
         </.button>
       </:actions>
       <:toolbar>
-        <.toolbar id="people-toolbar" q={@q} trash={@trash} path={~p"/people"} params={@params}>
-          <.form for={%{}} id="people-filter" phx-change="filter">
-            <.input
-              type="select"
-              name="company"
-              value={@company || ""}
-              options={[{"Every company", ""} | tl(@company_options)]}
-              class="select select-sm h-9"
-            />
-          </.form>
-        </.toolbar>
+        <DirectoryComponents.controls
+          id="people-toolbar"
+          controls={@controls}
+          opts={@opts}
+          panel={@panel}
+          draft={@draft}
+          paused={@paused}
+          issue={@issue}
+          choices={@choices}
+          companies={@companies}
+          lookup={@lookup}
+          lookup_page={@lookup_page}
+        />
       </:toolbar>
 
       <.form_panel :if={@adding} title="New person">
@@ -246,46 +193,62 @@ defmodule CrmWeb.PeopleLive do
           <.input field={@form[:phone]} label="Phone" />
           <.input field={@form[:job_title]} label="Job title" />
           <.input
+            :if={@opts.picker}
             field={@form[:company_id]}
             type="select"
             label="Company"
-            options={@company_options}
+            options={[{"No company", ""} | @choices]}
           />
           <div class="flex gap-2 pt-2 sm:col-span-2">
             <.button id="person-form-submit" variant="primary">Add</.button>
             <.button type="button" phx-click="toggle_add">Cancel</.button>
           </div>
         </.form>
+        <DirectoryComponents.lookup
+          :if={@opts.picker}
+          id="create-company-lookup"
+          term={@lookup}
+          page={@lookup_page}
+          choices={@choices}
+        />
       </.form_panel>
 
-      <.empty :if={@count == 0} id="people-empty">
+      <.empty :if={!@paused && @rows == []} id="people-empty">
         {if(@trash, do: "The trash is empty.", else: "Nobody matches.")}
       </.empty>
 
-      <div :if={@count > 0 || @previewed} class="flex flex-wrap items-start gap-4">
-        <div :if={@count > 0} class="min-w-0 flex-[999_1_480px]">
+      <div :if={@rows != [] || @previewed} class="flex flex-wrap items-start gap-4">
+        <div :if={@rows != []} class="min-w-0 flex-[999_1_480px]">
           <.table
             id="people"
-            rows={@streams.people}
-            sorting={%{sort: @sort, dir: @dir, path: ~p"/people", params: @params}}
-            row_click={fn {_id, p} -> JS.patch(path(Map.put(@params, "preview", p.person_id))) end}
+            rows={@rows}
+            row_id={&"person-#{&1.person_id}"}
+            sorting={%{sort: @controls.sort, dir: @controls.dir, event: "directory:header"}}
+            row_click={fn p -> JS.patch(path(Map.put(@params, "preview", p.person_id))) end}
           >
-            <:col :let={{_id, person}} label="Name" sort="name">
-              <.record_name name={Records.person_name(person)} shape={:round} />
+            <:col :let={person} label="Name" sort="name">
+              <.link
+                patch={path(Map.put(@params, "preview", person.person_id))}
+                class="inline-flex hover:underline"
+              >
+                <.record_name name={Records.person_name(person)} shape={:round} />
+              </.link>
             </:col>
-            <:col :let={{_id, person}} label="Email" sort="email">
+            <:col :let={person} :if={"email" in @controls.columns} label="Email" sort="email">
               <span class="text-fg-secondary">{email(person)}</span>
             </:col>
-            <:col :let={{_id, person}} label="Company" sort="company">
+            <:col :let={person} :if={"company" in @controls.columns} label="Company" sort="company">
               <span :if={@companies[person.company_id]} class="inline-flex items-center gap-1.5">
                 <.initial label={@companies[person.company_id]} />{@companies[person.company_id]}
               </span>
             </:col>
-            <:col :let={{_id, person}} label="Job title" sort="job">{person.job_title}</:col>
-            <:col :let={{_id, person}} label="Added" sort="added" num>
+            <:col :let={person} :if={"job" in @controls.columns} label="Job title" sort="job">
+              {person.job_title}
+            </:col>
+            <:col :let={person} :if={"added" in @controls.columns} label="Added" sort="added" num>
               {Records.day(person.added_at)}
             </:col>
-            <:action :let={{_id, person}}>
+            <:action :let={person} :if={@trash}>
               <.button
                 :if={@trash && ContractCall.can?(@actor, "crm.restore_person")}
                 id={"restore-#{person.person_id}"}
@@ -338,6 +301,12 @@ defmodule CrmWeb.PeopleLive do
           </:field>
         </.preview>
       </div>
+      <DirectoryComponents.pages
+        :if={!@paused}
+        controls={@controls}
+        more={@more}
+        count={length(@rows)}
+      />
     </Layouts.crm>
     """
   end

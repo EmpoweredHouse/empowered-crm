@@ -69,9 +69,11 @@ defmodule CrmWeb.AccountsSettingsLiveTest do
   test "settings returns to the permitted filtered list and keeps both sections reachable", %{
     conn: conn
   } do
-    member =
-      signed_in(conn)
-      |> put_connect_params(%{"_live_referer" => "http://localhost/people?q=West&sort=name"})
+    member = signed_in(conn)
+    {:ok, list, _} = live(member, ~p"/people")
+    list |> form("#people-toolbar-search", q: "West") |> render_change()
+    path = assert_patch(list)
+    member = put_connect_params(member, %{"_live_referer" => "http://localhost" <> path})
 
     {:ok, view, _} = live(member, ~p"/settings/accounts")
     assert has_element?(view, "#settings-accounts[href='#connected-accounts']")
@@ -79,11 +81,13 @@ defmodule CrmWeb.AccountsSettingsLiveTest do
     assert has_element?(view, "#settings-access[href='/access']")
     refute has_element?(view, "#settings-workspace, #settings-developer")
 
-    assert {:ok, _, _} =
+    assert {:ok, returned, _} =
              view
              |> element("#settings-return")
              |> render_click()
-             |> follow_redirect(member, ~p"/people?q=West&sort=name")
+             |> follow_redirect(member, path)
+
+    assert has_element?(returned, "#people-toolbar-search input[value=West]")
   end
 
   test "a direct visit without either read has no settings controls or guessed return", %{
