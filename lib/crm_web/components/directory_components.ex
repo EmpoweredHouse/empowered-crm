@@ -13,12 +13,96 @@ defmodule CrmWeb.DirectoryComponents do
       phx-hook="Directory"
       data-panel={@panel}
     >
+      <nav
+        :if={match?(%{names: _}, @saved)}
+        aria-label="Private views"
+        class="mb-2 flex flex-wrap items-center gap-1"
+      >
+        <button :if={map_size(@saved.names) > 0} class="btn btn-sm btn-ghost" phx-click="views:all">
+          {if @controls.kind == :company, do: "All companies", else: "All people"}
+        </button>
+        <button
+          :for={{id, name} <- Enum.sort_by(@saved.names, &elem(&1, 1))}
+          data-view-id={id}
+          phx-click="views:open"
+          phx-value-id={id}
+          aria-pressed={to_string(@controls.revision != nil and id == @saved.selected)}
+          class="btn btn-sm max-w-full aria-pressed:btn-active"
+        >
+          <.icon name="hero-lock-closed" class="size-3.5 shrink-0" /><span class="truncate">{name}</span>
+        </button>
+        <button
+          :if={!@paused && @panel != "filters"}
+          id="views-new"
+          class="btn btn-sm btn-ghost"
+          phx-click="views:new"
+          aria-expanded={to_string(@panel == "new")}
+        >+ Save as new view</button>
+        <button
+          :if={@controls.revision && @panel != "filters"}
+          id="views-update"
+          class="btn btn-sm btn-ghost"
+          phx-click="views:update"
+          aria-expanded={to_string(@panel == "update")}
+        >Update view</button>
+        <button
+          :if={@saved.selected && (@controls.revision || @paused)}
+          id="views-delete"
+          class="btn btn-sm btn-ghost"
+          phx-click="views:delete"
+          aria-expanded={to_string(@panel == "delete")}
+        >Delete selected view</button>
+      </nav>
+      <p :if={@view_error} role="alert" class="text-sm text-error">
+        View unavailable. Check the name and your access, or reload for the latest version.
+      </p>
+      <div
+        :if={@repair}
+        id="view-repair"
+        role="alert"
+        class="mb-3 rounded-lg border border-line-soft bg-surface-3 p-3"
+      >
+        <strong class="break-all">“{@saved.names[@repair]}” needs repair.</strong>
+        <p>
+          Removing unavailable filters or company restrictions may show more records. We’ll hide unavailable columns and reset the sort if needed.
+        </p>
+        <button id="view-confirm" phx-click="views:confirm" class="btn btn-sm">Remove unavailable fields and save</button>
+        <button id="view-cancel" phx-click="views:cancel" class="btn btn-sm btn-ghost">Cancel</button>
+      </div>
       <div :if={@paused} id="directory-paused" class="flex flex-wrap items-center gap-2" role="alert">
         <p class="mr-auto">
-          <strong>List paused.</strong> Check your access or reset an expired or invalid view.
+          <strong>List paused.</strong>
+          <%= cond do %>
+            <% match?(%{temporary: false}, @saved) -> %>
+              We can’t read your saved views. The default list may show more records. Your saved views will stay unchanged.
+            <% match?(%{names: names} when map_size(names) > 0, @saved) -> %>
+              Check access or reset the list. If the link expired, reopen a saved view above.
+            <% true -> %>
+              Check your access and retry.
+          <% end %>
         </p>
         <button id="directory-retry" phx-click="directory-retry" class="btn btn-sm">Retry</button>
-        <button id="directory-reset" phx-click="directory-reset" class="btn btn-sm">Reset</button>
+        <button
+          :if={match?(%{temporary: false}, @saved)}
+          id="directory-default"
+          phx-click="directory-default"
+          class="btn btn-sm"
+        >Use default list temporarily</button>
+        <button
+          :if={!match?(%{temporary: false}, @saved)}
+          id="directory-reset"
+          phx-click="directory-reset"
+          class="btn btn-sm"
+        >Reset</button>
+      </div>
+      <div
+        :if={!@paused && match?(%{temporary: true}, @saved)}
+        id="views-off"
+        role="status"
+        class="mb-2 flex flex-wrap items-center gap-2"
+      >
+        Saved views are off for this visit.
+        <button id="directory-retry" phx-click="directory-retry" class="btn btn-sm">Retry saved views</button>
       </div>
       <div :if={!@paused} class="flex flex-wrap items-center gap-2">
         <form
@@ -169,6 +253,40 @@ defmodule CrmWeb.DirectoryComponents do
         aria-label="List options"
         class="mt-3 rounded-lg border border-line-soft bg-surface-3 p-3 shadow-sm"
       >
+        <form
+          :if={@panel in ["new", "update"]}
+          id="view-save"
+          method="post"
+          phx-submit="views:save"
+          phx-auto-recover="ignore"
+          autocomplete="off"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <p id="view-warning" class="basis-full text-sm">
+            Keep personal data out of names and filters. Erasing another person won’t remove what you type. Only you can open this view. It stays encrypted until you delete it or your data is erased. Search stays temporary.
+          </p>
+          <input
+            class="input input-sm min-w-0"
+            name="name"
+            required
+            maxlength="160"
+            aria-label="View name"
+            aria-describedby="view-warning"
+            placeholder="View name"
+            value={if @panel == "update", do: @saved.names[@saved.selected], else: ""}
+          />
+          <button type="submit" class="btn btn-primary btn-sm">Save view</button>
+          <button type="button" class="btn btn-sm btn-ghost" phx-click="views:cancel">Cancel</button>
+        </form>
+        <div :if={@panel == "delete"} class="flex flex-wrap items-center gap-2">
+          <span class="break-all">Delete “{@saved.names[@saved.selected]}”?</span>
+          <button
+            id="view-delete-confirm"
+            class="btn btn-sm btn-error"
+            phx-click="views:delete-confirm"
+          >Delete view</button>
+          <button class="btn btn-sm btn-ghost" phx-click="views:cancel">Cancel</button>
+        </div>
         <div :if={@panel == "fields"} class="flex flex-wrap items-center gap-2">
           <strong class="mr-2">Visible fields</strong>
           <button

@@ -516,7 +516,43 @@ company controls on a fresh list. If an existing selection depends on lost
 access, the list pauses. Retry reads the same selection with current permissions.
 Reset deliberately returns to the default list. Neither action repeats a command.
 
-[DirectorySnapshots](../lib/crm_web/directory_snapshots.ex) keeps immutable
+## Private directory views
+
+[DirectoryViews](../lib/crm/directory_views.ex) stores one encrypted collection for
+each member and directory. A view is a display preference like a favorite. It
+creates no business event and confers no access. The member ID, directory and
+revision identify the collection. Its names, selected ID and versioned definitions
+are sealed together under the owner's workspace member key. The authenticated
+context includes the directory and revision. The revision changes on each write,
+including selection changes. Two tabs cannot overwrite one another's changes.
+
+The engine's append lock serializes the revision check and key installation with
+erasure. Deletion rewrites the collection without that view. Owner erasure destroys
+the key and prevents new saves. Erasing someone else cannot remove free text typed
+by the owner. The [save form](../lib/crm_web/components/directory_components.ex)
+warns about this before submission. No reference labels, rows, contact evidence,
+credentials, grants, previews, row selections or search terms belong to a definition.
+
+[SavedDirectory](../lib/crm_web/saved_directory.ex) restores the selected
+private view at page one on a fresh visit.
+Save captures applied rules, columns, table layout, company selection, trash and
+sort. A restore validates the full tree and runs current authorized queries for
+records and company labels. A missing company pauses the list until recovery.
+Unavailable fields pause it for repair. Confirmation removes affected rules and
+empty groups, hides unavailable columns and resets an unavailable sort. Cancel
+leaves the definition intact. Reset deselects the view. A stale tab must reload.
+
+An unreadable collection pauses the list before showing records. **Use default
+list temporarily** starts a fresh query under current grants and warns that more
+records may appear. This choice lasts only in the current LiveView for that
+collection revision. Saved view actions stay off and the encrypted collection
+remains intact. **Retry saved views** reads it again and restores the selected
+view if available. A missing key, erasure, lost access or a storage failure
+does not offer this fallback.
+
+### Temporary links
+
+[DirectorySnapshots](../lib/crm_web/directory_snapshots.ex) keeps encrypted, immutable
 controls in memory for up to 30 minutes. Each session keeps at most 128 references
 per directory so one busy list cannot consume the entire 2,048-entry store.
 The oldest reference expires first at either limit. Oversized searches and company
@@ -525,7 +561,11 @@ Only an opaque reference travels in navigation, including Settings return links.
 The binding covers the signed-in member, browser session, directory and format
 version. Snapshots contain no credentials, grants or result rows. A restart,
 another node, eviction, an invalid or repeated parameter, or an old link containing
-literal search terms requires recovery. Never fall back to a broader search.
+literal search terms requires recovery. Retry cannot renew a lost reference.
+Explicitly reopening a saved view starts a new query under current permissions.
+A changed collection invalidates snapshots derived from its earlier revision.
+The [private view browser test](../integration/private_views_browser_test.exs)
+covers save, restore, permission loss, cancellation and deletion.
 [DirectoryList](../lib/crm_web/live/directory_list.ex) checks the session on
 interaction and periodically while connected. The [browser regression](../integration/directory_browser_test.exs)
 uses synthetic data and runs alone after building assets with Playwright available

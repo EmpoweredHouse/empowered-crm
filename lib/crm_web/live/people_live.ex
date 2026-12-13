@@ -177,6 +177,9 @@ defmodule CrmWeb.PeopleLive do
           panel={@panel}
           draft={@draft}
           paused={@paused}
+          saved={@saved}
+          repair={@repair}
+          view_error={@view_error}
           issue={@issue}
           search_error={@search_error}
           lookup_error={@lookup_error}
