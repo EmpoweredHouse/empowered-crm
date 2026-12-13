@@ -18,6 +18,10 @@ defmodule Crm.Contracts.Messages do
     identity(:message_id)
 
     event :email_imported, "Email imported",
+      description:
+        "After reconnect, skip a verified repeat from the same mailbox. Its original sharing at disconnect still applies. " <>
+          "On a page with a repeat, a possible copy with a changed key and a confirmed first import, defer only the possible copy. " <>
+          "Record the first import under the new selection even for older mail or a reply in the same thread. A thread or Message-ID header alone cannot prove a repeat.",
       recorded_by: :mail_sync,
       depends_on: :mailbox do
       field(:message_thread_id, {:id, :message_thread})

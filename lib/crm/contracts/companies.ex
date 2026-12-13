@@ -20,6 +20,16 @@ defmodule Crm.Contracts.Companies do
       transition(:deleted, :destroyed, :destroyed)
     end
 
+    state do
+      field(:deletion_event_id, :id, optional: true)
+      field(:deleted_at, :timestamp, optional: true)
+    end
+
+    invariant(
+      :current_trash_period,
+      "Automatic destruction requires the current deletion event and 30 full days in the trash"
+    )
+
     invariant(:only_an_active_company, "A company in the trash is not changed")
     invariant(:only_a_deleted_company, "Only a company in the trash is restored")
     invariant(:one_company_per_domain, "Two companies never share a domain")
@@ -77,13 +87,14 @@ defmodule Crm.Contracts.Companies do
       or_rejects: :only_a_deleted_company
     )
 
-    command(:destroy_company, "Destroy a company in the trash for good",
+    command :destroy_company, "Destroy a company in the trash for good",
       by: :member,
       emits: :destroyed,
-      rejects: :only_a_deleted_company,
+      rejects: [:only_a_deleted_company, :current_trash_period],
       from: :deleted,
-      or_rejects: :only_a_deleted_company
-    )
+      or_rejects: :only_a_deleted_company do
+      field(:expected_deletion_id, :id, optional: true, supplied_by: :host)
+    end
 
     event :added, "Company added" do
       field(:name, :string, optional: true)
@@ -158,9 +169,13 @@ defmodule Crm.Contracts.Companies do
     param(:company_id, {:id, :company})
   end
 
-  # How long a record waits in the trash is the process owner's to confirm (docs/data-model.md).
   process_manager :empty_trash, "A company's time in the trash" do
     correlate(:company_id)
+
+    state do
+      field(:deletion_event_id, :id, optional: true)
+    end
+
     starts_on(:deleted, sets: :purge)
     on(:restored, cancels: :purge)
     on(:deleted, sets: :purge)
@@ -248,13 +263,35 @@ defmodule Crm.Contracts.Companies do
   end
 
   scenario "a member destroys a company in the trash for good" do
+    actor(:member)
     given(:added, %{name: "Airbnb"})
     given(:deleted)
     command(:destroy_company)
     expect(:destroyed)
   end
 
+  scenario "a member can immediately destroy a company deleted again" do
+    actor(:member)
+    given(:added, %{name: "Airbnb"})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_company)
+    expect(:destroyed)
+  end
+
+  scenario "an earlier purge cannot destroy a company deleted again" do
+    actor(:member)
+    given(:added, %{name: "Airbnb"})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_company, %{expected_deletion_id: "earlier-deletion"})
+    rejected(:current_trash_period)
+  end
+
   scenario "a company not in the trash is not destroyed" do
+    actor(:member)
     given(:added, %{name: "Airbnb"})
     command(:destroy_company)
     rejected(:only_a_deleted_company)

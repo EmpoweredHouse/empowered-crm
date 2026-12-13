@@ -1,8 +1,8 @@
 defmodule Crm.Attachments.AttachmentsTable do
   @moduledoc """
   The read model `attachments`: one row per attachment, with the one record it is attached to.
-  It keeps the stored files in step: an attachment destroyed for good, or one of a record
-  destroyed for good, loses its row and its bytes in the transaction that destroys it.
+  Direct destruction removes the claim and bytes. Parent destruction does so only for
+  proven targets, in the same transaction, including claims in the trash.
   """
 
   use Crm.Contracts.Attachments, read_model: :attachments
@@ -69,12 +69,16 @@ defmodule Crm.Attachments.AttachmentsTable do
   @doc "The target of a current claim, including trash. This grants no access."
   @spec target(String.t()) :: Target.result() | :gone
   def target(id) do
-    from(a in "attachments",
-      where: a.attachment_id == ^id,
-      select: map(a, [:attachment_id, :file_id, :record_id, :target_kind, :deleted, :data])
-    )
+    claims()
+    |> where([a], a.attachment_id == ^id)
     |> ReadModels.repo().one()
     |> resolve()
+  end
+
+  defp claims do
+    from(a in "attachments",
+      select: map(a, [:attachment_id, :file_id, :record_id, :target_kind, :deleted, :data])
+    )
   end
 
   defp resolve(nil), do: :gone
@@ -143,24 +147,49 @@ defmodule Crm.Attachments.AttachmentsTable do
     do: drop(from(r in "attachments", where: r.attachment_id == ^event.attachment_id))
 
   @impl true
-  def company_destroyed(event), do: drop_of(event.company_id)
+  def company_destroyed(event), do: drop_of(:company_id, event.company_id)
   @impl true
-  def person_destroyed(event), do: drop_of(event.person_id)
+  def person_destroyed(event), do: drop_of(:person_id, event.person_id)
   @impl true
-  def opportunity_destroyed(event), do: drop_of(event.opportunity_id)
+  def opportunity_destroyed(event), do: drop_of(:opportunity_id, event.opportunity_id)
   @impl true
-  def note_destroyed(event), do: drop_of(event.note_id)
+  def note_destroyed(event), do: drop_of(:note_id, event.note_id)
   @impl true
-  def task_destroyed(event), do: drop_of(event.task_id)
+  def task_destroyed(event), do: drop_of(:task_id, event.task_id)
 
-  @impl true
-  def reset, do: ReadModels.reset(table())
+  # No optional reset/0. Rebuilding this projection would replay byte deletion.
 
-  defp drop_of(record_id), do: drop(from(r in "attachments", where: r.record_id == ^record_id))
+  # Dispatch holds the append lock. Keep typed claims in batches and cap the
+  # number of history lookups independently of the size of the record.
+  @batch_size 128
+  @max_legacy_claims 32
+  defp drop_of(kind, id) do
+    candidates = from(a in claims(), where: a.record_id == ^id, lock: "FOR UPDATE")
+
+    from(a in candidates, where: a.target_kind == ^Atom.to_string(kind))
+    |> ReadModels.repo().stream(max_rows: @batch_size)
+    |> Stream.chunk_every(@batch_size)
+    |> Enum.each(&drop_verified(&1, kind, id))
+
+    from(a in candidates,
+      where: is_nil(a.target_kind),
+      order_by: a.attachment_id,
+      limit: @max_legacy_claims
+    )
+    |> ReadModels.repo().all()
+    |> drop_verified(kind, id)
+  end
+
+  defp drop_verified(claims, kind, id) do
+    ids =
+      for claim <- claims, match?({:ok, ^kind, ^id, _}, resolve(claim)), do: claim.attachment_id
+
+    if ids == [], do: :ok, else: drop(from(a in "attachments", where: a.attachment_id in ^ids))
+  end
 
   defp drop(query) do
-    files = query |> select([r], r.file_id) |> ReadModels.repo().all()
-    ReadModels.repo().delete_all(query)
+    # The unique file_id index makes each returned claim the sole owner.
+    {_, files} = query |> select([a], a.file_id) |> ReadModels.repo().delete_all()
     FileStore.delete(files)
   end
 

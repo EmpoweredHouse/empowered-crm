@@ -15,18 +15,49 @@ no work. The lead coordinates the run and owns Linear updates, integration and r
    comments, including decisions and the previous stage gate. Reconcile existing sessions
    before claiming anything. Leave completed work, human assignments and live claims intact.
 2. Select the dedicated milestone worktree as described below, even for one issue.
-   Complete this before planning, claiming work or starting agents.
+   Run preflight there before planning, claiming work or starting agents.
 3. Use the existing stage gate issue for coordination. Claim it under the session rule below
    while actively planning or integrating. Keep its acceptance criteria intact. If there is
    no gate, use a dedicated coordination issue after checking for duplicates. For a single
    issue request, use that issue directly. Resolve ambiguous scope before dispatch.
-4. Publish one dated brief on the coordination issue. Link it from the worker issues.
-   Follow the repository planning skill for changes beyond a small fix. Keep its local plan
-   in ignored `.plans/`. Record the approved scope and phase decisions in Linear.
-5. Start separate agents immediately for ready work within the approved phase. Wait for
-   missing approvals, dependencies and contract checkpoints. A decision issue can go to
-   an agent to prepare options. Only a human can decide it. A dispatch never grants a
-   process-owner approval, a merge, a production action or passage through the next gate.
+4. Start with a business example for each uncertain outcome. Name the people, their
+   permissions, the action and what each person sees before and after it. Include a failure
+   or retry. For example, if Anna saw only subjects yesterday, what can she see after
+   disconnect, a second import and a new reply? Confirm this before designing storage.
+5. **Brief approval.** Publish a dated brief and link it on each issue. Group the open
+   business questions, recommended answers and tradeoffs in one request. Record who
+   decided each and the exact scope approved. Use the planning skill and ignored
+   `.plans/`. List routine phases as `Stop after: no` under that explicit approval.
+   Reuse answers already given. Without approval, limit work to preparation and analysis.
+6. Start one agent per ready issue immediately. Integrate reviewed dependencies as they clear. Continue
+   tests, fixes and independent checks without routine phase prompts. A change to scope,
+   business behavior, access, retention, irreversible actions or an owner-controlled contract
+   pauses affected work for the appropriate human. Keep independent work moving. Honor
+   explicit stops, review limits and requests for additional checkpoints.
+7. **Final acceptance.** Present one integrated result and ask for go/no-go. Dispatch
+   grants no merge, deployment, production access or permission to start another milestone.
+
+### Preflight and worker setup
+
+Resolve the milestone and previous gate in Linear. Check connector permissions, available
+models and T3 worktrees. Record unavailable optional integrations once per dispatch. Confirm
+the recorded base and current candidate separately, including on resume. From the root run
+
+```sh
+python3 -B scripts/milestone.py preflight A1 "$BASE_SHA" "$CANDIDATE_SHA" "$RUN"
+# In each dedicated worker checkout before authorization
+python3 -B scripts/milestone.py worker "$WORKER_SHA" "$RUN"
+```
+
+Use the actual code and a unique run reference. On first dispatch candidate equals base.
+These commands validate factory, branch, revision and cleanliness, probe local PostgreSQL,
+fetch locked dependencies and run the audit. They use Mix's package cache with private
+checkouts. Unset `MIX_BUILD_PATH` and `MIX_BUILD_ROOT` so Mix uses the checkout's
+own `_build` directory. Managed dependency worktrees stay untouched. Carry the returned `env` into
+all checks for that run. Use the suggested loopback port only after binding it successfully,
+and retry allocation if busy. Never share a writable dependency tree, build or database
+between workers. Serialize work on a reused checkout. Record a failed prerequisite once
+and assign one owner to restore it. Worker setup never replaces factory authorization.
 
 ### One integration worktree per milestone
 
@@ -60,22 +91,43 @@ before creating anything. Keep machine-specific paths out of Linear.
 - **Order** — blockers, approval links, parallel groups and integration order.
 - **Ownership** — files or interfaces each worker owns, shared areas and forbidden changes.
 - **Acceptance** — observable pass and failure cases, contract impact and checks per issue.
-- **Evidence** — scenarios, screenshots, reviewer, phase gate and unresolved decisions.
+- **Evidence** — scenarios, screenshots, reviewer, owner decisions and final acceptance.
 
 Give each child its complete row and relevant context, issue URL, brief revision, base SHA,
 repository instructions, test commands and return format. Children cannot rely on chat history.
-If scope changes, update the brief and affected issues before resuming. Split new independent
-work into linked issues. Keep it outside the current dispatch until cleared.
+Cite the verified Linear ID in each applicable commit subject or body, e.g.
+`Preserve mail visibility after disconnect (GRO-52)`. In the PR or MR link the coordination
+issue and each delivered issue under its actual scope. Use non-closing references such as
+`Refs GRO-52` until acceptance. Preserve the review section. When existing commits lack an
+ID, link the issue in the PR instead of rewriting history. Never invent an issue.
+
+### Scope and scheduling
+
+Classify every new finding and link it to the relevant acceptance criterion. A **blocker**
+prevents a criterion passing. A **prerequisite** enables the agreed implementation.
+A **follow-up** belongs in the backlog. A **release-risk** needs resolution or explicit
+acceptance before deployment. Link actual dependencies on the affected issues. Keep the
+original denominator visible. Only add necessary blockers or prerequisites to the approved
+list through a revised brief and human approval. Keep separate release decisions visible.
+
+Run `python3 -B scripts/milestone.py status` with a current JSON snapshot on stdin.
+`approved` lists the approved IDs in priority order, `discoveries` maps each additional ID
+to its classification, and `issues` contains one row per ID with `id`, `status`, `blockedBy`
+(ID array), `resources` (array of exact shared names), description and any assignee or
+delegate. Reserve shared contracts, migrations, routes, layouts, ports and `mix.lock`
+under consistent names. One worker owns dependency updates. Return other workers' audit
+failures to that owner. Recompute after each handoff. The ready list is advisory.
+Report the coordination gate alongside the work count and reconcile both with Linear.
 
 ## Replay the workflow
 
-Both clients use the CRM definition in `.factory/factory.json`. Run `python3 scripts/factory.py validate`
+Both clients use the CRM definition in `.factory/factory.json`. Run `python3 -B scripts/factory.py validate`
 before claiming work. The lead verifies the actual worktree with T3 and Git. From the
 dedicated worktree, reconstruct the milestone history and one history per issue from
 the coordination and issue comments. Start a new milestone with an empty history.
 
 ```sh
-echo '{"flow":"milestone","milestone":"A1","branch":"milestone/a1","events":[]}' | python3 scripts/factory.py next
+echo '{"flow":"milestone","milestone":"A1","branch":"milestone/a1","events":[]}' | python3 -B scripts/factory.py next
 ```
 
 For issue work use `"flow":"issue"` and include `"issue":"GRO-53"`. The result names the
@@ -84,7 +136,7 @@ as the default. The lead handles human responses. Supply a full lowercase Git SH
 `base` or `sha`. For issue preparation supply the live run references in `claims` (exactly one)
 and outstanding issue IDs in `blockers` (must be empty). Use nonempty evidence references
 for the other fields. For example, append
-`{"stage":"brief","outcome":"pass","brief":"coordination comment v1"}` after preparation.
+`{"stage":"brief","outcome":"pass","brief":"v1","scenarios":"examples link","issues":["GRO-53"]}` after preparation.
 
 Before any transition, check evidence against the actual Linear issue and run `next` with
 the proposed event appended. On success record that event in Linear with the evidence.
@@ -92,7 +144,9 @@ On refusal or missing evidence, stop the affected work, explain the blocker and 
 from the last valid history. Never invent a pass. Use the existing approval reference
 for approved scope. Record a named human decision for each gate. A missing decision pauses
 the run. A recorded no-go ends it. Start issue histories after the approved dispatch list.
-Wait for every listed issue candidate before integration. Finish issue handoffs only after
+The dispatch list must match the brief even on retries. For older briefs recover the exact
+list and examples from approved evidence or pause. If scope changes start a revised history
+and preserve previous evidence. Wait for every approved candidate before final integration. Finish issue handoffs only after
 integration checks. A terminal stage never grants permission to merge or change Linear status
 without the acceptance and session checks below.
 
@@ -135,7 +189,7 @@ is unknown and their approval is required.
    Use `revise` for changes or `pass` to proceed to authorization.
 
 When `next` reports `build`, it withholds the worker assignment. From the clean worker
-checkout root, pass the same issue history to `python3 scripts/factory.py authorize`.
+checkout root, pass the same issue history to `python3 -B scripts/factory.py authorize`.
 Use the reviewed contract SHA (the assessed base for unchanged contracts) as HEAD on the
 first attempt and the preceding candidate on retry. The command checks ancestry, paths
 and contract drift, and reruns the four checks for changed contracts. Only exit zero
@@ -174,6 +228,12 @@ checks, evidence and gaps to the lead. Only the lead advances the milestone.
 ## One active session per issue
 
 The lead handles this for every role, including planning, testing, review and retries.
+Use the [session adapter](../.agents/skills/dispatch-milestone/sessions.md) for marker
+operations. It returns connector requests and checks readback without storing credentials.
+Filter CRM issues by **Agent active** to see current work. The lead adds this Growth label
+on claim and removes it when releasing the matching session, including during review.
+Verify the label alongside the session. A label alone never establishes ownership.
+
 A solo agent acts as lead. Link the issue in T3 with `link_issue` as well.
 
 1. Re-read the issue and comments. Resolve any existing claim against the actual running
@@ -204,7 +264,7 @@ On failure return specific reproduction steps and rerun both checks on the fix. 
 third failed review or playtest in total, stop. A human can authorize a fresh round
 or stop the issue. No reviewer can approve their own build.
 
-Use `python3 scripts/factory.py score` with the following JSON shape on standard input.
+Use `python3 -B scripts/factory.py score` with the following JSON shape on standard input.
 Replace each example with verified evidence. Put the result and supporting links on
 the issue and include the input as `card` in the handoff event after closing sessions.
 
@@ -308,6 +368,16 @@ cost. The report requires one result per task and variant, including failures. F
 acceptance means acceptance in one review. Cost per accepted task includes failed runs
 and stays unknown if any cost is missing or no trial passed. Compare like batches before
 proposing a routing change. Two UI examples alone cannot establish a general winner.
+
+## Delivery timing
+
+At handoff run `python3 -B scripts/milestone.py metrics` with JSON on stdin. Set `start`
+and `end` to timezone-qualified dispatch and handoff timestamps. Supply `runs` from all
+lead and child histories, each with `runId`, `startedAt`, `completedAt` and `status`.
+Include failed attempts. Report incomplete coverage instead of guessing. Save the summary
+on the gate alongside intervention count, longest delay and one proposed improvement.
+Times are seconds. Active time merges overlaps, runSeconds adds them. Idle is uncovered
+wall time. Attribute a wait to an approval only when confirmed by the decision history.
 
 ## Decisions
 

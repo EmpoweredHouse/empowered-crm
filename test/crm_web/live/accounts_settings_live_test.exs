@@ -325,6 +325,7 @@ defmodule CrmWeb.AccountsSettingsLiveTest do
         :connected_account_id
       )
 
+    :ok = Crm.ProviderFixture.bind(id, :google)
     :ok = Crm.Accounts.Tokens.put(id, :google, %{access_token: "fixture"})
     id
   end

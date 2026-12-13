@@ -128,7 +128,10 @@ defmodule CrmWeb.InitialSharingTest do
 
     test "#{provider} reauthorization only rotates the targeted credentials and rejects replay" do
       id = open(@provider)
-      :ok = Tokens.put(id, @provider, %{access_token: "fixture"})
+
+      assert {:ok, :queued} =
+               complete(@owner, @provider, pending(@provider, %{@choices | "target" => id}))
+
       other = open(@provider, "other@example.test")
       :ok = Tokens.put(other, @provider, %{access_token: "other"})
       before = rows()
@@ -148,7 +151,7 @@ defmodule CrmWeb.InitialSharingTest do
       end
 
       assert Tokens.generation(id, @provider) == generation
-      refute_enqueued(worker: Job)
+      assert length(all_enqueued(worker: Job)) == 2
 
       actor =
         Actor.credential(@owner.subject, without(~w(crm.configure_mail crm.configure_calendar)))
@@ -271,22 +274,5 @@ defmodule CrmWeb.InitialSharingTest do
         "https://crm.example.test/callback"
       )
 
-  defp stub(address) do
-    Req.Test.stub(Providers, fn conn ->
-      body =
-        case conn.request_path do
-          "/oauth2/v3/userinfo" ->
-            %{"email" => address}
-
-          "/v1.0/me" ->
-            %{"mail" => address}
-
-          path ->
-            assert String.ends_with?(path, "/token")
-            %{"access_token" => "synthetic", "refresh_token" => "synthetic"}
-        end
-
-      Req.Test.json(conn, body)
-    end)
-  end
+  defp stub(address), do: Crm.ProviderFixture.stub(address, address)
 end

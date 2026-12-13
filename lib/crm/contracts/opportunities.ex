@@ -25,8 +25,15 @@ defmodule Crm.Contracts.Opportunities do
     end
 
     state do
+      field(:deletion_event_id, :id, optional: true)
+      field(:deleted_at, :timestamp, optional: true)
       field(:stage, :opportunity_stage, default: :new)
     end
+
+    invariant(
+      :current_trash_period,
+      "Automatic destruction requires the current deletion event and 30 full days in the trash"
+    )
 
     invariant(:only_an_active_opportunity, "An opportunity in the trash is not changed")
     invariant(:only_a_deleted_opportunity, "Only an opportunity in the trash is restored")
@@ -92,13 +99,14 @@ defmodule Crm.Contracts.Opportunities do
       or_rejects: :only_a_deleted_opportunity
     )
 
-    command(:destroy_opportunity, "Destroy an opportunity in the trash for good",
+    command :destroy_opportunity, "Destroy an opportunity in the trash for good",
       by: :member,
       emits: :destroyed,
-      rejects: :only_a_deleted_opportunity,
+      rejects: [:only_a_deleted_opportunity, :current_trash_period],
       from: :deleted,
-      or_rejects: :only_a_deleted_opportunity
-    )
+      or_rejects: :only_a_deleted_opportunity do
+      field(:expected_deletion_id, :id, optional: true, supplied_by: :host)
+    end
 
     event :created, "Opportunity created" do
       field(:name, :string, optional: true)
@@ -201,9 +209,13 @@ defmodule Crm.Contracts.Opportunities do
     param(:opportunity_id, {:id, :opportunity})
   end
 
-  # How long a record waits in the trash is the process owner's to confirm (docs/data-model.md).
   process_manager :empty_trash, "An opportunity's time in the trash" do
     correlate(:opportunity_id)
+
+    state do
+      field(:deletion_event_id, :id, optional: true)
+    end
+
     starts_on(:deleted, sets: :purge)
     on(:restored, cancels: :purge)
     on(:deleted, sets: :purge)
@@ -300,13 +312,35 @@ defmodule Crm.Contracts.Opportunities do
   end
 
   scenario "a member destroys an opportunity in the trash for good" do
+    actor(:member)
     given(:created, %{name: "Renewal", stage: :new})
     given(:deleted)
     command(:destroy_opportunity)
     expect(:destroyed)
   end
 
+  scenario "a member can immediately destroy an opportunity deleted again" do
+    actor(:member)
+    given(:created, %{name: "Renewal", stage: :new})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_opportunity)
+    expect(:destroyed)
+  end
+
+  scenario "an earlier purge cannot destroy an opportunity deleted again" do
+    actor(:member)
+    given(:created, %{name: "Renewal", stage: :new})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_opportunity, %{expected_deletion_id: "earlier-deletion"})
+    rejected(:current_trash_period)
+  end
+
   scenario "an opportunity not in the trash is not destroyed" do
+    actor(:member)
     given(:created, %{name: "Renewal", stage: :new})
     command(:destroy_opportunity)
     rejected(:only_a_deleted_opportunity)

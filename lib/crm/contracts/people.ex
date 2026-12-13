@@ -27,6 +27,16 @@ defmodule Crm.Contracts.People do
       transition(:deleted, :destroyed, :destroyed)
     end
 
+    state do
+      field(:deletion_event_id, :id, optional: true)
+      field(:deleted_at, :timestamp, optional: true)
+    end
+
+    invariant(
+      :current_trash_period,
+      "Automatic destruction requires the current deletion event and 30 full days in the trash"
+    )
+
     invariant(:only_an_active_person, "A person in the trash is not changed")
     invariant(:only_a_deleted_person, "Only a person in the trash is restored")
     invariant(:one_person_per_email, "Two people never share a primary email")
@@ -84,13 +94,14 @@ defmodule Crm.Contracts.People do
       or_rejects: :only_a_deleted_person
     )
 
-    command(:destroy_person, "Destroy a person in the trash for good",
+    command :destroy_person, "Destroy a person in the trash for good",
       by: :member,
       emits: :destroyed,
-      rejects: :only_a_deleted_person,
+      rejects: [:only_a_deleted_person, :current_trash_period],
       from: :deleted,
-      or_rejects: :only_a_deleted_person
-    )
+      or_rejects: :only_a_deleted_person do
+      field(:expected_deletion_id, :id, optional: true, supplied_by: :host)
+    end
 
     event :added, "Person added" do
       field(:subject_id, :id, subject: :person, label: "The person, as their data is erased")
@@ -183,9 +194,13 @@ defmodule Crm.Contracts.People do
     idempotency: [key: :event_id, owner: :self]
   )
 
-  # How long a record waits in the trash is the process owner's to confirm (docs/data-model.md).
   process_manager :empty_trash, "A person's time in the trash" do
     correlate(:person_id)
+
+    state do
+      field(:deletion_event_id, :id, optional: true)
+    end
+
     starts_on(:deleted, sets: :purge)
     on(:restored, cancels: :purge)
     on(:deleted, sets: :purge)
@@ -291,13 +306,35 @@ defmodule Crm.Contracts.People do
   end
 
   scenario "a member destroys a person in the trash for good" do
+    actor(:member)
     given(:added, %{subject_id: "person-1", name: %{first_name: "Brian"}})
     given(:deleted)
     command(:destroy_person)
     expect(:destroyed)
   end
 
+  scenario "a member can immediately destroy a person deleted again" do
+    actor(:member)
+    given(:added, %{subject_id: "person-1", name: %{first_name: "Brian"}})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_person)
+    expect(:destroyed)
+  end
+
+  scenario "an earlier purge cannot destroy a person deleted again" do
+    actor(:member)
+    given(:added, %{subject_id: "person-1", name: %{first_name: "Brian"}})
+    given(:deleted)
+    given(:restored)
+    given(:deleted)
+    command(:destroy_person, %{expected_deletion_id: "earlier-deletion"})
+    rejected(:current_trash_period)
+  end
+
   scenario "a person not in the trash is not destroyed" do
+    actor(:member)
     given(:added, %{subject_id: "person-1", name: %{first_name: "Brian"}})
     command(:destroy_person)
     rejected(:only_a_deleted_person)

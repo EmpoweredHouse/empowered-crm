@@ -173,9 +173,9 @@ here.
 
 ## Mandatory Linear workflow
 
-Linear owns progress. Follow [Milestone dispatch](docs/milestone-dispatch.md). One worktree per milestone.
-Brief first. Check each stage with `scripts/factory.py`. Require `authorize` before every build. Delegate each
-issue to Astra 6.3 or Opus 5.5. Verify and clear Linear sessions. Post tests, summary and UI screenshots. Honor human gates.
+[Milestone dispatch](docs/milestone-dispatch.md) overrides routine phase stops only for an approved
+continuous plan. Keep Linear sessions, per-issue delegation, factory `authorize`, owner gates, independent
+checks and final human acceptance. Cite verified Linear IDs in commits and link them in PRs or MRs.
 
 ## Key patterns
 

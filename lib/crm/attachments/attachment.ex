@@ -52,8 +52,20 @@ defmodule Crm.Attachments.Attachment do
     do: emit(%Restored{attachment_id: id})
 
   @impl true
-  def destroy_attachment(%DestroyAttachment{attachment_id: id}, _state),
-    do: emit(%Destroyed{attachment_id: id})
+  def destroy_attachment(%DestroyAttachment{attachment_id: id} = command, state) do
+    if Crm.TrashPeriod.permits?(command, state) do
+      emit(%Destroyed{attachment_id: id})
+    else
+      reject(:current_trash_period)
+    end
+  end
+
+  @impl true
+  def evolve(state, %Deleted{__meta__: meta}),
+    do: %{state | deletion_event_id: meta.id, deleted_at: meta.occurred_at}
+
+  def evolve(state, %Restored{}), do: %{state | deletion_event_id: nil, deleted_at: nil}
+  def evolve(state, _), do: state
 
   @doc "The fields that name an attachment's target."
   def targets, do: @targets
