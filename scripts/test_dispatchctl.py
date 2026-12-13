@@ -190,3 +190,12 @@ class RetryTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("wrong or dirty checkout", result.stderr)
         self.assertNotIn("secret", result.stdout + result.stderr)
+
+    def test_dependency_revision_invalidates_evidence(self):
+        data = dict(sha=BASE, environment="local", tool="mix", check="test", scope="scripts")
+        with patch("dispatchctl.clean", return_value=dict(sha=BASE, tree=REV)), \
+                patch("dispatchctl.Path.glob", return_value=[ctl.Path("deps/example/.git")]), \
+                patch("dispatchctl.git", side_effect=[BASE, OTHER]):
+            ref = ctl.dispatch("evidence", dict(data, report="verified", exitCode=0))
+            with self.assertRaisesRegex(ValueError, "stale evidence"):
+                ctl.dispatch("reuse", dict(data, reference=ref))

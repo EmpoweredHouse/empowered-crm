@@ -90,6 +90,9 @@ def evidence(data, source):
             and factory.filled(source["report"]), "expected a passing report")
     local = {k: os.getenv(k) for k in ("MIX_ENV", "MIX_TEST_PARTITION", "MIX_DEPS_PATH",
                                       "MIX_BUILD_ROOT", "MIX_BUILD_PATH")}
+    deps = Path(local["MIX_DEPS_PATH"] or "deps")
+    local["dependencyHeads"] = {marker.parent.name: git("-C", str(marker.parent), "rev-parse", "HEAD")
+                                for marker in deps.glob("*/.git")}
     key = fingerprint([str(Path.cwd()), local, current, fields, source["report"]])
     return dict(advisory=True, sha=current["sha"], tree=current["tree"], key=key,
                 report=source["report"], exitCode=0)

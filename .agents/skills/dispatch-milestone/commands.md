@@ -46,7 +46,7 @@ with input like this, substituting the tested SHA and actual versions and refere
 To look up the same report run `python3 -B scripts/dispatchctl.py reuse` with the same
 first five fields and the entire previous output as `reference`. The fingerprint covers
 those fields, checkout path, branch, Git tree, Mix environment, build and dependency
-paths, test partition and report reference. A dirty checkout or mismatch refuses reuse.
+paths, Git dependency revisions, test partition and report reference. A dirty checkout or mismatch refuses reuse.
 Supply all relevant environment and tool versions yourself. The digest cannot authenticate
 a report or detect omitted changes. Open the report again. Reuse saves lookup work only.
 Always run required checks, independent sessions, authorization and integrated verification.
