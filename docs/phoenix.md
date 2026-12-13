@@ -542,6 +542,14 @@ Unavailable fields pause it for repair. Confirmation removes affected rules and
 empty groups, hides unavailable columns and resets an unavailable sort. Cancel
 leaves the definition intact. Reset deselects the view. A stale tab must reload.
 
+An unreadable collection pauses the list before showing records. **Use default
+list temporarily** starts a fresh query under current grants and warns that more
+records may appear. This choice lasts only in the current LiveView for that
+collection revision. Saved view actions stay off and the encrypted collection
+remains intact. **Retry saved views** reads it again and restores the selected
+view if available. A missing key, erasure, lost access or a storage failure
+does not offer this fallback.
+
 ### Temporary links
 
 [DirectorySnapshots](../lib/crm_web/directory_snapshots.ex) keeps encrypted, immutable

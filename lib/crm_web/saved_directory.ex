@@ -4,7 +4,7 @@ defmodule CrmWeb.SavedDirectory do
   alias CrmWeb.{ContractCall, Directory}
   alias CrmWeb.DirectoryControls, as: Controls
 
-  @spec read(map()) :: {:ok, map()} | :invalid
+  @spec read(map()) :: {:ok, map()} | {:unreadable, String.t()} | :invalid
   def read(a) do
     if authorized?(a), do: DirectoryViews.read(a.actor.subject, a.kind), else: :invalid
   end

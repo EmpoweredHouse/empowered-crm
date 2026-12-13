@@ -20,6 +20,27 @@ async function run(browser) {
     await page.setViewportSize({width,height:900})
     for (const kind of ["companies","people"]) {
       await page.goto(base + "/" + kind)
+      if (process.argv[3] === "recovery") {
+        await at(".phx-connected #directory-default").waitFor()
+        assert.equal(await at("#"+kind+", #views-new, [data-view-id]").count(), 0)
+        await shot(kind+"-paused-"+width)
+        const activate = async keyboard => {
+          if (keyboard) await at("#directory-default").press("Enter")
+          else await at("#directory-default").click()
+          await at("#views-off").waitFor()
+          await at("#"+kind+" tr").first().waitFor()
+          assert.equal(await at("#views-new, [data-view-id]").count(), 0)
+        }
+        await activate(true)
+        await shot(kind+"-temporary-"+width)
+        await at("#directory-retry").press("Space")
+        await at("#directory-default").waitFor()
+        assert.equal(await at("#"+kind).count(), 0)
+        await activate(false)
+        await page.reload()
+        await at(".phx-connected #directory-default").waitFor()
+        continue
+      }
       await at(".phx-connected #"+kind).waitFor()
       if (kind === "companies") {
         await at("#directory-fields").click()

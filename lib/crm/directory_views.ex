@@ -9,16 +9,13 @@ defmodule Crm.DirectoryViews do
 
   @type collection :: %{revision: String.t() | nil, selected: String.t() | nil, views: map()}
 
-  @spec read(String.t(), atom()) :: {:ok, collection()} | :invalid
+  @spec read(String.t(), atom()) :: {:ok, collection()} | {:unreadable, String.t()} | :invalid
   def read(owner, kind) do
     row = Repo.one(query(owner, kind))
 
-    with {:ok, data} <- decode(row, owner, kind),
-         true <- current?(owner, kind, data.revision) do
-      {:ok, data}
-    else
-      _ -> :invalid
-    end
+    result = decode(row, owner, kind)
+    revision = if row, do: elem(row, 0)
+    if current?(owner, kind, revision), do: result, else: :invalid
   rescue
     ArgumentError -> :invalid
   end
@@ -28,6 +25,12 @@ defmodule Crm.DirectoryViews do
   defp decode({revision, sealed}, owner, kind) do
     subject = {:workspace_member, owner}
     keys = Personal.for_reading(Repo, [subject])
+    decode_collection(keys, subject, kind, revision, sealed)
+  end
+
+  defp decode_collection(keys, _, _, _, _) when map_size(keys) == 0, do: :invalid
+
+  defp decode_collection(keys, subject, kind, revision, sealed) do
     open = Personal.opener(keys, "crm.directory_views")
 
     with {:ok, %{"version" => 1, "selected" => selected, "views" => views} = payload} <-
@@ -37,7 +40,7 @@ defmodule Crm.DirectoryViews do
          true <- Enum.all?(views, &valid?/1) do
       {:ok, %{revision: revision, selected: selected, views: views}}
     else
-      _ -> :invalid
+      _ -> {:unreadable, revision}
     end
   end
 

@@ -1,5 +1,6 @@
 defmodule CrmWeb.PrivateViewsTest do
   use CrmWeb.LiveCase
+  alias Crm.UnreadableViews
 
   test "a named view restores layout and sort without search and stays private", %{conn: conn} do
     given("crm.add_company", %{name: "North"})
@@ -310,6 +311,93 @@ defmodule CrmWeb.PrivateViewsTest do
     p |> element("#view-confirm") |> render_click()
     assert has_element?(p, "#people", "Mira")
     refute has_element?(p, "#people", "Eli")
+  end
+
+  test "a future collection pauses Companies until a temporary default is requested", %{
+    conn: conn
+  } do
+    given("crm.add_company", %{name: "North"})
+    member = signed_in(conn)
+    {:ok, v, _} = live(member, "/companies")
+    save(v, "Private")
+    future = UnreadableViews.future("member-tim", :company)
+    [revision, original] = UnreadableViews.replace("member-tim", :company, future)
+    {:ok, p, _} = live(member, "/companies")
+    assert has_element?(p, "#directory-paused")
+    refute has_element?(p, "#companies")
+    p |> element("#directory-retry") |> render_click()
+    refute has_element?(p, "#companies")
+    p |> element("#directory-default") |> render_click()
+    assert has_element?(p, "#companies", "North")
+    assert has_element?(p, "#views-off")
+    refute has_element?(p, "#views-new")
+    render_click(p, "views:new", %{})
+    render_click(p, "views:save", %{"name" => "Replacement"})
+    render_click(p, "views:all", %{})
+    p |> form("#companies-toolbar-search", q: "Nor") |> render_change()
+    assert has_element?(p, "#companies", "North")
+    assert UnreadableViews.row("member-tim", :company) == [[revision, future]]
+    {:ok, next, _} = live(member, "/companies")
+    assert has_element?(next, "#directory-paused")
+    {:ok, other, _} = live(signed_in(conn, "member-ann"), "/companies")
+    assert has_element?(other, "#views-new")
+    UnreadableViews.replace("member-tim", :company, original)
+    p |> element("#directory-retry") |> render_click()
+    assert has_element?(p, "[data-view-id][aria-pressed=true]", "Private")
+  end
+
+  test "damaged People preferences cannot restore missing grants or survive revocation and erasure",
+       %{conn: conn} do
+    given("crm.add_person", %{name: %{first_name: "Mira"}})
+    {:ok, v, _} = live(signed_in(conn), "/people")
+    save(v, "Private")
+    UnreadableViews.replace("member-tim", :person, %{"broken" => true})
+    before = UnreadableViews.row("member-tim", :person)
+    denied = signed_in(conn, "member-tim", without(["crm.page_people"]))
+    {:ok, blocked, _} = live(denied, "/people")
+    refute has_element?(blocked, "#directory-default")
+    render_click(blocked, "directory-default", %{})
+    refute has_element?(blocked, "#people")
+    member = signed_in(conn, "member-tim", without(["crm.page_companies"]))
+    {:ok, p, _} = live(member, "/people")
+    refute has_element?(p, "#people")
+    p |> element("#directory-default") |> render_click()
+    assert has_element?(p, "#people", "Mira")
+    refute has_element?(p, "#people-filter")
+
+    EhosContract.Auth.Testing.sign_out(
+      get_session(member, EhosContract.Auth.Session.session_key())
+    )
+
+    send(p.pid, :directory_access)
+    refute has_element?(p, "#people")
+    {:ok, again, _} = live(signed_in(conn), "/people")
+    again |> element("#directory-default") |> render_click()
+
+    assert {:ok, :erased} =
+             EhosContract.erase(:workspace_member, "member-tim",
+               actor: EhosContract.Actor.system(:mail_sync)
+             )
+
+    send(again.pid, :directory_access)
+    render_click(again, "directory-default", %{})
+    refute has_element?(again, "#people")
+    refute has_element?(again, "#directory-default")
+    assert UnreadableViews.row("member-tim", :person) == before
+  end
+
+  test "an unavailable key version offers no temporary list", %{conn: conn} do
+    member = signed_in(conn)
+    {:ok, v, _} = live(member, "/companies")
+    save(v, "Private")
+    [[_, sealed]] = UnreadableViews.row("member-tim", :company)
+    UnreadableViews.replace("member-tim", :company, Map.update!(sealed, "k", &(&1 + 1)))
+    {:ok, denied, _} = live(member, "/companies")
+    assert has_element?(denied, "#directory-paused")
+    refute has_element?(denied, "#directory-default")
+    refute render(denied) =~ "reopen a saved view above"
+    render_click(denied, "directory-default", %{})
+    refute has_element?(denied, "#companies")
   end
 
   defp save(v, name) do

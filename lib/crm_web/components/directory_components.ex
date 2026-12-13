@@ -13,7 +13,11 @@ defmodule CrmWeb.DirectoryComponents do
       phx-hook="Directory"
       data-panel={@panel}
     >
-      <nav :if={@saved} aria-label="Private views" class="mb-2 flex flex-wrap items-center gap-1">
+      <nav
+        :if={match?(%{names: _}, @saved)}
+        aria-label="Private views"
+        class="mb-2 flex flex-wrap items-center gap-1"
+      >
         <button :if={map_size(@saved.names) > 0} class="btn btn-sm btn-ghost" phx-click="views:all">
           {if @controls.kind == :company, do: "All companies", else: "All people"}
         </button>
@@ -68,10 +72,37 @@ defmodule CrmWeb.DirectoryComponents do
       <div :if={@paused} id="directory-paused" class="flex flex-wrap items-center gap-2" role="alert">
         <p class="mr-auto">
           <strong>List paused.</strong>
-          Check access or reset the list. If the link expired, reopen a saved view above.
+          <%= cond do %>
+            <% match?(%{temporary: false}, @saved) -> %>
+              We can’t read your saved views. The default list may show more records. Your saved views will stay unchanged.
+            <% match?(%{names: names} when map_size(names) > 0, @saved) -> %>
+              Check access or reset the list. If the link expired, reopen a saved view above.
+            <% true -> %>
+              Check your access and retry.
+          <% end %>
         </p>
         <button id="directory-retry" phx-click="directory-retry" class="btn btn-sm">Retry</button>
-        <button id="directory-reset" phx-click="directory-reset" class="btn btn-sm">Reset</button>
+        <button
+          :if={match?(%{temporary: false}, @saved)}
+          id="directory-default"
+          phx-click="directory-default"
+          class="btn btn-sm"
+        >Use default list temporarily</button>
+        <button
+          :if={!match?(%{temporary: false}, @saved)}
+          id="directory-reset"
+          phx-click="directory-reset"
+          class="btn btn-sm"
+        >Reset</button>
+      </div>
+      <div
+        :if={!@paused && match?(%{temporary: true}, @saved)}
+        id="views-off"
+        role="status"
+        class="mb-2 flex flex-wrap items-center gap-2"
+      >
+        Saved views are off for this visit.
+        <button id="directory-retry" phx-click="directory-retry" class="btn btn-sm">Retry saved views</button>
       </div>
       <div :if={!@paused} class="flex flex-wrap items-center gap-2">
         <form

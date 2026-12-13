@@ -55,10 +55,21 @@ defmodule CrmWeb.Live.DirectoryList do
       |> assign(saved: SavedDirectory.menu(data), repair: nil, view_error: false)
       |> load_page(data, a.paused or actor != a.actor)
     else
+      {:unreadable, revision} -> unreadable(socket, revision)
       _ -> pause(socket)
     end
   rescue
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
+  end
+
+  defp unreadable(%{assigns: %{saved: %{temporary: true, revision: revision}}} = socket, revision) do
+    load_page(socket, socket.assigns.saved, socket.assigns.paused)
+  end
+
+  defp unreadable(socket, revision) do
+    socket
+    |> assign(saved: %{temporary: false, revision: revision})
+    |> paused_menu(nil)
   end
 
   defp load_page(socket, data, refresh) do
@@ -167,6 +178,21 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp check(_, socket), do: {:cont, socket}
 
+  defp event(
+         "directory-default",
+         _,
+         %{assigns: %{paused: true, saved: %{temporary: false} = saved}} = socket
+       ) do
+    {:halt,
+     socket |> assign(saved: %{saved | temporary: true}) |> push_patch(to: socket.assigns.base)}
+  end
+
+  defp event("directory-default", _, socket), do: {:halt, socket}
+
+  defp event("directory-retry", _, %{assigns: %{saved: %{temporary: true}}} = socket) do
+    {:halt, socket |> assign(saved: nil) |> push_patch(to: socket.assigns.base)}
+  end
+
   defp event("directory-reset", _, %{assigns: %{saved: %{selected: id}}} = socket)
        when is_binary(id),
        do: event("views:all", %{}, socket)
@@ -239,7 +265,8 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp dispatch(_, _, socket), do: {:cont, socket}
 
-  defp view_event(_, _, %{assigns: %{saved: nil}} = socket), do: socket
+  defp view_event(_, _, %{assigns: %{saved: saved}} = socket)
+       when is_nil(saved) or is_map_key(saved, :temporary), do: socket
 
   defp view_event("cancel", _, socket),
     do: assign(socket, repair: nil, panel: nil, view_error: false)
