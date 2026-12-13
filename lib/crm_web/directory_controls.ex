@@ -11,6 +11,8 @@ defmodule CrmWeb.DirectoryControls do
     :filter,
     :company,
     :grouping,
+    :date_field,
+    :month,
     layout: "table",
     sort: "name",
     dir: "asc",
@@ -24,6 +26,7 @@ defmodule CrmWeb.DirectoryControls do
     "domain" => "Domain",
     "owner" => "Account owner",
     "added" => "Added",
+    "changed" => "Changed",
     "name" => "Name",
     "revenue" => "Annual revenue",
     "job" => "Job title",
@@ -190,10 +193,18 @@ defmodule CrmWeb.DirectoryControls do
   end
 
   @spec layout_allowed?(t(), map()) :: boolean()
-  def layout_allowed?(%{layout: "table", grouping: nil}, _), do: true
+  def layout_allowed?(%{layout: "table", grouping: nil, date_field: nil, month: nil}, _), do: true
 
-  def layout_allowed?(%{layout: "board", grouping: field}, %{grouping: field})
+  def layout_allowed?(%{layout: "board", grouping: field, date_field: nil, month: nil}, %{
+        grouping: field
+      })
       when is_binary(field), do: true
+
+  def layout_allowed?(
+        %{layout: "calendar", grouping: nil, date_field: field, month: %Date{day: 1, year: year}},
+        _
+      )
+      when field in ~w(added changed) and year in 1..9999, do: true
 
   def layout_allowed?(_, _), do: false
 

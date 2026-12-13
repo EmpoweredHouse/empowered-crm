@@ -3,7 +3,7 @@ defmodule CrmWeb.DirectoryBrowserTest do
 
   @moduletag timeout: 120_000
 
-  test "a signed-in member edits a nested filter and uses both layouts", %{conn: conn} do
+  test "a signed-in member edits a nested filter and uses all three layouts", %{conn: conn} do
     pid =
       start_supervised!(
         {Bandit, plug: CrmWeb.Endpoint, port: 0, ip: :loopback, startup_log: false}

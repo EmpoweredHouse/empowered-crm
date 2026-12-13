@@ -64,7 +64,7 @@ defmodule CrmWeb.DirectoryComponents do
       >
         <strong class="break-all">“{@saved.names[@repair]}” needs repair.</strong>
         <p>
-          Removing unavailable filters or company restrictions may show more records. We’ll hide unavailable columns and reset the sort if needed. If grouping is unavailable, we’ll return to the table.
+          Removing unavailable filters or company restrictions may show more records. We’ll hide unavailable columns and reset the sort if needed. If the grouping or calendar date is unavailable, we’ll return to the table.
         </p>
         <button id="view-confirm" phx-click="views:confirm" class="btn btn-sm">Remove unavailable fields and save</button>
         <button id="view-cancel" phx-click="views:cancel" class="btn btn-sm btn-ghost">Cancel</button>
@@ -193,7 +193,7 @@ defmodule CrmWeb.DirectoryComponents do
             )}
           </select>
         </form>
-        <div :if={@opts.grouping} role="group" aria-label="Layout" class="inline-flex gap-1">
+        <div role="group" aria-label="Layout" class="inline-flex flex-wrap gap-1">
           <button
             id="layout-table"
             class="btn btn-sm"
@@ -202,6 +202,7 @@ defmodule CrmWeb.DirectoryComponents do
             aria-pressed={to_string(@controls.layout == "table")}
           ><.icon name="hero-table-cells" class="size-4" /> Table</button>
           <button
+            :if={@opts.grouping}
             id="layout-board"
             class="btn btn-sm"
             phx-click="directory:layout"
@@ -210,6 +211,14 @@ defmodule CrmWeb.DirectoryComponents do
             aria-pressed={to_string(@controls.layout == "board")}
             aria-label={"Board by " <> Controls.label(@opts.grouping)}
           ><.icon name="hero-view-columns" class="size-4" /> Board</button>
+          <button
+            id="layout-calendar"
+            class="btn btn-sm"
+            phx-click="directory:layout"
+            phx-value-layout="calendar"
+            phx-value-date_field={@controls.date_field || "added"}
+            aria-pressed={to_string(@controls.layout == "calendar")}
+          ><.icon name="hero-calendar" class="size-4" /> Calendar</button>
         </div>
         <button
           id="directory-fields"
@@ -546,6 +555,140 @@ defmodule CrmWeb.DirectoryComponents do
     CrmWeb.CoreComponents.table(assigns)
   end
 
+  def results(%{controls: %{layout: "calendar"}} = assigns) do
+    other = Enum.sum_by(assigns.calendar.others, fn {_, rows} -> length(rows) end)
+
+    assigns =
+      assign(assigns,
+        other: other,
+        count: length(assigns.rows) - other - length(assigns.calendar.undated)
+      )
+
+    ~H"""
+    <section
+      id="directory-calendar"
+      class="directory @container text-sm"
+      aria-label="Directory calendar"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button
+            id="calendar-previous"
+            class="btn btn-sm"
+            aria-label="Previous month"
+            phx-click="directory:month"
+            phx-value-step="-1"
+            disabled={@controls.month == ~D[0001-01-01]}
+          >
+            <.icon name="hero-chevron-left" class="size-4" />
+          </button>
+          <h2 class="min-w-32 text-center font-medium" id="calendar-title">
+            {Calendar.strftime(@controls.month, "%B %Y")}
+          </h2>
+          <button
+            id="calendar-next"
+            class="btn btn-sm"
+            aria-label="Next month"
+            phx-click="directory:month"
+            phx-value-step="1"
+            disabled={@controls.month == ~D[9999-12-01]}
+          >
+            <.icon name="hero-chevron-right" class="size-4" />
+          </button>
+        </div>
+        <div role="group" aria-label="Calendar date" class="flex items-center gap-1">
+          <button
+            :for={field <- ~w(added changed)}
+            id={"calendar-" <> field}
+            class="btn btn-sm"
+            phx-click="directory:layout"
+            phx-value-layout="calendar"
+            phx-value-date_field={field}
+            aria-pressed={to_string(@controls.date_field == field)}
+          >
+            <.icon :if={@controls.date_field == field} name="hero-check" class="size-4" />
+            {Controls.label(field)}
+          </button>
+        </div>
+      </div>
+      <p class="my-3 text-xs text-fg-secondary" role="status" aria-atomic="true">
+        {Controls.label(@controls.date_field)} in UTC · Page {@controls.page} only · {Calendar.strftime(
+          @controls.month,
+          "%B %Y"
+        )} ({@count}) · Other months ({@other}) · Undated ({length(@calendar.undated)})
+      </p>
+      <section id="calendar-month" aria-labelledby="calendar-title">
+        <p
+          :if={@count == 0}
+          class="rounded-lg border border-dashed border-line-soft p-4 text-center text-fg-secondary"
+        >
+          No records this month on this page
+        </p>
+        <div
+          :if={@count > 0}
+          class="grid gap-px overflow-hidden rounded-lg border border-line-soft bg-line-soft @3xl:grid-cols-7"
+        >
+          <div
+            :for={weekday <- ~w(Mon Tue Wed Thu Fri Sat Sun)}
+            aria-hidden="true"
+            class="hidden bg-surface-2 p-2 text-xs text-fg-secondary @3xl:block"
+          >
+            {weekday}
+          </div>
+          <div
+            :for={_ <- List.duplicate(nil, Date.day_of_week(@controls.month) - 1)}
+            aria-hidden="true"
+            class="hidden bg-surface-2 @3xl:block"
+          />
+          <div
+            :for={date <- @calendar.dates}
+            class={[
+              "min-w-0 bg-surface-1 p-2 @3xl:min-h-20",
+              !Map.has_key?(@calendar.days, date) && "hidden @3xl:block"
+            ]}
+          >
+            <h3 class="text-xs font-medium text-fg-secondary">
+              <time datetime={Date.to_iso8601(date)}>
+                <span class="@3xl:sr-only">{Calendar.strftime(date, "%A, %B")} </span>{date.day}
+              </time>
+            </h3>
+            <.entries
+              rows={Map.get(@calendar.days, date, [])}
+              row_id={@row_id}
+              name={hd(@col)}
+              action={@action}
+            />
+          </div>
+          <div
+            :for={_ <- List.duplicate(nil, 7 - Date.day_of_week(@calendar.dates.last))}
+            aria-hidden="true"
+            class="hidden bg-surface-2 @3xl:block"
+          />
+        </div>
+      </section>
+      <div class="mt-4 grid gap-3 @2xl:grid-cols-2">
+        <section id="calendar-other" class="min-w-0 rounded-lg border border-line-soft p-3">
+          <h2 class="font-medium">Other months ({@other})</h2>
+          <p :if={@other == 0} class="mt-2 text-xs text-fg-secondary">No other dates on this page</p>
+          <div :for={{date, records} <- @calendar.others}>
+            <h3 class="mt-3 text-xs text-fg-secondary">
+              <time datetime={Date.to_iso8601(date)}>{Calendar.strftime(date, "%B %-d, %Y")}</time>
+            </h3>
+            <.entries rows={records} row_id={@row_id} name={hd(@col)} action={@action} />
+          </div>
+        </section>
+        <section id="calendar-undated" class="min-w-0 rounded-lg border border-line-soft p-3">
+          <h2 class="font-medium">Undated ({length(@calendar.undated)})</h2>
+          <p :if={@calendar.undated == []} class="mt-2 text-xs text-fg-secondary">
+            No undated records on this page
+          </p>
+          <.entries rows={@calendar.undated} row_id={@row_id} name={hd(@col)} action={@action} />
+        </section>
+      </div>
+    </section>
+    """
+  end
+
   def results(assigns) do
     assigns =
       assign(assigns,
@@ -620,6 +763,19 @@ defmodule CrmWeb.DirectoryComponents do
         </section>
       </div>
     </div>
+    """
+  end
+
+  defp entries(assigns) do
+    ~H"""
+    <article
+      :for={row <- @rows}
+      id={@row_id.(row)}
+      class="mt-1 rounded-md bg-surface-2 p-1.5 text-xs hover:bg-surface-3 [&_a]:max-w-full [&_a]:rounded-sm"
+    >
+      {render_slot(@name, row)}
+      <div :if={@action != []} class="mt-1 flex flex-wrap gap-1">{render_slot(@action, row)}</div>
+    </article>
     """
   end
 

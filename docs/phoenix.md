@@ -530,6 +530,22 @@ other groups. Cards use the table’s preview links and trash controls.
 The [signed-in board tests](../test/crm_web/live/directory_board_test.exs)
 compare membership across pages and exercise access loss and repair.
 
+### Directory calendars
+
+Calendar uses the same page, filters, preview and trash actions as Table.
+**Added** and **Changed** group records by UTC day. Previous and Next move one
+month without changing the page. A narrow panel shows an agenda of occupied days.
+Other months lists the remaining dated records, and Undated keeps records with a
+missing timestamp. Counts describe only this page. Records on a day keep page order.
+
+People already includes both dates. For Companies, only Changed needs an extra
+read. [DirectoryCalendar](../lib/crm_web/directory_calendar.ex) checks the current
+session and reads each visible company by ID, at most 25 per page load. It keeps
+only the UTC day from the detail lookup. A refusal, missing record, mismatched
+ID or trash state, or invalid timestamp clears the calendar and preview. Retry
+checks access again. The [calendar tests](../test/crm_web/live/directory_calendar_test.exs)
+cover these checks, UTC boundaries, paging and private views.
+
 ## Private directory views
 
 [DirectoryViews](../lib/crm/directory_views.ex) stores one encrypted collection for
@@ -551,7 +567,9 @@ credentials, grants, previews, row selections or search terms belong to a defini
 private view at page one on a fresh visit.
 Save captures applied rules, columns, layout, company selection, trash and
 sort. Table definitions keep version 1. Version 2 adds the board grouping field.
-If the grouping becomes unavailable, confirmed repair switches to Table.
+Version 3 stores the calendar date field. The month lives only in the temporary
+link. A fresh calendar opens on the current UTC month. If the grouping or date
+field becomes unavailable, confirmed repair switches to Table.
 A restore validates the full tree and runs current authorized queries for
 records and company labels. A missing company pauses the list until recovery.
 Unavailable fields pause it for repair. Confirmation removes affected rules and
