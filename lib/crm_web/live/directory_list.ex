@@ -104,10 +104,15 @@ defmodule CrmWeb.Live.DirectoryList do
         issue: nil
       )
       |> socket.view.preview(params["preview"])
+      |> confirm_viewer(actor)
     else
       :repair -> paused_menu(socket, data.selected)
       _ -> paused_menu(socket, nil)
     end
+  end
+
+  defp confirm_viewer(socket, actor) do
+    if fresh(socket) == {:ok, actor}, do: socket, else: pause(socket)
   end
 
   defp paused_menu(socket, repair) do

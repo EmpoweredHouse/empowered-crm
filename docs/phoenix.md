@@ -516,6 +516,25 @@ company controls on a fresh list. If an existing selection depends on lost
 access, the list pauses. Retry reads the same selection with current permissions.
 Reset deliberately returns to the default list. Neither action repeats a command.
 
+### People preview
+
+[PersonPreview](../lib/crm_web/person_preview.ex) reads ownership once per distinct person
+on the page and in the preview (at most 26). One active-person batch supplies the
+viewer’s [last contact and import coverage](data-model.md#rules-worth-knowing).
+A visible date can coexist with unavailable coverage. Only a successful ownership
+lookup with no owner means unassigned. Refresh replaces the details under current
+grants. These fields never enter saved definitions or change page membership.
+
+Only an active, unerased person’s explicit Point of contact relationships appear.
+The [query](../lib/crm/opportunities/opportunities_of_person.ex) requires unrestricted
+member permission for the query and both list and find grants for people and
+opportunities. It excludes trash at every stage. Pages hold 25 rows in ascending
+name order, null names last, then ascending opportunity ID. Omitting the page
+selects 1. Integers outside 1–1,000 return no rows and malformed pages return 422.
+Changing people resets opportunity paging. Close and Escape return to the opening
+name link or a safe directory control for a direct visit. Check all layouts with
+`mix test integration/person_preview_browser_test.exs` after building assets.
+
 ### Directory boards
 
 Table and Board use the same authorized page. Switching keeps the applied search,

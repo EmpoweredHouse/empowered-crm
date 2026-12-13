@@ -64,15 +64,19 @@ defmodule CrmWeb.DirectoryCalendarTest do
     member = signed_in(conn, "member-tim", without(["crm.page_companies"]))
     offset = %{~U[2024-03-01 00:30:00Z] | utc_offset: 3600, time_zone: "Etc/GMT-1"}
 
-    Hammox.stub(RecordQueryMock, :read, fn actor, "crm.page_people", params ->
-      {:ok, [a, b, c]} = RecordQueryImpl.read(actor, "crm.page_people", params)
+    Hammox.stub(RecordQueryMock, :read, fn
+      actor, "crm.page_people", params ->
+        {:ok, [a, b, c]} = RecordQueryImpl.read(actor, "crm.page_people", params)
 
-      {:ok,
-       [
-         %{a | changed_at: offset},
-         %{b | changed_at: ~U[2024-03-01 00:00:00Z]},
-         %{c | changed_at: nil}
-       ]}
+        {:ok,
+         [
+           %{a | changed_at: offset},
+           %{b | changed_at: ~U[2024-03-01 00:00:00Z]},
+           %{c | changed_at: nil}
+         ]}
+
+      actor, name, params ->
+        RecordQueryImpl.read(actor, name, params)
     end)
 
     {:ok, v, _} = live(member, month_link(member, ~D[2024-02-01]))

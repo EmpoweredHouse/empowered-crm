@@ -194,6 +194,28 @@ defmodule Crm.Contracts.Opportunities do
     )
   end
 
+  read_model :person_opportunity_rows, "Opportunities naming a person as point of contact",
+    projects: [] do
+    field(:opportunity_id, {:id, :opportunity})
+    field(:name, :string, optional: true)
+    field(:stage, :opportunity_stage)
+  end
+
+  query :opportunities_of_person, "Opportunities where this person is the point of contact",
+    reads: :person_opportunity_rows,
+    by: :member,
+    source: "GRO-88 v1",
+    description: """
+    Require an active, unerased person and unrestricted grants for this query,
+    crm.list_people, crm.find_person, crm.list_opportunities and crm.find_opportunity.
+    Include only opportunities explicitly naming this person as point of contact.
+    A shared company alone never qualifies. Include all stages and exclude the trash.
+    Return up to 25 opportunities per page, ordered by name then opportunity ID.
+    """ do
+    param(:person_id, {:id, :person})
+    param(:page, :integer, optional: true, label: "Page number from 1 to 1,000, default 1")
+  end
+
   query :list_opportunities, "Opportunities, by name",
     reads: :opportunities,
     by: [:member, :workflow] do

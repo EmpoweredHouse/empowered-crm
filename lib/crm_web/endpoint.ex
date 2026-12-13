@@ -70,11 +70,22 @@ defmodule CrmWeb.Endpoint do
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
+  plug :protect_person_params
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options
   plug CrmWeb.WorkspaceViewAccess
   plug CrmWeb.Router
+
+  # Phoenix logs merged params after parsing. EHOS reads the original query_params.
+  defp protect_person_params(%{path_info: [api, queries, name | _]} = conn, _) do
+    if Enum.map([api, queries, name], &URI.decode/1) ==
+         ~w(api queries crm.opportunities_of_person),
+       do: %{conn | params: %{}},
+       else: conn
+  end
+
+  defp protect_person_params(conn, _), do: conn
 
   # Directory searches and pages read scalar parameters. Other queries can need the original string
   # to recover repeated values, so only discard the raw copy here.
@@ -101,7 +112,7 @@ defmodule CrmWeb.Endpoint do
         protect_contacts(Plug.Conn.fetch_query_params(conn))
 
       {"api", "queries", name}
-      when name in ~w(crm.find_account_context crm.search_companies crm.page_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities) ->
+      when name in ~w(crm.find_account_context crm.search_companies crm.page_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities crm.opportunities_of_person) ->
         %{Plug.Conn.fetch_query_params(conn) | query_string: ""}
 
       _ ->
