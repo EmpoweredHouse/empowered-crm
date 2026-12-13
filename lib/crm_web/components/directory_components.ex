@@ -3,6 +3,9 @@ defmodule CrmWeb.DirectoryComponents do
   use CrmWeb, :html
   alias CrmWeb.DirectoryControls, as: Controls
 
+  defp workspace_name(view),
+    do: "View " <> String.upcase(String.slice(view.workspace_view_id, 0, 8))
+
   @spec controls(map()) :: Phoenix.LiveView.Rendered.t()
   def controls(assigns) do
     ~H"""
@@ -13,6 +16,104 @@ defmodule CrmWeb.DirectoryComponents do
       phx-hook="Directory"
       data-panel={@panel}
     >
+      <div :if={match?(%{names: _}, @saved)} class="mb-2 flex flex-wrap items-center gap-2">
+        <button
+          id="workspace-menu"
+          class="btn btn-sm btn-ghost"
+          phx-click="workspace:menu"
+          aria-expanded={to_string(!is_nil(@shared))}
+        >
+          <.icon name="hero-user-group" class="size-4" /> Workspace views
+        </button>
+        <span :if={@controls.workspace} class="text-sm" id="workspace-current">
+          {workspace_name(@controls.workspace)} · revision {@controls.workspace.revision}
+        </span>
+      </div>
+      <section
+        :if={@shared}
+        id="workspace-views"
+        aria-label="Workspace views"
+        class="mb-3 space-y-2 rounded-lg border border-line-soft bg-surface-3 p-3 text-sm"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            :for={view <- @shared.views}
+            :if={@shared.open}
+            class="btn btn-sm"
+            phx-click="workspace:open"
+            phx-value-id={view.workspace_view_id}
+            aria-pressed={to_string(@controls.workspace == view)}
+          >
+            {workspace_name(view)} · v{view.revision}
+          </button>
+          <button
+            :if={@shared.page > 1}
+            class="btn btn-sm"
+            phx-click="workspace:page"
+            phx-value-step="-1"
+          >Previous views</button>
+          <button :if={@shared.more} class="btn btn-sm" phx-click="workspace:page" phx-value-step="1">More views</button>
+          <button
+            :if={@shared.publish && !@paused}
+            id="workspace-publish"
+            class="btn btn-sm btn-primary"
+            phx-click="workspace:publish"
+          >Publish current view</button>
+        </div>
+        <p>Everyone opens these views with their own permissions. Layouts stay personal.</p>
+        <div
+          :for={target <- @shared.targets}
+          :if={!@controls.workspace || @controls.workspace == target}
+          class="flex flex-wrap items-center gap-2"
+        >
+          <span>Your {workspace_name(target)} · v{target.revision}</span>
+          <button
+            :if={@shared.revise && !@paused}
+            class="btn btn-sm"
+            phx-click="workspace:revise"
+            phx-value-id={target.workspace_view_id}
+          >
+            {if @controls.workspace, do: "Update shared view", else: "Replace with current view"}
+          </button>
+          <button
+            :if={@shared.withdraw}
+            class="btn btn-sm btn-ghost"
+            phx-click="workspace:withdraw"
+            phx-value-id={target.workspace_view_id}
+          >Withdraw</button>
+        </div>
+        <form
+          :if={@submission}
+          id="workspace-review"
+          phx-change="workspace:recover"
+          phx-submit="workspace:confirm"
+          class="space-y-2"
+        >
+          <input type="hidden" name="submission" value={@submission.token} />
+          <p role="status">
+            <%= case @submission.operation do %>
+              <% "publish" -> %>
+                Share the current columns, sort and missing-field filters with the workspace?
+              <% "revise" -> %>
+                Replace the entire definition with the current columns, sort and filters? Removing restrictions may show more records to everyone who opens it.
+              <% "withdraw" -> %>
+                Permanently withdraw this view for everyone? This cannot be undone.
+            <% end %>
+          </p>
+          <button id="workspace-confirm" class="btn btn-sm btn-primary" type="submit">{if @shared_error,
+            do: "Retry original submission",
+            else:
+              %{
+                "publish" => "Publish view",
+                "revise" => "Confirm replacement",
+                "withdraw" => "Withdraw permanently"
+              }[@submission.operation]}</button>
+          <button type="button" class="btn btn-sm" phx-click="workspace:cancel">Cancel</button>
+        </form>
+        <p :if={@shared_error} role="alert">
+          Couldn’t confirm this change. Check your access and the latest revision. Only active records with no search, company selection or literal values can be shared. Apply any unfinished filters first.
+        </p>
+      </section>
       <nav
         :if={match?(%{names: _}, @saved)}
         aria-label="Private views"

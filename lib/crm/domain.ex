@@ -311,6 +311,10 @@ defmodule Crm.Domain do
     label: "Category"
   )
 
+  value(:workspace_view_kind, {:enum, [company: "Companies", person: "People"]},
+    label: "Directory of a workspace view"
+  )
+
   value(:widget_kind, {:enum, [number: "Number", bar: "Bars", table: "Table"]},
     label: "Kind of widget"
   )

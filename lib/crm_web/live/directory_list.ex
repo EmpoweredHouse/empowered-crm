@@ -10,7 +10,8 @@ defmodule CrmWeb.Live.DirectoryList do
     DirectoryControls,
     DirectorySnapshots,
     Navigation,
-    SavedDirectory
+    SavedDirectory,
+    WorkspaceDirectory
   }
 
   @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -25,6 +26,9 @@ defmodule CrmWeb.Live.DirectoryList do
     |> assign(
       kind: kind,
       base: path,
+      shared: nil,
+      submission: nil,
+      shared_error: false,
       saved: nil,
       repair: nil,
       view_error: false,
@@ -78,12 +82,17 @@ defmodule CrmWeb.Live.DirectoryList do
 
     with {:ok, params} <- a.request,
          {:ok, c} <- SavedDirectory.resolve(a, data, params),
+         true <- WorkspaceDirectory.current?(a, c),
          {:ok, page} <- Directory.load(a.session, actor, c),
+         true <- WorkspaceDirectory.current?(a, c),
          true <- SavedDirectory.current?(a) do
       socket
       |> refresh_favorites(refresh)
       |> assign(page)
       |> assign(
+        shared: if(c.workspace, do: WorkspaceDirectory.menu(a, 1)),
+        submission: nil,
+        shared_error: false,
         params: Map.take(params, ~w(view trash)),
         paused: false,
         search_error: false,
@@ -145,6 +154,9 @@ defmodule CrmWeb.Live.DirectoryList do
 
     socket
     |> assign(
+      shared: nil,
+      submission: nil,
+      shared_error: false,
       saved: nil,
       repair: nil,
       view_error: false,
@@ -174,10 +186,18 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp check(:directory_access, socket) do
     schedule_check()
-    {:halt, if(valid?(socket), do: socket, else: invalidate(socket))}
+    {:halt, if(valid?(socket), do: refresh_shared(socket), else: invalidate(socket))}
   end
 
   defp check(_, socket), do: {:cont, socket}
+
+  defp refresh_shared(%{assigns: %{shared: nil}} = socket), do: socket
+
+  defp refresh_shared(socket) do
+    assign(socket, :shared, WorkspaceDirectory.menu(socket.assigns, socket.assigns.shared.page))
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
+  end
 
   defp event(
          "directory-default",
@@ -193,6 +213,16 @@ defmodule CrmWeb.Live.DirectoryList do
   defp event("directory-retry", _, %{assigns: %{saved: %{temporary: true}}} = socket) do
     {:halt, socket |> assign(saved: nil) |> push_patch(to: socket.assigns.base)}
   end
+
+  defp event(
+         "directory-reset",
+         _,
+         %{assigns: %{paused: true, request: {:ok, %{"view" => _}}}} = socket
+       ),
+       do: {:halt, push_patch(socket, to: socket.assigns.base)}
+
+  defp event("directory-reset", _, %{assigns: %{controls: %{workspace: %{}}}} = socket),
+    do: {:halt, push_patch(socket, to: socket.assigns.base)}
 
   defp event("directory-reset", _, %{assigns: %{saved: %{selected: id}}} = socket)
        when is_binary(id),
@@ -229,7 +259,13 @@ defmodule CrmWeb.Live.DirectoryList do
 
     (not Map.has_key?(params, "view") or
        Directory.resolve(a.session, actor, a.kind, params) == {:ok, a.controls}) and
-      Directory.options(a.kind, actor) == a.opts
+      Directory.options(a.kind, actor) == a.opts and WorkspaceDirectory.current?(a, a.controls)
+  end
+
+  defp dispatch("workspace:" <> action, params, socket) do
+    {:halt, workspace(action, params, socket)}
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> {:halt, pause(socket)}
   end
 
   defp dispatch("views:" <> action, params, socket) do
@@ -265,6 +301,81 @@ defmodule CrmWeb.Live.DirectoryList do
   end
 
   defp dispatch(_, _, socket), do: {:cont, socket}
+
+  defp workspace("menu", _, socket) do
+    a = socket.assigns
+
+    assign(socket,
+      shared: if(is_nil(a.shared), do: WorkspaceDirectory.menu(a, 1)),
+      submission: nil,
+      shared_error: false
+    )
+  end
+
+  defp workspace("page", %{"step" => step}, %{assigns: %{shared: %{page: page}}} = socket)
+       when step in ["1", "-1"] do
+    next = page + String.to_integer(step)
+
+    if next in 1..1000,
+      do: assign(socket, shared: WorkspaceDirectory.menu(socket.assigns, next), submission: nil),
+      else: socket
+  end
+
+  defp workspace("open", %{"id" => id}, socket) when is_binary(id), do: open_shared(socket, id)
+
+  defp workspace("cancel", _, socket), do: assign(socket, submission: nil, shared_error: false)
+
+  defp workspace("recover", %{"submission" => token}, socket) do
+    a = socket.assigns
+
+    case WorkspaceDirectory.recover(a, token) do
+      {:ok, state} ->
+        assign(socket,
+          shared: WorkspaceDirectory.menu(a, 1),
+          submission: %{token: token, operation: state.operation}
+        )
+
+      _ ->
+        invalidate(socket)
+    end
+  end
+
+  defp workspace(
+         "confirm",
+         %{"submission" => token},
+         %{assigns: %{submission: %{token: token}}} = socket
+       ) do
+    case WorkspaceDirectory.submit(socket.assigns, token) do
+      :withdrawn ->
+        socket
+        |> pause()
+        |> put_flash(:info, "Workspace view withdrawn.")
+        |> push_patch(to: socket.assigns.base)
+
+      {:ok, id} ->
+        open_shared(socket, id)
+
+      _ ->
+        if valid?(socket), do: assign(socket, shared_error: true), else: invalidate(socket)
+    end
+  end
+
+  defp workspace(op, params, %{assigns: %{shared: %{}}} = socket)
+       when op in ~w(publish revise withdraw) do
+    case WorkspaceDirectory.prepare(socket.assigns, op, params["id"]) do
+      {:ok, submission} -> assign(socket, submission: submission, shared_error: false)
+      _ -> assign(socket, submission: nil, shared_error: true)
+    end
+  end
+
+  defp workspace(_, _, socket), do: invalidate(socket)
+
+  defp open_shared(socket, id) do
+    case WorkspaceDirectory.open(socket.assigns, id) do
+      {:ok, c} -> patch(assign(socket, :opts, Directory.options(c.kind, socket.assigns.actor)), c)
+      _ -> invalidate(socket)
+    end
+  end
 
   defp view_event(_, _, %{assigns: %{saved: saved}} = socket)
        when is_nil(saved) or is_map_key(saved, :temporary), do: socket

@@ -64,9 +64,17 @@ defmodule CrmWeb.SearchTraceTest do
              "kind=#{kind}&record_ids=#{marker}&record_ids=other"}
           end
 
+        workspace = [
+          {"/api/queries/crm.find_workspace_view", auth, 200, "workspace_view_id=" <> marker},
+          {"/api/queries/crm.find_workspace_view", "", 401, "workspace_view_id=" <> marker},
+          {"/api/queries/crm.list_workspace_views", auth, 422, "kind=" <> marker}
+        ]
+
         unrelated = {"/api/queries/crm.list_tasks", auth, 200, "status=todo&status=done"}
 
-        for {path, headers, expected, target} <- [unrelated | contacts ++ pages ++ paths] do
+        for {path, headers, expected, target} <- [
+              unrelated | workspace ++ contacts ++ pages ++ paths
+            ] do
           status = request(port, path <> "?" <> target, headers)
           assert status == expected, "Unexpected HTTP #{status} on #{path}, expected #{expected}"
           {path, status}

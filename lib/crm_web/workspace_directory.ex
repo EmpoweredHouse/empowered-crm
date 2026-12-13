@@ -1,0 +1,215 @@
+defmodule CrmWeb.WorkspaceDirectory do
+  @moduledoc "Apply a current shared definition to personal display choices. Never copy a result."
+  alias CrmWeb.{ContractCall, DirectoryControls, Endpoint}
+  alias Crm.WorkspaceViews.Definition
+  @salt "workspace view submission v1"
+  @find "crm.find_workspace_view"
+  @list "crm.list_workspace_views"
+
+  @spec menu(map(), pos_integer()) :: map()
+  def menu(a, page) do
+    actor = a.actor
+
+    rows =
+      if ContractCall.can?(actor, @list),
+        do: ContractCall.rows(a.session, @list, %{kind: a.kind, page: page, page_size: 10}),
+        else: []
+
+    targets = Crm.WorkspaceViews.targets(actor, a.kind, page)
+
+    %{
+      page: page,
+      more: page < 1000 and (length(rows) == 10 or length(targets) == 10),
+      views: Enum.map(rows, &Map.take(&1, [:workspace_view_id, :revision])),
+      targets: targets,
+      open: ContractCall.can?(actor, @find),
+      publish: can?(actor, "publish"),
+      revise: can?(actor, "revise"),
+      withdraw: can?(actor, "withdraw")
+    }
+  end
+
+  defp can?(actor, operation),
+    do:
+      Crm.Authorizer.permits?(
+        actor,
+        Crm.Contracts.WorkspaceDirectoryViews,
+        "workspace_view_id",
+        ["crm.#{operation}_workspace_view"],
+        :command
+      )
+
+  @spec current?(map(), struct()) :: boolean()
+  def current?(_, %{workspace: nil}), do: true
+
+  def current?(a, %{workspace: %{workspace_view_id: id, revision: rev}}) do
+    match?(%{revision: ^rev}, find(a, id))
+  end
+
+  defp find(a, id) do
+    with {:ok, actor} when actor == a.actor <- ContractCall.actor(a.session),
+         {:ok, %{kind: kind} = row} when kind == a.kind <-
+           ContractCall.query(actor, @find, %{workspace_view_id: id}) do
+      row
+    else
+      _ -> nil
+    end
+  end
+
+  @spec open(map(), String.t()) :: {:ok, struct()} | :invalid
+  def open(a, id) do
+    with %{definition: json} = row <- find(a, id),
+         {:ok, d} <- Jason.decode(json) do
+      c = a.controls
+
+      filter =
+        case d["filter"] do
+          %{"field" => _} = leaf -> filter_node(%{"and" => [leaf]})
+          tree -> filter_node(tree)
+        end
+
+      {:ok,
+       %DirectoryControls{
+         kind: a.kind,
+         workspace: Map.take(row, [:workspace_view_id, :revision]),
+         layout: c.layout,
+         grouping: c.grouping,
+         date_field: c.date_field,
+         month: c.month,
+         columns: d["columns"],
+         sort: d["sort"],
+         dir: d["dir"],
+         filter: filter
+       }}
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp filter_node(nil), do: nil
+
+  defp filter_node(%{"field" => field}),
+    do: %{id: Ecto.UUID.generate(), field: field, op: "unknown", value: "", currency: ""}
+
+  defp filter_node(group) do
+    [{join, children}] = Map.to_list(group)
+    %{id: Ecto.UUID.generate(), join: join, children: Enum.map(children, &filter_node/1)}
+  end
+
+  @spec prepare(map(), String.t(), String.t() | nil) :: {:ok, map()} | :invalid
+  def prepare(a, op, id) when op in ~w(publish revise withdraw) do
+    with {:ok, actor} when actor == a.actor <- ContractCall.actor(a.session),
+         true <- can?(actor, op),
+         {:ok, input} <- input(a, op, id) do
+      state = %{
+        subject: actor.subject,
+        kind: a.kind,
+        operation: op,
+        input: input,
+        key: Ecto.UUID.generate()
+      }
+
+      {:ok, %{operation: op, token: Phoenix.Token.encrypt(Endpoint, @salt, state, max_age: 1800)}}
+    else
+      _ -> :invalid
+    end
+  end
+
+  def prepare(_, _, _), do: :invalid
+
+  defp input(a, "publish", _) do
+    with {:ok, json} <- encode(a), do: {:ok, %{kind: a.kind, definition: json}}
+  end
+
+  defp input(a, op, id) do
+    with %{revision: rev} <- Enum.find(a.shared.targets, &(&1.workspace_view_id == id)),
+         true <-
+           is_nil(a.controls.workspace) or
+             a.controls.workspace == %{workspace_view_id: id, revision: rev} do
+      params = %{workspace_view_id: id, expected_revision: rev}
+
+      if op == "withdraw" do
+        {:ok, params}
+      else
+        with {:ok, json} <- encode(a), do: {:ok, Map.put(params, :definition, json)}
+      end
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp encode(
+         %{controls: %{q: "", company: nil, trash: false} = c, draft: nil, paused: false} = a
+       ) do
+    with {:ok, params} <- DirectoryControls.query(c, a.opts),
+         json =
+           Jason.encode!(%{
+             "version" => 1,
+             "columns" => c.columns,
+             "filter" => params.filter && Jason.decode!(params.filter),
+             "sort" => c.sort,
+             "dir" => c.dir
+           }),
+         true <- Definition.available?(a.actor, a.kind, json) do
+      {:ok, json}
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp encode(_), do: :invalid
+
+  @spec recover(map(), String.t()) :: {:ok, map()} | :invalid
+  def recover(a, token) when is_binary(token) do
+    with {:ok, actor} when actor == a.actor <- ContractCall.actor(a.session),
+         {:ok, state} <- Phoenix.Token.decrypt(Endpoint, @salt, token, max_age: 1800),
+         true <-
+           state.subject == actor.subject and state.kind == a.kind and
+             can?(actor, state.operation),
+         true <-
+           state.operation == "withdraw" or
+             (Crm.DirectoryViews.active?(actor.subject) and
+                Definition.available?(actor, a.kind, state.input.definition)) do
+      {:ok, state}
+    else
+      _ -> :invalid
+    end
+  end
+
+  def recover(_, _), do: :invalid
+
+  @spec submit(map(), String.t()) :: {:ok, String.t()} | :withdrawn | :invalid
+  def submit(a, token) do
+    with {:ok, state} <- recover(a, token),
+         name = "crm.#{state.operation}_workspace_view",
+         {:ok, receipt} <- ContractCall.command(a.actor, name, state.input, state.key),
+         [event] <- receipt.events,
+         true <-
+           event.author_id == state.subject and event.kind == state.kind and
+             event.revision == Map.get(state.input, :expected_revision, 0) + 1,
+         true <-
+           event.workspace_view_id ==
+             Map.get(state.input, :workspace_view_id, event.workspace_view_id),
+         true <- state.operation == "withdraw" or event.definition == state.input.definition,
+         {:ok, actor} when actor == a.actor <- ContractCall.actor(a.session) do
+      confirmed(a, state, event)
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp confirmed(a, %{operation: "withdraw"}, event) do
+    if is_nil(find(a, event.workspace_view_id)), do: :withdrawn, else: :invalid
+  end
+
+  defp confirmed(a, _, event) do
+    case find(a, event.workspace_view_id) do
+      %{revision: rev, definition: json, author_id: owner}
+      when rev == event.revision and json == event.definition and owner == event.author_id ->
+        {:ok, event.workspace_view_id}
+
+      _ ->
+        :invalid
+    end
+  end
+end

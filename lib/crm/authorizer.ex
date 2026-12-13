@@ -10,6 +10,9 @@ defmodule Crm.Authorizer do
 
   @impl true
   @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
+  def authorize(actor, %{contract: Crm.Contracts.WorkspaceDirectoryViews} = request),
+    do: check(actor, request, "workspace_view_id", Model.capabilities(request.contract))
+
   def authorize(actor, %{capability: capability} = request)
       when capability in ~w(crm.claim_person_ownership crm.release_person_ownership),
       do: check(actor, request, "person_id", Model.capabilities(request.contract))
@@ -64,13 +67,17 @@ defmodule Crm.Authorizer do
     do: permits?(actor, Crm.Contracts.People, "person_id", ~w(crm.list_people crm.find_person))
 
   @spec permits?(Actor.t(), module(), String.t(), [String.t()]) :: boolean()
-  def permits?(actor, contract, dimension, capabilities) do
+  def permits?(actor, contract, dimension, capabilities),
+    do: permits?(actor, contract, dimension, capabilities, :query)
+
+  @spec permits?(Actor.t(), module(), String.t(), [String.t()], :query | :command) :: boolean()
+  def permits?(actor, contract, dimension, capabilities, kind) do
     model = Model.fetch(contract)
     declared = Model.capabilities(contract)
 
     Enum.all?(capabilities, fn capability ->
       request = %Authorizer.Request{
-        kind: :query,
+        kind: kind,
         capability: capability,
         contract: contract,
         contract_id: model.id,

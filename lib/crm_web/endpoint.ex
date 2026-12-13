@@ -73,12 +73,26 @@ defmodule CrmWeb.Endpoint do
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options
+  plug CrmWeb.WorkspaceViewAccess
   plug CrmWeb.Router
 
   # Directory searches and pages read scalar parameters. Other queries can need the original string
   # to recover repeated values, so only discard the raw copy here.
   defp protect_directory_search(%{path_info: [api, queries, name | _]} = conn, _opts) do
     case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
+      {"api", "queries", name}
+      when name in ~w(crm.list_workspace_views crm.find_workspace_view) ->
+        parsed = Plug.Conn.fetch_query_params(conn)
+
+        ambiguous =
+          Enum.count(URI.query_decoder(conn.query_string)) != map_size(parsed.query_params)
+
+        Plug.Conn.put_private(
+          %{parsed | query_string: ""},
+          :ambiguous_workspace_params,
+          ambiguous
+        )
+
       {"api", "queries", "crm.last_contacts"} ->
         protect_contacts(Plug.Conn.fetch_query_params(conn))
 

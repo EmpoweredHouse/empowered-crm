@@ -74,6 +74,107 @@ defmodule Crm.DeclarationFixtures do
     }
   end
 
+  @company ~s|{"columns":["name","domain"],"dir":"asc","filter":{"field":"domain_name","op":"unknown"},"sort":"name","version":1}|
+  @people ~s|{"columns":["name","job"],"dir":"asc","filter":{"field":"job_title","op":"unknown"},"sort":"name","version":1}|
+  @publication %{kind: "company", definition: @company}
+  @company_reads ~w(crm.page_companies crm.list_companies crm.find_company)
+
+  def requests("publish_workspace_view", _) do
+    literal = String.replace(@company, ~s|"op":"unknown"|, ~s|"op":"eq","value":"Private"|)
+
+    %{
+      success: @publication,
+      rejection: %{},
+      refusals: %{
+        "workspace_view_definition_is_safe" => %{@publication | definition: literal},
+        "workspace_view_definition_is_available" => %{
+          @publication
+          | definition: String.replace(@company, "domain_name", "job_title")
+        }
+      }
+    }
+  end
+
+  def requests("revise_workspace_view", token) do
+    foreign = member("other-publisher") |> published()
+    withdrawn = published(token)
+    accepted(command(token, "crm.withdraw_workspace_view", withdrawn))
+
+    %{
+      success: revision(published(token)),
+      rejection: %{},
+      refusals: %{
+        "workspace_view_author_only" => revision(foreign),
+        "workspace_view_is_active" => revision(%{withdrawn | expected_revision: 2})
+      }
+    }
+  end
+
+  def requests("withdraw_workspace_view", token) do
+    stale = published(token)
+    accepted(command(token, "crm.revise_workspace_view", revision(stale)))
+
+    %{
+      success: published(token),
+      rejection: %{},
+      refusals: %{"workspace_view_revision_is_current" => stale}
+    }
+  end
+
+  def requests("find_workspace_view", token) do
+    id = published(token).workspace_view_id
+
+    %{
+      success: %{workspace_view_id: id},
+      read_grants: @company_reads,
+      expected: expected_view(id, @publication)
+    }
+  end
+
+  def requests("list_workspace_views", token) do
+    views =
+      for dir <- ["asc", "desc"] do
+        publication = %{kind: "person", definition: String.replace(@people, "asc", dir)}
+        id = create(token, "crm.publish_workspace_view", publication, "workspace_view_id")
+        expected_view(id, publication)
+      end
+
+    %{
+      success: %{kind: "person", page: 1, page_size: 25},
+      read_grants: ~w(crm.page_people crm.list_people crm.find_person),
+      expected: views
+    }
+  end
+
+  defp expected_view(id, pub) do
+    import Ecto.Query
+
+    at =
+      Crm.Repo.one!(
+        from e in EhosContract.Event,
+          where: fragment("?->>'workspace_view_id' = ?", e.payload, ^id),
+          select: e.occurred_at
+      )
+
+    %{
+      "workspace_view_id" => id,
+      "revision" => 1,
+      "author_id" => "declaration-member",
+      "kind" => pub.kind,
+      "definition" => pub.definition,
+      "changed_at" => DateTime.to_iso8601(at)
+    }
+  end
+
+  defp published(token),
+    do: %{
+      workspace_view_id:
+        create(token, "crm.publish_workspace_view", @publication, "workspace_view_id"),
+      expected_revision: 1
+    }
+
+  defp revision(params), do: Map.put(params, :definition, String.replace(@company, "asc", "desc"))
+
   defp person(token), do: %{person_id: create(token, "crm.add_person", %{}, "person_id")}
 
   defp claimed(token, subject) do

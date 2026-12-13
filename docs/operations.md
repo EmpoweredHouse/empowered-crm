@@ -288,3 +288,45 @@ Use fresh disposable test partitions for the synthetic checks. Run
 For the [two-release drill](#disposable-checks), follow the same phase sequence
 with `MIX_TEST_PARTITION=gro74upgrade1`, the release before person ownership,
 and the new release's `integration/person_ownership_upgrade.exs` as the probe.
+
+## Workspace directory definitions
+
+The [v1 contract](../lib/crm/contracts/workspace_directory_views.ex) keeps a
+publication separate from private preferences. The [validator](../lib/crm/workspace_views/definition.ex)
+requires canonical compact JSON with exactly the keys columns, dir, filter, sort
+and version, in that order. A null filter means no constraints. A tree follows
+the directory bounds and accepts only value-free unknown tests. A recognized
+field outside the chosen directory is unavailable. An unknown key is unsafe.
+
+The catalogue orders generated IDs, filters by viewer access before pagination
+and returns at most 100 definitions per page, through page 1,000. A restricted
+viewer gets the same refusal for an absent ID as for an inaccessible one.
+The authenticated [endpoint check](../lib/crm_web/workspace_view_access.ex)
+adds this refusal because unscoped authorization lacks query inputs. The query
+handlers enforce the dependencies again. API clients keep the original input
+for an idempotency key and reload the current authorized state after a duplicate
+receipt. EHOS can return that receipt even if the caller changed the input.
+See [recovery and retention](#workspace-view-recovery).
+
+## Workspace view recovery
+
+Migrate before starting the new release. The additive table and its author index
+are unused by the previous release. Keep them during a code rollback. During a
+projection rebuild, reads hide incomplete rows. Use the normal EHOS subscription
+rebuild for the [workspace projection](../lib/crm/workspace_views.ex) and check
+that it catches up before asking a member to retry. Never edit a row to fix access.
+
+The event log and current projection seal definitions with the workspace member’s
+key. Losing editing rights leaves the publication available to permitted viewers.
+Withdrawal removes the current row permanently. Erasing the author removes the
+author’s rows in the same transaction and destroys access to every historical
+definition. Replay skips erased values. The audit trail retains opaque IDs, kind,
+revision, action and time. A missing key without recorded erasure needs key-store
+investigation before a rebuild.
+
+The [contention test](../integration/workspace_views_race_test.exs) commits
+synthetic data. Use a fresh disposable MIX_TEST_PARTITION starting with
+`gro91race` and a unique suffix. Run the
+[API replay and erasure tests](../test/crm_web/workspace_views_test.exs) on a
+separate fresh partition. The [trace check](../integration/search_trace_test.exs)
+runs alone because its exporter is global.
