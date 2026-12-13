@@ -70,15 +70,38 @@ defmodule CrmWeb.SearchTraceTest do
           {"/api/queries/crm.list_workspace_views", auth, 422, "kind=" <> marker}
         ]
 
+        company = create(member("search-probe"), "crm.add_company", %{}, "company_id")
+
+        account =
+          for {action, value} <- [{"brief", %{brief: marker}}, {"tags", %{tags: [marker]}}],
+              {headers, expected} <- [{auth, 200}, {auth, 422}, {"", 401}] do
+            path = "/api/commands/crm.set_account_" <> action
+            body = Jason.encode!(Map.merge(%{company_id: company, expected_revision: 0}, value))
+            status = request(port, path <> "?brief=" <> marker, headers, body)
+            assert status == expected
+            {path, status}
+          end
+
         unrelated = {"/api/queries/crm.list_tasks", auth, 200, "status=todo&status=done"}
 
-        for {path, headers, expected, target} <- [
-              unrelated | workspace ++ contacts ++ pages ++ paths
-            ] do
-          status = request(port, path <> "?" <> target, headers)
-          assert status == expected, "Unexpected HTTP #{status} on #{path}, expected #{expected}"
-          {path, status}
-        end
+        queries =
+          for {path, headers, expected, target} <- [
+                unrelated
+                | [
+                    {"/api/queries/crm.find_account_context", auth, 200,
+                     "company_id=" <> company},
+                    {"/api/queries/crm.find_account_context", "", 401, "company_id=" <> marker}
+                  ] ++ workspace ++ contacts ++ pages ++ paths
+              ] do
+            status = request(port, path <> "?" <> target, headers)
+
+            assert status == expected,
+                   "Unexpected HTTP #{status} on #{path}, expected #{expected}"
+
+            {path, status}
+          end
+
+        queries ++ account
       end)
 
     logged = String.contains?(log, marker)
@@ -110,18 +133,25 @@ defmodule CrmWeb.SearchTraceTest do
   end
 
   # Send the request target verbatim, including malformed percent escapes.
-  defp request(port, target, headers) do
+  defp request(port, target, headers), do: request(port, target, headers, nil)
+
+  defp request(port, target, headers, body) do
     {:ok, socket} =
       :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false, packet: :line], 5000)
 
     try do
       :ok =
         :gen_tcp.send(socket, [
-          "GET ",
+          if(body, do: "POST ", else: "GET "),
           target,
           " HTTP/1.1\r\nHost: localhost\r\n",
           headers,
-          "Connection: close\r\n\r\n"
+          if(body,
+            do: "Content-Type: application/json\r\nContent-Length: #{byte_size(body)}\r\n",
+            else: ""
+          ),
+          "Connection: close\r\n\r\n",
+          body || ""
         ])
 
       {:ok, "HTTP/1.1 " <> <<status::binary-size(3), _::binary>>} = :gen_tcp.recv(socket, 0, 5000)

@@ -63,6 +63,17 @@ defmodule Crm.Supplier do
   end
 
   def supply(_actor, %{name: name, given: given})
+      when name in [
+             :set_account_brief,
+             :set_account_rating,
+             :clear_account_rating,
+             :set_account_tags
+           ] do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    {:ok, %{revision_current: Crm.Companies.AccountContexts.current?(name, given)}}
+  end
+
+  def supply(_actor, %{name: name, given: given})
       when name in [:select_main_contact, :clear_main_contact] do
     :ok = EhosContract.Store.lock(ReadModels.repo())
     {:ok, Crm.Companies.MainContacts.facts(given)}

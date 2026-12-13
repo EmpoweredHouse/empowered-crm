@@ -185,6 +185,7 @@ defmodule Crm.Domain do
   actor(:workflow, :system, "Workflow runner")
 
   subject(:person, "Person")
+  subject(:company_account_context, "Company account context")
   subject(:workspace_member, "Workspace member")
   subject(:correspondent, "Correspondent")
 

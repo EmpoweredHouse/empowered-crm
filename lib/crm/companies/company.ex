@@ -67,6 +67,51 @@ defmodule Crm.Companies.Company do
     do: emit(%MainContactCleared{company_id: id})
 
   @impl true
+  def set_account_brief(%SetAccountBrief{revision_current: false}, _),
+    do: reject(:current_account_field_revision)
+
+  def set_account_brief(%SetAccountBrief{company_id: id, brief: brief}, _) do
+    if String.valid?(brief) and String.length(brief) <= 2000 do
+      emit(%AccountBriefChanged{company_id: id, subject_id: id, brief: brief})
+    else
+      reject(:valid_account_brief)
+    end
+  end
+
+  @impl true
+  def set_account_rating(%SetAccountRating{revision_current: false}, _),
+    do: reject(:current_account_field_revision)
+
+  def set_account_rating(%SetAccountRating{company_id: id, rating: rating}, _)
+      when rating in 1..5,
+      do: emit(%AccountRated{company_id: id, rating: rating})
+
+  def set_account_rating(%SetAccountRating{}, _), do: reject(:valid_account_rating)
+
+  @impl true
+  def clear_account_rating(%ClearAccountRating{revision_current: false}, _),
+    do: reject(:current_account_field_revision)
+
+  def clear_account_rating(%ClearAccountRating{company_id: id}, _),
+    do: emit(%AccountRatingCleared{company_id: id})
+
+  @impl true
+  def set_account_tags(%SetAccountTags{revision_current: false}, _),
+    do: reject(:current_account_field_revision)
+
+  def set_account_tags(%SetAccountTags{company_id: id, tags: labels}, _) do
+    trimmed = Enum.map(labels, &String.trim/1)
+
+    with true <- Enum.all?(trimmed, &(String.valid?(&1) and String.length(&1) in 1..40)),
+         tags = Enum.uniq_by(trimmed, &(&1 |> String.normalize(:nfc) |> :string.casefold())),
+         true <- length(tags) <= 20 do
+      emit(%AccountTagsChanged{company_id: id, subject_id: id, tags: tags})
+    else
+      false -> reject(:valid_account_tags)
+    end
+  end
+
+  @impl true
   def delete_company(%DeleteCompany{company_id: id}, _state), do: emit(%Deleted{company_id: id})
 
   @impl true

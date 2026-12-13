@@ -30,6 +30,14 @@ defmodule Crm.LogRedactionTest do
     end)
   end
 
+  test "a crash carrying account edits keeps every value out of the report" do
+    report =
+      report_of({:payload, %{brief: "BriefCanary", tags: ["TagCanary"], rating: 987_654_321}})
+
+    assert report =~ "FunctionClauseError"
+    for marker <- ["BriefCanary", "TagCanary", "987654321"], do: refute(report =~ marker)
+  end
+
   # Elixir prints a process's last message at any level, and its state only at the debug level,
   # which the configuration inspects as `%{...}` too.
   test "a raise keeps the last message out of the report" do

@@ -93,11 +93,15 @@ defmodule CrmWeb.Endpoint do
           ambiguous
         )
 
+      {"api", "commands", action}
+      when action in ~w(crm.set_account_brief crm.set_account_rating crm.clear_account_rating crm.set_account_tags) ->
+        %{conn | query_string: ""}
+
       {"api", "queries", "crm.last_contacts"} ->
         protect_contacts(Plug.Conn.fetch_query_params(conn))
 
       {"api", "queries", name}
-      when name in ~w(crm.search_companies crm.page_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities) ->
+      when name in ~w(crm.find_account_context crm.search_companies crm.page_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities) ->
         %{Plug.Conn.fetch_query_params(conn) | query_string: ""}
 
       _ ->

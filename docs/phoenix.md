@@ -640,3 +640,14 @@ submission and the current authorized revision before the page opens it.
 The [browser test](../integration/workspace_views_browser_test.exs) uses the same
 asset and Playwright setup as private views. DIRECTORY_SHOTS selects the private
 output folder for synthetic desktop and narrow-screen evidence.
+
+## Company account fields
+
+The [account forms](../lib/crm_web/account_context.ex) require the company and account
+context reads. Each mutation requires its own unrestricted grant, including clearing a
+rating. Each encrypted submission binds the member, company, action, original revision
+and retry key. Reconnection restores drafts without submitting them. Reload discards
+only that field's draft. Setting and clearing a rating share a revision. The
+[retention warning](operations.md#company-account-context) precedes brief and tag entry.
+Run [the browser check](../integration/account_context_browser_test.exs) with built assets,
+Playwright and Chromium. Set `DIRECTORY_SHOTS` to a private directory for synthetic captures.

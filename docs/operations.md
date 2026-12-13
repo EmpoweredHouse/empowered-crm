@@ -330,3 +330,45 @@ synthetic data. Use a fresh disposable MIX_TEST_PARTITION starting with
 [API replay and erasure tests](../test/crm_web/workspace_views_test.exs) on a
 separate fresh partition. The [trace check](../integration/search_trace_test.exs)
 runs alone because its exporter is global.
+
+## Company account context
+
+Brief and tags share a dedicated subject key per company. The [projection](../lib/crm/companies/account_contexts.ex)
+seals them independently of the event store. Editing or clearing leaves earlier versions
+recoverable. Trash hides the row and retains the key. Restoring shows the same revisions.
+Permanent destruction removes the row immediately and queues erasure. Only successful
+erasure makes earlier text unreadable. Audit metadata and numeric rating history remain.
+Erasing a person cannot remove text someone typed about them here. The entry warning
+and structural checks cannot identify sensitive prose.
+
+### Upgrade and recovery
+
+Pause writes, imports, timers and old workers before the migration. Start the compatible
+release with the subscription runner enabled and traffic closed. Register subscriptions
+and run `EhosContract.Subscription.rebuild(Crm.Repo, "crm.companies:read_model:account_contexts")`.
+A new inline subscription can report running before it has seen old companies.
+Wait for running status at the log head and check seeded active, trashed and destroyed
+records before reopening traffic. Old active companies start with empty text, empty tags,
+no rating and three zero revisions. Repeat the rebuild after any old writer window.
+Once a new event exists, roll forward with a compatible reader. An older reader cannot
+fold it and an older worker can cancel the new effect. Keep the migration, keys, erasure
+records and log together. Rebuilding the projection never requeues missed effects.
+
+Monitor the Oban events queue for `EhosContract.EffectJob` with effect
+`crm.companies:effect:erase_destroyed_account_context`. Alert on growing age, failures,
+cancellation or discard before job pruning. Each job has three attempts. Track the job
+and destruction event IDs through completion. Keep payloads, bind parameters, request
+bodies and query strings out of proxy, database and diagnostic logs. After fixing the
+worker or database, retry the original job via `Oban.retry_job/1`. Reconcile destruction
+events against subject erasures even for companies with no key. For a missing job,
+verify the destroyed event and company, then enqueue the same effect with
+`EhosContract.EffectJob.job/3` and the original event ID and application through Oban.
+A repeat erasure is harmless. Verify the erasure record, absence of the subject key and
+absence of the projection. A completed queue alone cannot establish erasure. Restore
+backups in isolation and reconcile later erasures before serving restored history.
+
+Run [the upgrade probe](../integration/account_context_upgrade.exs) with `MIX_ENV=test`
+and a fresh partition starting with `gro75upgrade` plus a unique suffix. Migrate the old
+release, run `mix run "$probe" populate`, migrate the new one and run
+`mix run "$probe" upgrade` against that same database. The [lock and retry checks](../integration/account_context_race_test.exs)
+need a separate fresh partition starting with `gro75race` plus a unique suffix.
