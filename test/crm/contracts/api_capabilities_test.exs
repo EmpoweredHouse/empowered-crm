@@ -58,6 +58,7 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.restore_opportunity", :command, %{opportunity_id: "opportunity-1"}),
         entry("crm.destroy_opportunity", :command, %{opportunity_id: "opportunity-1"}),
         entry("crm.list_opportunities", :query, %{}),
+        entry("crm.opportunities_of_person", :query, %{person_id: "person-1"}),
         entry("crm.search_opportunities", :query, %{term: "Renewal"}),
         entry("crm.find_opportunity", :query, %{opportunity_id: "opportunity-1"}),
         entry("crm.create_note", :command, %{title: "Kick-off"}),
