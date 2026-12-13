@@ -1,8 +1,8 @@
 defmodule CrmWeb.PeopleLive do
   @moduledoc """
-  The people, as a table: searched by name, email and job title, filtered by company, sorted by
+  The people, as a table or board: searched by name, email and job title, filtered by company, sorted by
   a column, and the trash, from where a person is restored. A person is added here. A row opens
-  the person in a panel beside the table (`?preview=<id>`), read with `crm.find_person`, so it
+  the person in a panel beside the list (`?preview=<id>`), read with `crm.find_person`, so it
   shows them whatever the list's filters; opening or closing it leaves the list as it is, and
   the panel opens their own page.
   """
@@ -223,9 +223,14 @@ defmodule CrmWeb.PeopleLive do
         {if(@trash, do: "The trash is empty.", else: "Nobody matches.")}
       </.empty>
 
-      <div :if={@rows != [] || @previewed} class="flex flex-wrap items-start gap-4">
-        <div :if={@rows != []} class="min-w-0 flex-[999_1_480px]">
-          <.table
+      <div
+        :if={@rows != [] || @previewed || @controls.layout == "board"}
+        class="flex flex-wrap items-start gap-4"
+      >
+        <div :if={@rows != [] || @controls.layout == "board"} class="min-w-0 flex-[999_1_480px]">
+          <DirectoryComponents.results
+            controls={@controls}
+            companies={@companies}
             id="people"
             rows={@rows}
             row_id={&"person-#{&1.person_id}"}
@@ -275,7 +280,7 @@ defmodule CrmWeb.PeopleLive do
                 Delete for good
               </.button>
             </:action>
-          </.table>
+          </DirectoryComponents.results>
         </div>
         <.preview
           :if={@previewed}

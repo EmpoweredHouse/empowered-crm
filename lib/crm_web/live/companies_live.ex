@@ -1,8 +1,8 @@
 defmodule CrmWeb.CompaniesLive do
   @moduledoc """
-  The companies, as a table: searched by name and filtered by domain, sorted by a column, and the trash,
+  The companies, as a table or board: searched by name and filtered by domain, sorted by a column, and the trash,
   from where a company is restored. A company is added here. A row opens the company in a panel
-  beside the table (`?preview=<id>`), with its people and opportunities, each read for that
+  beside the list (`?preview=<id>`), with its people and opportunities, each read for that
   company alone; opening or closing it leaves the list as it is, and the panel opens the
   company's own page.
   """
@@ -186,9 +186,14 @@ defmodule CrmWeb.CompaniesLive do
         {if(@trash, do: "The trash is empty.", else: "No companies match.")}
       </.empty>
 
-      <div :if={@rows != [] || @previewed} class="flex flex-wrap items-start gap-4">
-        <div :if={@rows != []} class="min-w-0 flex-[999_1_480px]">
-          <.table
+      <div
+        :if={@rows != [] || @previewed || @controls.layout == "board"}
+        class="flex flex-wrap items-start gap-4"
+      >
+        <div :if={@rows != [] || @controls.layout == "board"} class="min-w-0 flex-[999_1_480px]">
+          <DirectoryComponents.results
+            controls={@controls}
+            companies={@companies}
             id="companies"
             rows={@rows}
             row_id={&"company-#{&1.company_id}"}
@@ -236,7 +241,7 @@ defmodule CrmWeb.CompaniesLive do
                 Delete for good
               </.button>
             </:action>
-          </.table>
+          </DirectoryComponents.results>
         </div>
         <.preview
           :if={@previewed}

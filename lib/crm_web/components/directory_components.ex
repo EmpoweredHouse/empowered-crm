@@ -64,7 +64,7 @@ defmodule CrmWeb.DirectoryComponents do
       >
         <strong class="break-all">“{@saved.names[@repair]}” needs repair.</strong>
         <p>
-          Removing unavailable filters or company restrictions may show more records. We’ll hide unavailable columns and reset the sort if needed.
+          Removing unavailable filters or company restrictions may show more records. We’ll hide unavailable columns and reset the sort if needed. If grouping is unavailable, we’ll return to the table.
         </p>
         <button id="view-confirm" phx-click="views:confirm" class="btn btn-sm">Remove unavailable fields and save</button>
         <button id="view-cancel" phx-click="views:cancel" class="btn btn-sm btn-ghost">Cancel</button>
@@ -193,6 +193,24 @@ defmodule CrmWeb.DirectoryComponents do
             )}
           </select>
         </form>
+        <div :if={@opts.grouping} role="group" aria-label="Layout" class="inline-flex gap-1">
+          <button
+            id="layout-table"
+            class="btn btn-sm"
+            phx-click="directory:layout"
+            phx-value-layout="table"
+            aria-pressed={to_string(@controls.layout == "table")}
+          ><.icon name="hero-table-cells" class="size-4" /> Table</button>
+          <button
+            id="layout-board"
+            class="btn btn-sm"
+            phx-click="directory:layout"
+            phx-value-layout="board"
+            phx-value-grouping={@opts.grouping}
+            aria-pressed={to_string(@controls.layout == "board")}
+            aria-label={"Board by " <> Controls.label(@opts.grouping)}
+          ><.icon name="hero-view-columns" class="size-4" /> Board</button>
+        </div>
         <button
           id="directory-fields"
           phx-click="directory:panel"
@@ -522,6 +540,119 @@ defmodule CrmWeb.DirectoryComponents do
     </div>
     """
   end
+
+  @spec results(map()) :: Phoenix.LiveView.Rendered.t()
+  def results(%{controls: %{layout: "table"}} = assigns) do
+    CrmWeb.CoreComponents.table(assigns)
+  end
+
+  def results(assigns) do
+    assigns =
+      assign(assigns,
+        groups: groups(assigns.rows, assigns.controls.grouping, assigns.companies),
+        fields: Enum.reject(tl(assigns.col), &(&1[:sort] == assigns.controls.grouping))
+      )
+
+    ~H"""
+    <div id="directory-board">
+      <p class="mb-3 text-xs text-fg-secondary" role="status">
+        Grouped by <strong>{Controls.label(@controls.grouping)}</strong>
+        · Page {@controls.page} · {length(@groups)} {if length(@groups) == 1,
+          do: "group",
+          else: "groups"} · Counts on this page only
+      </p>
+      <div
+        role="region"
+        aria-label="Board columns"
+        tabindex="0"
+        class="relative grid gap-3 overflow-x-auto pb-3 focus-visible:outline-2 sm:grid-flow-col sm:auto-cols-[17.25rem]"
+      >
+        <section
+          :for={group <- @groups}
+          id={group.id}
+          aria-labelledby={group.id <> "-title"}
+          class="min-w-0 rounded-lg bg-surface-2 p-2"
+        >
+          <h2
+            id={group.id <> "-title"}
+            class="mb-2 flex items-center gap-2 px-1 py-1 text-sm font-medium"
+          >
+            <span class={[
+              "size-2 shrink-0 rounded-full",
+              if(group.key, do: "bg-fg", else: "border border-line-strong")
+            ]} />
+            <span class="min-w-0 [overflow-wrap:anywhere]">
+              {group.label}
+              <span :if={group.duplicate} class="block text-xs font-normal text-fg-secondary">{group.key}</span>
+            </span>
+            <span class="ml-auto rounded-md border border-line-soft px-1.5 text-xs tabular-nums">
+              {length(group.rows)}<span class="sr-only"> on this page</span>
+            </span>
+          </h2>
+          <p
+            :if={group.rows == []}
+            class="rounded-lg border border-dashed border-line-soft p-3 text-center text-xs text-fg-secondary"
+          >
+            No records on this page
+          </p>
+          <div class="space-y-2">
+            <article
+              :for={row <- group.rows}
+              id={@row_id.(row)}
+              class="rounded-lg border border-line-faint bg-surface-3 p-3 text-[13px] shadow-xs hover:border-line-strong focus-within:border-line-strong"
+            >
+              <h3 class="[&_a]:max-w-full [&_a]:rounded-sm [&_a:focus-visible]:outline-2">
+                {render_slot(hd(@col), row)}
+              </h3>
+              <dl :if={@fields != []} class="mt-2 space-y-1.5 text-xs">
+                <div :for={field <- @fields} class="flex items-baseline justify-between gap-2">
+                  <dt class="shrink-0 text-fg-secondary">{field.label}</dt>
+                  <dd class="min-w-0 text-right tabular-nums [overflow-wrap:anywhere] empty:after:content-['—']">
+                    {render_slot(field, row)}
+                  </dd>
+                </div>
+              </dl>
+              <div :if={@action != []} class="mt-2 flex flex-wrap gap-1">
+                {render_slot(@action, row)}
+              </div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </div>
+    """
+  end
+
+  defp groups(rows, field, companies) do
+    key = fn row -> group_key(row, field, companies) end
+    buckets = Enum.group_by(rows, key)
+    keys = Enum.reject(Enum.uniq(Enum.map(rows, key)), &is_nil/1) ++ [nil]
+    labels = Map.new(keys, &{&1, group_label(&1, field, companies)})
+    counts = Enum.frequencies(Map.values(labels))
+
+    for id <- keys do
+      %{
+        key: id,
+        id:
+          if(id,
+            do: "directory-group-" <> Base.url_encode64(id, padding: false),
+            else: "directory-ungrouped"
+          ),
+        label: labels[id],
+        duplicate: id != nil and counts[labels[id]] > 1,
+        rows: Map.get(buckets, id, [])
+      }
+    end
+  end
+
+  defp group_key(row, "owner", _), do: row.account_owner_id
+
+  defp group_key(row, "company", companies),
+    do: if(Map.has_key?(companies, row.company_id), do: row.company_id)
+
+  defp group_label(nil, _, _), do: "Ungrouped"
+  defp group_label(id, "owner", _), do: id
+  defp group_label(id, "company", companies), do: Map.fetch!(companies, id)
 
   @spec pages(map()) :: Phoenix.LiveView.Rendered.t()
   def pages(assigns) do

@@ -336,6 +336,8 @@ defmodule CrmWeb.PrivateViewsTest do
     render_click(p, "views:all", %{})
     p |> form("#companies-toolbar-search", q: "Nor") |> render_change()
     assert has_element?(p, "#companies", "North")
+    p |> element("#layout-board") |> render_click()
+    assert has_element?(p, "#directory-board", "North")
     assert UnreadableViews.row("member-tim", :company) == [[revision, future]]
     {:ok, next, _} = live(member, "/companies")
     assert has_element?(next, "#directory-paused")

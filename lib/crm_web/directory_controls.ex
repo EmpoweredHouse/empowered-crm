@@ -10,6 +10,8 @@ defmodule CrmWeb.DirectoryControls do
     :columns,
     :filter,
     :company,
+    :grouping,
+    layout: "table",
     sort: "name",
     dir: "asc",
     q: "",
@@ -48,6 +50,7 @@ defmodule CrmWeb.DirectoryControls do
   @spec options(atom(), boolean()) :: map()
   def options(:company, _) do
     %{
+      grouping: "owner",
       columns: ~w(name domain revenue owner added),
       sorts: ~w(name domain owner added),
       fields: ~w(name domain_name annual_revenue account_owner_id company_id),
@@ -57,6 +60,7 @@ defmodule CrmWeb.DirectoryControls do
 
   def options(:person, true),
     do: %{
+      grouping: "company",
       columns: ~w(name email company job added),
       sorts: ~w(surname name email company job added),
       fields: ~w(job_title company_id),
@@ -65,6 +69,7 @@ defmodule CrmWeb.DirectoryControls do
 
   def options(:person, false),
     do: %{
+      grouping: nil,
       columns: ~w(name email job added),
       sorts: ~w(surname name email job added),
       fields: ~w(job_title),
@@ -173,7 +178,8 @@ defmodule CrmWeb.DirectoryControls do
       filter: encode(c.filter, c.company)
     }
 
-    with true <- c.sort in opts.sorts and c.dir in ~w(asc desc),
+    with true <- layout_allowed?(c, opts),
+         true <- c.sort in opts.sorts and c.dir in ~w(asc desc),
          true <- "name" in c.columns and Enum.all?(c.columns, &(&1 in opts.columns)),
          true <- is_nil(c.company) or opts.picker,
          {:ok, _} <- DirectoryPage.prepare(params, c.kind, catalogue) do
@@ -182,6 +188,14 @@ defmodule CrmWeb.DirectoryControls do
       _ -> :invalid
     end
   end
+
+  @spec layout_allowed?(t(), map()) :: boolean()
+  def layout_allowed?(%{layout: "table", grouping: nil}, _), do: true
+
+  def layout_allowed?(%{layout: "board", grouping: field}, %{grouping: field})
+      when is_binary(field), do: true
+
+  def layout_allowed?(_, _), do: false
 
   @spec type(String.t()) :: :money | :identifier | :text | :removed
   def type("annual_revenue"), do: :money
