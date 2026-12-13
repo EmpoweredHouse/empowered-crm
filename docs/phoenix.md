@@ -499,3 +499,34 @@ record’s Files tab available. Reload the page after a grant is restored to ref
 previously refused tabs. An ended session offers sign-in, and a
 temporary failure offers **Try again**. Retry reads the open panel with a fresh actor
 and the server's target and trash selection. It never submits a form or repeats a command.
+
+## Companies and People directory controls
+
+Search, trash, filters, sort and paging run through the [directory queries](data-model.md#company-pages).
+The toolbar shows the number on this page. A full page needs a bounded look ahead
+before enabling Next. Membership and order changes restart at page one. Fields
+keeps the name link available for keyboard preview. Search companies by name,
+or use **Filter → Domain → contains** for a domain. A group applies as a whole.
+Cancel discards edits. Revenue comparisons require an explicit currency and at
+most six decimal places.
+
+People resolves labels for visible IDs and searches company choices in batches
+under the member’s company page, list and find grants. A missing grant hides
+company controls on a fresh list. If an existing selection depends on lost
+access, the list pauses. Retry reads the same selection with current permissions.
+Reset deliberately returns to the default list. Neither action repeats a command.
+
+[DirectorySnapshots](../lib/crm_web/directory_snapshots.ex) keeps immutable
+controls in memory for up to 30 minutes. Each session keeps at most 128 references
+per directory so one busy list cannot consume the entire 2,048-entry store.
+The oldest reference expires first at either limit. Oversized searches and company
+lookups show a field error and preserve the last applied results until corrected.
+Only an opaque reference travels in navigation, including Settings return links.
+The binding covers the signed-in member, browser session, directory and format
+version. Snapshots contain no credentials, grants or result rows. A restart,
+another node, eviction, an invalid or repeated parameter, or an old link containing
+literal search terms requires recovery. Never fall back to a broader search.
+[DirectoryList](../lib/crm_web/live/directory_list.ex) checks the session on
+interaction and periodically while connected. The [browser regression](../integration/directory_browser_test.exs)
+uses synthetic data and runs alone after building assets with Playwright available
+to Node. Set DIRECTORY_SHOTS to a private directory for desktop and phone captures.

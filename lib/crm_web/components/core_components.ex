@@ -377,9 +377,35 @@ defmodule CrmWeb.CoreComponents do
       <table class="w-full border-separate border-spacing-0 text-[13px] [&_tbody_tr:last-child>td]:border-b-0">
         <thead>
           <tr>
-            <th :for={col <- @col} class={[th_class(), col[:num] && "text-right"]}>
+            <th
+              :for={col <- @col}
+              aria-sort={
+                if @sorting && col[:sort] && @sorting.sort == col[:sort],
+                  do: if(@sorting.dir == "desc", do: "descending", else: "ascending")
+              }
+              class={[th_class(), col[:num] && "text-right"]}
+            >
+              <button
+                :if={@sorting && @sorting[:event] && col[:sort]}
+                type="button"
+                id={"sort-#{col[:sort]}"}
+                phx-click={@sorting.event}
+                phx-value-column={col[:sort]}
+                class="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+              >
+                {col[:label]}
+                <.icon
+                  :if={@sorting.sort == col[:sort]}
+                  name={
+                    if @sorting.dir == "desc",
+                      do: "hero-chevron-down-micro",
+                      else: "hero-chevron-up-micro"
+                  }
+                  class="size-3"
+                />
+              </button>
               <.link
-                :if={@sorting && col[:sort]}
+                :if={@sorting && !@sorting[:event] && col[:sort]}
                 id={"sort-#{col[:sort]}"}
                 patch={sort_path(@sorting, col[:sort])}
                 class="inline-flex items-center gap-1 hover:text-fg"

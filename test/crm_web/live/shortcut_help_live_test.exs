@@ -56,11 +56,14 @@ defmodule CrmWeb.ShortcutHelpLiveTest do
 
   test "a filtered preview takes priority until it closes and trash drops creation", %{conn: conn} do
     id = given("crm.add_company", %{name: "North"}, :company_id)
-    {:ok, page, _} = live(signed_in(conn), ~p"/companies?q=North&preview=#{id}")
+    {:ok, page, _} = live(signed_in(conn), ~p"/companies")
+    page |> form("#companies-toolbar-search", q: "North") |> render_change()
+    path = assert_patch(page)
+    render_patch(page, path <> "&preview=#{id}")
     assert hint_target(page) == "preview-open"
 
     page |> element("#preview-close") |> render_click()
-    assert_patch(page, ~p"/companies?q=North")
+    assert_patch(page, path)
     assert hint_target(page) == "add-company"
 
     page |> element("#add-company") |> render_click()
