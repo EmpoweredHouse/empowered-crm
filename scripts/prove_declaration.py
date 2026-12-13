@@ -13,6 +13,10 @@ import factory
 COMPANIES = "lib/crm/contracts/companies.ex"
 PROBE = "lib/crm/contracts/probe.ex"
 TEST = "test/crm/contracts/probe_test.exs"
+PROBE_TEST = """defmodule Crm.Contracts.ProbeTest do
+  use EhosContract.ScenarioCase, contract: Crm.Contracts.Probe
+end
+"""
 SPEC = dict(commands=["add_probe", "probe_owner"], invariants=["owner_required"])
 CASES = dict(success={"add_probe": "a member adds a probe", "probe_owner": "a member probes"},
              rejected={"owner_required": "a probe needs an owner"})
@@ -114,11 +118,10 @@ def prove(root):
 
     source = (root / COMPANIES).read_text()
     (root / PROBE).write_text(UNIT)
-    wrapper = (root / "test/crm/contracts/companies_test.exs").read_text().replace("Companies", "Probe")
-    (root / TEST).write_text(wrapper)
+    (root / TEST).write_text(PROBE_TEST)
     check("test", TEST, failure="no module implements aggregate :probe")
     check("ehos_contract.schema")
-    files = {COMPANIES: existing(source), PROBE: UNIT, TEST: wrapper,
+    files = {COMPANIES: existing(source), PROBE: UNIT, TEST: PROBE_TEST,
              d.LOCK: (root / d.LOCK).read_text()}
     (root / COMPANIES).write_text(files[COMPANIES])
     check("compile", "--warnings-as-errors", failure="I2: Crm.Companies.Company does not define probe_owner/2")
@@ -350,7 +353,7 @@ def successive(root, source, implementation, handler, fixture):
                 files[DOMAIN] = Path(DOMAIN).read_text().replace('  actor(:member,',
                     '  actor(:administrator, :human, "Administrator")\n  actor(:member,')
                 files[PROBE] = ADMIN_UNIT
-                files[TEST] = Path("test/crm/contracts/companies_test.exs").read_text().replace("Companies", "Probe")
+                files[TEST] = PROBE_TEST
                 Path("lib/crm/probe.ex").write_text(PROBE_HANDLER)
                 fixture = fixture.rsplit("end", 1)[0] + PROBE_REQUESTS
             files[d.CAPABILITIES] = d.capabilities(base, spec)
