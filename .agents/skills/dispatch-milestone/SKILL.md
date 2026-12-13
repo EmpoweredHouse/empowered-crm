@@ -24,3 +24,10 @@ Keep the issue's contract checkpoint separate from the milestone approval. Never
 a refused transition. Pause only the affected work. Cite verified Linear IDs in commits and
 link the issues in the PR. Report timing, approved issue outcomes, evidence and outstanding
 decisions with the Linear brief. Stop for final human acceptance before the next milestone.
+
+Use the [compact command guide](commands.md).
+Run `python3 -B scripts/dispatchctl.py preflight` with milestone, base, sha and run on stdin.
+Use `queue` and `resume` with refreshed Linear inputs. Treat `reuse` as advisory only.
+Run `brief` separately for review and playtest at the exact candidate. Keep both fresh
+read-only sessions and all retry gates. Record sanitized first-response counts with
+`startup` when available. Leave global MCP configuration unchanged.
