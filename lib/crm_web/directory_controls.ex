@@ -8,6 +8,7 @@ defmodule CrmWeb.DirectoryControls do
     :kind,
     :revision,
     :workspace,
+    :shared_baseline,
     :columns,
     :filter,
     :company,
@@ -141,6 +142,13 @@ defmodule CrmWeb.DirectoryControls do
         %{node | op: attrs["op"], value: attrs["value"] || "", currency: attrs["currency"] || ""}
     end
   end
+
+  @spec shared_fields(t()) :: tuple()
+  def shared_fields(c), do: {c.columns, c.sort, c.dir, encode(c.filter, c.company), c.q, c.trash}
+
+  @spec changed?(t()) :: boolean()
+  def changed?(%{workspace: nil}), do: true
+  def changed?(c), do: shared_fields(c) != c.shared_baseline
 
   @spec query(t(), map()) :: {:ok, map()} | :invalid
   def query(c, opts) do

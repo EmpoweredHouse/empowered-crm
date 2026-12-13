@@ -132,6 +132,8 @@ defmodule Crm.DeclarationFixtures do
   end
 
   def requests("list_workspace_views", token) do
+    published(token)
+
     views =
       for dir <- ["asc", "desc"] do
         publication = %{kind: "person", definition: String.replace(@people, "asc", dir)}

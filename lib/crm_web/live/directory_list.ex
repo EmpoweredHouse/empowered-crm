@@ -194,7 +194,12 @@ defmodule CrmWeb.Live.DirectoryList do
   defp refresh_shared(%{assigns: %{shared: nil}} = socket), do: socket
 
   defp refresh_shared(socket) do
-    assign(socket, :shared, WorkspaceDirectory.menu(socket.assigns, socket.assigns.shared.page))
+    a = socket.assigns
+    socket = assign(socket, :shared, WorkspaceDirectory.menu(a, a.shared.page))
+
+    if a.submission && WorkspaceDirectory.recover(a, a.submission.token) != {:ok, a.submission},
+      do: assign(socket, submission: nil, shared_error: true),
+      else: socket
   rescue
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
   end
@@ -321,7 +326,8 @@ defmodule CrmWeb.Live.DirectoryList do
       else: socket
   end
 
-  defp workspace("open", %{"id" => id}, socket) when is_binary(id), do: open_shared(socket, id)
+  defp workspace("open", %{"id" => id, "revision" => rev}, socket) when is_binary(id),
+    do: open_shared(socket, id, rev)
 
   defp workspace("cancel", _, socket), do: assign(socket, submission: nil, shared_error: false)
 
@@ -329,10 +335,10 @@ defmodule CrmWeb.Live.DirectoryList do
     a = socket.assigns
 
     case WorkspaceDirectory.recover(a, token) do
-      {:ok, state} ->
+      {:ok, submission} ->
         assign(socket,
           shared: WorkspaceDirectory.menu(a, 1),
-          submission: %{token: token, operation: state.operation}
+          submission: submission
         )
 
       _ ->
@@ -352,17 +358,19 @@ defmodule CrmWeb.Live.DirectoryList do
         |> put_flash(:info, "Workspace view withdrawn.")
         |> push_patch(to: socket.assigns.base)
 
-      {:ok, id} ->
-        open_shared(socket, id)
+      {:ok, id, rev} ->
+        open_shared(socket, id, rev)
 
       _ ->
-        if valid?(socket), do: assign(socket, shared_error: true), else: invalidate(socket)
+        if valid?(socket),
+          do: refresh_shared(assign(socket, shared_error: true)),
+          else: invalidate(socket)
     end
   end
 
   defp workspace(op, params, %{assigns: %{shared: %{}}} = socket)
        when op in ~w(publish revise withdraw) do
-    case WorkspaceDirectory.prepare(socket.assigns, op, params["id"]) do
+    case WorkspaceDirectory.prepare(socket.assigns, op, params) do
       {:ok, submission} -> assign(socket, submission: submission, shared_error: false)
       _ -> assign(socket, submission: nil, shared_error: true)
     end
@@ -370,8 +378,8 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp workspace(_, _, socket), do: invalidate(socket)
 
-  defp open_shared(socket, id) do
-    case WorkspaceDirectory.open(socket.assigns, id) do
+  defp open_shared(socket, id, rev) do
+    case WorkspaceDirectory.open(socket.assigns, id, rev) do
       {:ok, c} -> patch(assign(socket, :opts, Directory.options(c.kind, socket.assigns.actor)), c)
       _ -> invalidate(socket)
     end

@@ -3,8 +3,42 @@ defmodule CrmWeb.DirectoryComponents do
   use CrmWeb, :html
   alias CrmWeb.DirectoryControls, as: Controls
 
-  defp workspace_name(view),
-    do: "View " <> String.upcase(String.slice(view.workspace_view_id, 0, 8))
+  defp workspace_name(view) do
+    # Put the random half first and retain every bit, even across catalogue pages.
+    <<first::binary-size(8), last::binary>> = Ecto.UUID.dump!(view.workspace_view_id)
+    code = Base.url_encode64(last <> first, padding: false)
+    "View #{code} · revision #{view.revision}"
+  end
+
+  defp summary(nil), do: "Definition unavailable. Its fields and filters are hidden."
+
+  defp summary(json) do
+    d = Jason.decode!(json)
+    columns = Enum.map_join(d["columns"], ", ", &Controls.label/1)
+    direction = if d["dir"] == "asc", do: "ascending", else: "descending"
+
+    "Columns: #{columns}. Sort: #{Controls.label(d["sort"])}, #{direction}. Filters: #{conditions(d["filter"])}."
+  end
+
+  defp conditions(nil), do: "none"
+  defp conditions(%{"field" => key}), do: Controls.label(key) <> " is missing"
+
+  defp conditions(group) do
+    [{join, children}] = Map.to_list(group)
+    "(" <> Enum.map_join(children, " #{join} ", &conditions/1) <> ")"
+  end
+
+  defp confirm_label(%{operation: "publish"}, true), do: "Retry original submission"
+  defp confirm_label(%{operation: "publish"}, false), do: "Publish view"
+
+  defp confirm_label(submission, retry) do
+    action =
+      if submission.operation == "withdraw",
+        do: "Withdraw permanently",
+        else: "Confirm replacement"
+
+    if retry, do: "Retry " <> action, else: action
+  end
 
   @spec controls(map()) :: Phoenix.LiveView.Rendered.t()
   def controls(assigns) do
@@ -26,9 +60,12 @@ defmodule CrmWeb.DirectoryComponents do
           <.icon name="hero-user-group" class="size-4" /> Workspace views
         </button>
         <span :if={@controls.workspace} class="text-sm" id="workspace-current">
-          {workspace_name(@controls.workspace)} · revision {@controls.workspace.revision}
+          {workspace_name(@controls.workspace)}
+          <strong :if={Controls.changed?(@controls)}> · Local changes</strong>
         </span>
       </div>
+      <%!-- LiveView matches the old form by ID and phx-change before the menu reopens. --%>
+      <form :if={!@submission} id="workspace-review" phx-change="workspace:recover" hidden></form>
       <section
         :if={@shared}
         id="workspace-views"
@@ -39,12 +76,13 @@ defmodule CrmWeb.DirectoryComponents do
           <button
             :for={view <- @shared.views}
             :if={@shared.open}
-            class="btn btn-sm"
+            class="btn btn-sm h-auto max-w-full flex-wrap whitespace-normal py-2"
             phx-click="workspace:open"
             phx-value-id={view.workspace_view_id}
+            phx-value-revision={view.revision}
             aria-pressed={to_string(@controls.workspace == view)}
           >
-            {workspace_name(view)} · v{view.revision}
+            Open {workspace_name(view)}
           </button>
           <button
             :if={@shared.page > 1}
@@ -54,7 +92,7 @@ defmodule CrmWeb.DirectoryComponents do
           >Previous views</button>
           <button :if={@shared.more} class="btn btn-sm" phx-click="workspace:page" phx-value-step="1">More views</button>
           <button
-            :if={@shared.publish && !@paused}
+            :if={@shared.publish && !@paused && Controls.changed?(@controls)}
             id="workspace-publish"
             class="btn btn-sm btn-primary"
             phx-click="workspace:publish"
@@ -66,12 +104,14 @@ defmodule CrmWeb.DirectoryComponents do
           :if={!@controls.workspace || @controls.workspace == target}
           class="flex flex-wrap items-center gap-2"
         >
-          <span>Your {workspace_name(target)} · v{target.revision}</span>
+          <span>Your {workspace_name(target)}</span>
           <button
-            :if={@shared.revise && !@paused}
+            :if={@shared.revise && !@paused && Controls.changed?(@controls)}
             class="btn btn-sm"
             phx-click="workspace:revise"
+            aria-label={"#{if @controls.workspace, do: "Update shared view", else: "Replace with current view"} · #{workspace_name(target)}"}
             phx-value-id={target.workspace_view_id}
+            phx-value-revision={target.revision}
           >
             {if @controls.workspace, do: "Update shared view", else: "Replace with current view"}
           </button>
@@ -79,7 +119,9 @@ defmodule CrmWeb.DirectoryComponents do
             :if={@shared.withdraw}
             class="btn btn-sm btn-ghost"
             phx-click="workspace:withdraw"
+            aria-label={"Withdraw #{workspace_name(target)}"}
             phx-value-id={target.workspace_view_id}
+            phx-value-revision={target.revision}
           >Withdraw</button>
         </div>
         <form
@@ -90,6 +132,11 @@ defmodule CrmWeb.DirectoryComponents do
           class="space-y-2"
         >
           <input type="hidden" name="submission" value={@submission.token} />
+          <div :if={@submission.target}>
+            <strong>{workspace_name(@submission.target)}</strong>
+            <p>Current definition · {summary(@submission.definition)}</p>
+          </div>
+          <p :if={@submission.proposed}>Proposed definition · {summary(@submission.proposed)}</p>
           <p role="status">
             <%= case @submission.operation do %>
               <% "publish" -> %>
@@ -100,14 +147,17 @@ defmodule CrmWeb.DirectoryComponents do
                 Permanently withdraw this view for everyone? This cannot be undone.
             <% end %>
           </p>
-          <button id="workspace-confirm" class="btn btn-sm btn-primary" type="submit">{if @shared_error,
-            do: "Retry original submission",
-            else:
-              %{
-                "publish" => "Publish view",
-                "revise" => "Confirm replacement",
-                "withdraw" => "Withdraw permanently"
-              }[@submission.operation]}</button>
+          <button
+            id="workspace-confirm"
+            class="btn btn-sm btn-primary"
+            type="submit"
+            aria-label={
+              @submission.target &&
+                "#{confirm_label(@submission, @shared_error)} · #{workspace_name(@submission.target)}"
+            }
+          >
+            {confirm_label(@submission, @shared_error)}
+          </button>
           <button type="button" class="btn btn-sm" phx-click="workspace:cancel">Cancel</button>
         </form>
         <p :if={@shared_error} role="alert">

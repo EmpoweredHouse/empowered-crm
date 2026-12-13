@@ -56,9 +56,10 @@ defmodule CrmWeb.WorkspaceDirectory do
     end
   end
 
-  @spec open(map(), String.t()) :: {:ok, struct()} | :invalid
-  def open(a, id) do
+  @spec open(map(), String.t(), String.t()) :: {:ok, struct()} | :invalid
+  def open(a, id, revision) do
     with %{definition: json} = row <- find(a, id),
+         true <- to_string(row.revision) == revision,
          {:ok, d} <- Jason.decode(json) do
       c = a.controls
 
@@ -68,19 +69,20 @@ defmodule CrmWeb.WorkspaceDirectory do
           tree -> filter_node(tree)
         end
 
-      {:ok,
-       %DirectoryControls{
-         kind: a.kind,
-         workspace: Map.take(row, [:workspace_view_id, :revision]),
-         layout: c.layout,
-         grouping: c.grouping,
-         date_field: c.date_field,
-         month: c.month,
-         columns: d["columns"],
-         sort: d["sort"],
-         dir: d["dir"],
-         filter: filter
-       }}
+      opened = %DirectoryControls{
+        kind: a.kind,
+        workspace: Map.take(row, [:workspace_view_id, :revision]),
+        layout: c.layout,
+        grouping: c.grouping,
+        date_field: c.date_field,
+        month: c.month,
+        columns: d["columns"],
+        sort: d["sort"],
+        dir: d["dir"],
+        filter: filter
+      }
+
+      {:ok, %{opened | shared_baseline: DirectoryControls.shared_fields(opened)}}
     else
       _ -> :invalid
     end
@@ -96,11 +98,12 @@ defmodule CrmWeb.WorkspaceDirectory do
     %{id: Ecto.UUID.generate(), join: join, children: Enum.map(children, &filter_node/1)}
   end
 
-  @spec prepare(map(), String.t(), String.t() | nil) :: {:ok, map()} | :invalid
-  def prepare(a, op, id) when op in ~w(publish revise withdraw) do
+  @spec prepare(map(), String.t(), map()) :: {:ok, map()} | :invalid
+  def prepare(a, op, params) when op in ~w(publish revise withdraw) do
     with {:ok, actor} when actor == a.actor <- ContractCall.actor(a.session),
          true <- can?(actor, op),
-         {:ok, input} <- input(a, op, id) do
+         true <- op == "withdraw" or DirectoryControls.changed?(a.controls),
+         {:ok, input} <- input(a, op, params) do
       state = %{
         subject: actor.subject,
         kind: a.kind,
@@ -109,7 +112,7 @@ defmodule CrmWeb.WorkspaceDirectory do
         key: Ecto.UUID.generate()
       }
 
-      {:ok, %{operation: op, token: Phoenix.Token.encrypt(Endpoint, @salt, state, max_age: 1800)}}
+      review(a, state, Phoenix.Token.encrypt(Endpoint, @salt, state, max_age: 1800))
     else
       _ -> :invalid
     end
@@ -121,8 +124,9 @@ defmodule CrmWeb.WorkspaceDirectory do
     with {:ok, json} <- encode(a), do: {:ok, %{kind: a.kind, definition: json}}
   end
 
-  defp input(a, op, id) do
+  defp input(a, op, %{"id" => id, "revision" => revision}) do
     with %{revision: rev} <- Enum.find(a.shared.targets, &(&1.workspace_view_id == id)),
+         true <- to_string(rev) == revision,
          true <-
            is_nil(a.controls.workspace) or
              a.controls.workspace == %{workspace_view_id: id, revision: rev} do
@@ -137,6 +141,38 @@ defmodule CrmWeb.WorkspaceDirectory do
       _ -> :invalid
     end
   end
+
+  defp input(_, _, _), do: :invalid
+
+  defp review(a, state, token) do
+    with {:ok, target, definition} <- target(a, state) do
+      {:ok,
+       %{
+         operation: state.operation,
+         token: token,
+         target: target,
+         definition: definition,
+         proposed: Map.get(state.input, :definition)
+       }}
+    end
+  end
+
+  defp target(_, %{operation: "publish"}), do: {:ok, nil, nil}
+
+  defp target(a, %{input: %{workspace_view_id: id, expected_revision: rev} = input}) do
+    if Crm.WorkspaceViews.target?(a.actor, a.kind, input) do
+      describe(find(a, id), %{workspace_view_id: id, revision: rev})
+    else
+      :invalid
+    end
+  end
+
+  defp describe(nil, target), do: {:ok, target, nil}
+
+  defp describe(%{revision: rev, definition: json}, %{revision: rev} = target),
+    do: {:ok, target, json}
+
+  defp describe(_, _), do: :invalid
 
   defp encode(
          %{controls: %{q: "", company: nil, trash: false} = c, draft: nil, paused: false} = a
@@ -160,7 +196,11 @@ defmodule CrmWeb.WorkspaceDirectory do
   defp encode(_), do: :invalid
 
   @spec recover(map(), String.t()) :: {:ok, map()} | :invalid
-  def recover(a, token) when is_binary(token) do
+  def recover(a, token) do
+    with {:ok, state} <- decode(a, token), do: review(a, state, token)
+  end
+
+  defp decode(a, token) when is_binary(token) do
     with {:ok, actor} when actor == a.actor <- ContractCall.actor(a.session),
          {:ok, state} <- Phoenix.Token.decrypt(Endpoint, @salt, token, max_age: 1800),
          true <-
@@ -176,11 +216,13 @@ defmodule CrmWeb.WorkspaceDirectory do
     end
   end
 
-  def recover(_, _), do: :invalid
+  defp decode(_, _), do: :invalid
 
-  @spec submit(map(), String.t()) :: {:ok, String.t()} | :withdrawn | :invalid
+  @spec submit(map(), String.t()) :: {:ok, String.t(), String.t()} | :withdrawn | :invalid
   def submit(a, token) do
-    with {:ok, state} <- recover(a, token),
+    with {:ok, state} <- decode(a, token),
+         {:ok, review} <- review(a, state, token),
+         true <- review == a.submission,
          name = "crm.#{state.operation}_workspace_view",
          {:ok, receipt} <- ContractCall.command(a.actor, name, state.input, state.key),
          [event] <- receipt.events,
@@ -206,7 +248,7 @@ defmodule CrmWeb.WorkspaceDirectory do
     case find(a, event.workspace_view_id) do
       %{revision: rev, definition: json, author_id: owner}
       when rev == event.revision and json == event.definition and owner == event.author_id ->
-        {:ok, event.workspace_view_id}
+        {:ok, event.workspace_view_id, to_string(rev)}
 
       _ ->
         :invalid

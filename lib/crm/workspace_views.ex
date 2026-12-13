@@ -75,27 +75,46 @@ defmodule Crm.WorkspaceViews do
   @doc "Author-only mutation targets, including unreadable definitions. No stored fields are opened."
   @spec targets(struct(), atom(), pos_integer()) :: [map()]
   def targets(%EhosContract.Actor{kind: :credential} = actor, kind, page) when page in 1..1000 do
-    if Enum.any?(
-         ~w(crm.revise_workspace_view crm.withdraw_workspace_view),
-         &Crm.Authorizer.permits?(
-           actor,
-           Crm.Contracts.WorkspaceDirectoryViews,
-           "workspace_view_id",
-           [&1],
-           :command
-         )
-       ) and Definition.directory?(actor, kind) do
+    if mutation_access?(actor, kind) do
       repo().all(
-        from v in exclude(current(), :select),
-          where: v.author_id == ^actor.subject and v.kind == ^to_string(kind),
+        from v in owned(actor, kind),
           order_by: v.workspace_view_id,
           offset: ^((page - 1) * 10),
-          limit: 10,
-          select: %{workspace_view_id: v.workspace_view_id, revision: v.revision}
+          limit: 10
       )
     else
       []
     end
+  end
+
+  @spec target?(struct(), atom(), map()) :: boolean()
+  def target?(%EhosContract.Actor{kind: :credential} = actor, kind, %{
+        workspace_view_id: id,
+        expected_revision: rev
+      }) do
+    mutation_access?(actor, kind) and
+      repo().exists?(
+        from v in owned(actor, kind), where: v.workspace_view_id == ^id and v.revision == ^rev
+      )
+  end
+
+  defp owned(actor, kind) do
+    from v in exclude(current(), :select),
+      where: v.author_id == ^actor.subject and v.kind == ^to_string(kind),
+      select: %{workspace_view_id: v.workspace_view_id, revision: v.revision}
+  end
+
+  defp mutation_access?(actor, kind) do
+    Enum.any?(
+      ~w(crm.revise_workspace_view crm.withdraw_workspace_view),
+      &Crm.Authorizer.permits?(
+        actor,
+        Crm.Contracts.WorkspaceDirectoryViews,
+        "workspace_view_id",
+        [&1],
+        :command
+      )
+    ) and Definition.directory?(actor, kind)
   end
 
   @spec kind(String.t()) :: atom() | nil

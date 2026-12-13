@@ -608,8 +608,12 @@ to Node. Set DIRECTORY_SHOTS to a private directory for desktop and phone captur
 ## Workspace directory views
 
 In Companies and People, **Workspace views** opens the current catalogue. A generated
-name uses the start of the publication ID. The full ID and revision identify the
-submission. Publishing shares ordered fields, sort and direction, and optionally a
+name encodes the entire publication ID with its random half first. Every action
+identifies the same name and revision. Local changes to columns, sorting, filters,
+search or record scope keep the original revision checks. An unchanged shared view
+offers neither publication nor update.
+
+Publishing shares ordered fields, sort and direction, and optionally a
 tree of missing-field tests. Apply pending filters first. Search, trash, a company
 selection or a literal anywhere in the tree prevents publication. The current
 layout, grouping, calendar month and selected private view stay personal.
@@ -624,7 +628,11 @@ Open the latest revision explicitly from Workspace views after an edit.
 
 An author can replace an unreadable definition from a working directory page, or
 withdraw it. These controls use the author’s own mutation targets and never reveal
-unreadable fields. Confirming a replacement can widen the result. A reconnect
+unreadable fields. Confirmation shows the exact authorized definition and any
+proposed replacement. A hidden definition stays unavailable. Replacing it can widen
+the result. Recovery and confirmation check the original author, grant and revision.
+A stale submission requires a new selection. An empty form on mount lets LiveView
+match the pending form before the workspace menu reopens. A reconnect
 can recover the encrypted confirmation for 30 minutes. It binds the subject,
 directory, original input and command key. A duplicate receipt must match the
 submission and the current authorized revision before the page opens it.
