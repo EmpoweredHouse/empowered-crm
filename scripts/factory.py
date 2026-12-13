@@ -216,8 +216,7 @@ def main():
                 authorize({**start, "candidate": result["candidate"]})
             elif history["flow"] == "milestone" and result["stage"] == "gate":
                 records = history["events"][-1]["records"]
-                declarations.integrated([r for r in records if declarations.opted_in(r)],
-                                        result["candidate"])
+                declarations.integrated(records, result["candidate"])
         elif args.command == "score":
             result = {"quality": score(spec, json.load(sys.stdin))}
         print(json.dumps(result, indent=2))

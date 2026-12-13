@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 import declarations as d
+import factory
 
 COMPANIES = "lib/crm/contracts/companies.ex"
 PROBE = "lib/crm/contracts/probe.ex"
@@ -29,6 +30,40 @@ UNIT = '''defmodule Crm.Contracts.Probe do
   end
 end
 '''
+
+
+DOMAIN = "lib/crm/domain.ex"
+ADMIN_UNIT = UNIT.replace('command(:add_probe, "Add probe", by: :member, creates: true, emits: :probe_added)', """
+    invariant(:valid_probe, "A probe cannot be blocked")
+
+    command :add_probe, "Add probe",
+      by: :administrator,
+      creates: true,
+      emits: :probe_added,
+      rejects: :valid_probe do
+      field(:name, :string)
+    end""").replace('a member adds a probe', 'an administrator adds a probe').replace(
+    'command(:add_probe)', 'command(:add_probe, %{name: "allowed"})').rsplit("end", 1)[0] + """
+  scenario "a blocked probe is refused" do
+    command(:add_probe, %{name: "blocked"})
+    rejected(:valid_probe)
+  end
+end
+"""
+PROBE_HANDLER = """defmodule Crm.Probe do
+  use Crm.Contracts.Probe, aggregate: :probe
+
+  @impl true
+  def add_probe(%AddProbe{name: "blocked"}, _state), do: reject(:valid_probe)
+  def add_probe(%AddProbe{probe_id: id}, _state), do: emit(%ProbeAdded{probe_id: id})
+end
+"""
+PROBE_REQUESTS = """
+  def requests("add_probe", _token) do
+    %{success: %{name: "allowed"}, rejection: %{}, refusals: %{"valid_probe" => %{name: "blocked"}}}
+  end
+end
+"""
 
 
 def existing(source, name="probe_owner"):
@@ -93,6 +128,9 @@ def prove(root):
     hidden.write_text(UNIT.rsplit("end", 1)[0] + "  def hidden, do: :ok\nend\n")
     (root / COMPANIES).write_text(source)
     check("run", "--no-start", guard, "guard", "patch/" + PROBE, failure="non-declaration expression")
+    for form in ["publish(:probe_added)", "promise(:probe_added)"]:
+        hidden.write_text(UNIT.rsplit("end", 1)[0] + "  " + form + "\nend\n")
+        check("run", "--no-start", guard, "guard", "patch/" + PROBE, failure="non-declaration expression")
     print("Isolated model:", d.isolated("HEAD", files, SPEC, CASES), flush=True)
     before, after = files[COMPANIES].split("event :added,", 1)
     incompatible = before + "event :added," + after.replace("field(:address, :address", "field(:address, :string", 1)
@@ -162,6 +200,46 @@ end
     successive(root, source, implementation, handler, good)
 
 
+def normal_query(records, title):
+    base = d.git("rev-parse", "HEAD")
+    source = Path(COMPANIES).read_text()
+    start = source.index('  query :find_company,')
+    source = source[:start] + source[start:].replace(source[start:].split('"')[1], title, 1)
+    Path(COMPANIES).write_text(source)
+    revision = snapshot()
+    records.append(history(base, ["query"], dict(commands=[], invariants=[]),
+                           dict(sha=revision, success={}, rejected={}), "normal", revision, len(records)))
+    print("Reviewed normal query:", title, flush=True)
+
+
+def history(base, changes, spec, cases, model, candidate, index):
+    def event(stage, outcome="pass", **fields):
+        return dict(stage=stage, outcome=outcome, **fields)
+
+    declaration = "patch" in cases
+    record = dict(flow="issue", milestone="B1", branch="milestone/b1", issue=f"GRO-{index+1}",
+                  events=[event("prepare", claims=["fixture"], blockers=[], brief="fixture"),
+                          event("impact", "change", changes=changes, base=base, assessment="fixture"),
+                          event("specify", "pass" if declaration else "internal",
+                                proposal="fixture", replay="additive", **spec)])
+    events = record["events"]
+    if declaration:
+        events.append(event("owner", proposal="fixture", owner="synthetic", human="synthetic"))
+    events.append(event("scenarios", session="author", proposal="fixture", **cases))
+    report = d.report_digest(record, model) if declaration else model
+    binding = dict(patch=cases["patch"]) if declaration else {}
+    checks = d.CHECK_NAMES if declaration else ["compile", "contract", "schema", "scenarios"]
+    events.extend([
+        event("validate", sha=cases["sha"], report=report, checks=dict.fromkeys(checks, 0), **binding),
+        event("contract_review", session="reviewer", findings="fixture", sha=cases["sha"],
+              proposal="fixture", report=report, **binding),
+        event("build", session="builder", tests="fixture", sha=candidate, contractBase=cases["sha"]),
+        event("review", session="review", findings="fixture", fixtureReview="fixture", sha=candidate),
+        event("playtest", session="tester", results="fixture", sha=candidate)])
+    d.require(factory.next_stage(factory.load(), record)["stage"] == "handoff", "invalid fixture history")
+    return record
+
+
 def successive(root, source, implementation, handler, fixture):
     """Two synthetic review inputs in an ephemeral Git archive, never live receipts."""
     support = Path("test/support/declaration_fixtures.ex")
@@ -183,13 +261,27 @@ def successive(root, source, implementation, handler, fixture):
         records = []
         for name in ["probe_owner", "verify_owner"]:
             base = d.git("rev-parse", "HEAD")
-            spec = dict(stage="specify", commands=[name], invariants=["owner_required"] if not records else [])
-            cases = dict(stage="scenarios", sha=base, success={name: "a member probes"},
+            spec = dict(mode="declaration", commands=[name], invariants=["owner_required"] if not records else [])
+            cases = dict(sha=base, success={name: "a member probes"},
                          rejected=CASES["rejected"] if not records else {})
             contract = existing(Path(COMPANIES).read_text(), name)
             if records:
                 cases["success"][name] = "a member verifies"
-            files = {COMPANIES: contract, d.CAPABILITIES: d.capabilities(base, spec)}
+            files = {COMPANIES: contract}
+            if not records:
+                spec["commands"].append("add_probe")
+                spec["invariants"].append("valid_probe")
+                cases["success"]["add_probe"] = "an administrator adds a probe"
+                cases["rejected"] = {**cases["rejected"], "valid_probe": "a blocked probe is refused"}
+                files[DOMAIN] = Path(DOMAIN).read_text().replace('  actor(:member,',
+                    '  actor(:administrator, :human, "Administrator")\n  actor(:member,')
+                files[PROBE] = ADMIN_UNIT
+                files[TEST] = Path("test/crm/contracts/companies_test.exs").read_text().replace("Companies", "Probe")
+                Path("lib/crm/probe.ex").write_text(PROBE_HANDLER)
+                fixture = fixture.rsplit("end", 1)[0] + PROBE_REQUESTS
+            files[d.CAPABILITIES] = d.capabilities(base, spec)
+            for path, content in d.registrations(base, files).items():
+                Path(path).write_text(content)
             for path, content in files.items():
                 Path(path).write_text(content)
             marker = "  @impl true\n  def assign_account_owner"
@@ -197,17 +289,30 @@ def successive(root, source, implementation, handler, fixture):
             company.write_text(company.read_text().replace(marker, addition + marker))
             support.write_text(fixture.replace('requests("probe_owner", token)',
                                'requests(name, token) when name in ["probe_owner", "verify_owner"]') if records else fixture)
-            d.mix(".", "format", COMPANIES, company, support)
+            d.mix(".", "format", *files, company, support, "lib/crm/probe.ex")
+            if not records:
+                d.mix(".", "ehos_contract.schema")
+                files[d.LOCK] = Path(d.LOCK).read_text()
+                files[PROBE] = Path(PROBE).read_text()
+                files[DOMAIN] = Path(DOMAIN).read_text()
+                d.mix(".", "test", TEST, d.CAPABILITIES, "--warnings-as-errors")
+                d.mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
+                      env=dict(os.environ, DECLARATION_COMMANDS='["add_probe"]',
+                               DECLARATION_REFUSALS='{"add_probe":["valid_probe"]}',
+                               DECLARATION_RECEIPT=str(Path("_build/probe-passed").resolve())))
+                d.require(Path("_build/probe-passed").is_file(), "missing new-unit API proof")
+                print("Verified new administrator unit and ordinary member denial", flush=True)
             files[COMPANIES] = Path(COMPANIES).read_text()
             cases["patch"] = d.digest(files)
             d.CACHE.mkdir(parents=True, exist_ok=True)
             (d.CACHE / (cases["patch"] + ".json")).write_text(json.dumps(files))
             model = d.isolated(base, files, spec, cases)
-            prefix = {"events": [spec, {"stage": "owner"}, cases]}
-            report = d.digest([prefix, model])
-            records.append({"events": prefix["events"] + [
-                dict(stage="contract_review", report=report), dict(stage="build", sha=snapshot())]})
+            changes = ["command"] if records else ["command", "actor", "event", "invariant"]
+            candidate = snapshot()
+            d.compare(base, candidate, files)
+            records.append(history(base, changes, spec, cases, model, candidate, len(records)))
             print("Synthetic addition:", name, model, flush=True)
+            normal_query(records, "Company details" if name == "probe_owner" else "Company by ID")
         Path("integration.txt").write_text("Unrelated synthetic work\n")
         head = snapshot()
         try:
@@ -215,9 +320,16 @@ def successive(root, source, implementation, handler, fixture):
         except ValueError as exc:
             d.require("unreviewed" in str(exc), "unexpected chain failure")
         else:
-            raise ValueError("unreviewed extension accepted")
+            raise ValueError("unreviewed declaration extension accepted")
+        try:
+            d.integrated(records[:-1], head)
+        except ValueError as exc:
+            d.require("unreviewed" in str(exc), "unexpected chain failure")
+        else:
+            raise ValueError("unreviewed normal revision accepted")
+        print("Refused: missing normal review", flush=True)
         d.integrated(records[::-1], head)
-        print("Verified both additions on combined head", flush=True)
+        print("Verified both additions, administrator denial, new unit and both normal queries on combined head", flush=True)
         reject_drift()
         with Path("test/support/api_case.ex").open("a") as helper:
             helper.write("\n# unreviewed helper edit\n")

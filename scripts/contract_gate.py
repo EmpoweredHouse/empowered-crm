@@ -153,12 +153,16 @@ def authorize(result, repo="."):
             git("merge-base", revision, head) == revision, "unrelated contract revision")
     if base != revision:
         files = git("diff", "--no-renames", "--name-only", base, revision).splitlines()
-        require(any(is_contract(f) and f.endswith(".ex") for f in files), "no contract source changes")
-        require(all(is_contract(f) or f.startswith("test/crm/contracts/") for f in files),
-                "separate contract and implementation revisions")
+        contract_files(files)
     require(not git("diff", "--name-only", revision, head, "--", *CONTRACT_PATHS),
             "contract changed after review")
 
 
 def is_contract(path):
     return path in CONTRACT_PATHS or path.startswith("lib/crm/contracts/")
+
+
+def contract_files(files):
+    require(any(is_contract(f) and f.endswith(".ex") for f in files), "no contract source changes")
+    require(all(is_contract(f) or f.startswith("test/crm/contracts/") for f in files),
+            "separate contract and implementation revisions")

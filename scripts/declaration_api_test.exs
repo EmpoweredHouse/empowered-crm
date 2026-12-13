@@ -6,13 +6,25 @@ defmodule Crm.DeclarationApiTest do
 
   test "each new capability accepts a credential and refuses invalid requests without writing" do
     refusals = System.fetch_env!("DECLARATION_REFUSALS") |> Jason.decode!()
-    token = member("declaration-member")
+
+    ordinary =
+      for contract <- contracts(),
+          {capability, grant} <- EhosContract.Model.capabilities(contract),
+          "crm.member" in grant.roles,
+          do: capability
+
+    member_token = EhosContract.Auth.Testing.credential("declaration-member", ordinary)
     denied = EhosContract.Auth.Testing.credential("declaration-reader", [])
 
     for name <- @commands do
       capability = "crm." <> name
 
-      requests = Crm.DeclarationFixtures.requests(name, token)
+      token =
+        if capability in ordinary,
+          do: member_token,
+          else: EhosContract.Auth.Testing.credential("declaration-authorized", [capability])
+
+      requests = Crm.DeclarationFixtures.requests(name, member_token)
       %{success: params, rejection: invalid} = requests
 
       before = count_events()
@@ -20,6 +32,12 @@ defmodule Crm.DeclarationApiTest do
       assert count_events() == before
       assert command(denied, capability, params, Ecto.UUID.generate()).status == 403
       assert count_events() == before
+
+      unless capability in ordinary do
+        assert command(member_token, capability, params, Ecto.UUID.generate()).status == 403
+        assert count_events() == before
+      end
+
       assert command(token, capability, invalid, Ecto.UUID.generate()).status == 422
       assert count_events() == before
 

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from contract_gate import CONTRACT_PATHS, require, run_checks
+from contract_gate import CONTRACT_PATHS, contract_files, require, run_checks
 
 ROOT = Path(__file__).resolve().parent
 CACHE = Path("_build/declarations")
@@ -17,7 +17,11 @@ LOCK = "ehos_contract.lock"
 TESTS = "test/crm/contracts"
 CAPABILITIES = f"{TESTS}/api_capabilities_test.exs"
 CHECK_NAMES = {"compile", "contract", "schema", "coverage"}
-PROTECTED = (*CONTRACT_PATHS, TESTS, "test/support/api_case.ex", "mix.exs", "mix.lock",
+ROUTER = "lib/crm_web/router.ex"
+API = "test/support/api_case.ex"
+FIXTURE = "test/support/declaration_fixtures.ex"
+PROTECTED = (*CONTRACT_PATHS, TESTS, API, ROUTER, "test/support/conn_case.ex",
+             "test/support/data_case.ex", "test/test_helper.exs", "config/test.exs", "mix.exs", "mix.lock",
              ".tool-versions", "scripts", ".factory")
 
 
@@ -80,10 +84,10 @@ def link_dependencies(root, environment):
             (lib / dep.name).symlink_to(dep)
 
 
-def isolated(base, files, spec, cases, previous=None):
+def isolated(base, files=None, spec=None, cases=None, previous=None, retained=None):
     """Compile the assessed sources and overlay without loading CRM implementation beams."""
     CACHE.mkdir(parents=True, exist_ok=True)
-    for name in files:
+    for name in files or {}:
         if name.startswith("lib/crm/contracts/"):
             test = f"{TESTS}/{Path(name).stem}_test.exs"
             if not git("ls-tree", base, "--", name):
@@ -113,6 +117,9 @@ def isolated(base, files, spec, cases, previous=None):
         before = model()
         require(previous is None or digest(before) == previous, "compiled declaration base drift")
         run("ehos_contract.schema", "--check")
+        if files is None:
+            require(retained <= identities(before), "normal revision changed a reviewed addition")
+            return digest(before)
         sources = [path for path in files if path.endswith(".ex")]
         require(sources, "missing declaration source")
         for path in sources:
@@ -130,7 +137,13 @@ def isolated(base, files, spec, cases, previous=None):
                 "schema lock differs from the compatible extension of the assessed lock")
         run("ehos_contract.schema", "--check")
         coverage(before, after, spec, cases)
+        if retained is not None:
+            retained.update(identities(after) - identities(before))
         return digest(after)
+
+
+def identities(model):
+    return Counter(model["facts"] + [digest(row) for row in model["invariants"] + model["commands"]])
 
 
 def checkpoint(history):
@@ -154,6 +167,23 @@ def capabilities(base, spec):
     return source.replace(marker, marker + entries)
 
 
+def registrations(base, files):
+    modules = []
+    for path in sorted(files):
+        if path.startswith("lib/crm/contracts/") and not git("ls-tree", base, "--", path):
+            name = "".join(word.capitalize() for word in Path(path).stem.split("_"))
+            modules.append("Crm.Contracts." + name)
+    result = {}
+    if modules:
+        for path, marker, indent in [(API, "  @contracts [\n", "    "),
+                                     (ROUTER, "      contracts: [\n", "        ")]:
+            source = subprocess.check_output(["git", "show", f"{base}:{path}"]).decode()
+            require(source.count(marker) == 1, "contract registration layout changed")
+            entries = "".join(f"{indent}{module},\n" for module in modules)
+            result[path] = source.replace(marker, marker + entries)
+    return result
+
+
 def package(history, filename):
     spec, owner = history["events"][-2:]
     require(spec.get("mode") == "declaration" and spec["commands"] and owner["stage"] == "owner"
@@ -167,7 +197,7 @@ def package(history, filename):
     key = digest(files)
     CACHE.mkdir(parents=True, exist_ok=True)
     (CACHE / (key + ".json")).write_text(json.dumps(files, indent=2))
-    return {"patch": key, "sha": base}
+    return {"patch": key, "sha": base, "registration": registrations(base, files)}
 
 
 def patch(cases):
@@ -195,12 +225,13 @@ def declaration(history, retry=None):
     run_checks()
     model = isolated(base, files, spec, cases)
     clean(retry or base)
-    return {"report": digest([prefix, model]), "patch": cases["patch"], "sha": base,
+    return {"report": report_digest(prefix, model), "patch": cases["patch"], "sha": base,
             "checks": dict.fromkeys(sorted(CHECK_NAMES), 0)}
 
 
 def compare(base, tree, files):
     require(git("merge-base", base, "HEAD") == base, "unrelated declaration base")
+    files = {**files, **registrations(base, files)}
     changed = git("diff", "--no-renames", "--name-only", base, tree, "--", *PROTECTED).splitlines()
     require(set(changed) == files.keys(), "reviewed declaration paths changed")
     for path, content in files.items():
@@ -229,6 +260,7 @@ def apply_patch(history, result):
             "apply requires fresh first authorization")
     clean(base)
     files = patch(checkpoint(history)[1])
+    files.update(registrations(base, files))
     for name in files:
         path = Path(name)
         require(path.resolve() == Path.cwd() / path and
@@ -256,7 +288,7 @@ def verified_precommit():
             require((root / name).read_bytes() == original, "precommit changed " + name)
 
 
-def executable(histories, *, committed=False):
+def executable(histories, *, committed=False, expected=None):
     CACHE.mkdir(parents=True, exist_ok=True)
     if committed:
         verified_precommit()
@@ -266,12 +298,11 @@ def executable(histories, *, committed=False):
     with tempfile.TemporaryDirectory(dir=CACHE) as folder:
         model = Path(folder).resolve() / "candidate.json"
         mix(".", "run", "--no-start", ROOT / "declaration_model.exs", "candidate", model)
-        history = histories[-1]
-        prefix = checkpoint(history)[2]
-        review = next(e for e in reversed(history["events"]) if e["stage"] == "contract_review")
         compiled = json.loads(model.read_text())
-        require(digest([prefix, digest(compiled)]) == review["report"],
-                "compiled candidate differs from the reviewed declaration")
+        if expected is None:
+            verify_report(histories[-1], digest(compiled))
+        else:
+            require(digest(compiled) == expected, "compiled candidate differs from reviewed revisions")
         for record in histories:
             check_requests(record, compiled, Path(folder).resolve())
 
@@ -334,24 +365,58 @@ def opted_in(history):
         None) == "declaration"
 
 
+def assessment(record):
+    return next(e["base"] for e in record["events"] if e["stage"] == "impact")
+
+
 def review_chain(records, head):
-    # Every declaration extends the same generated inventory. Order by ancestry,
-    # independent of the order of the issue cards in the milestone.
+    # The factory already replayed the full issue histories. Check the Git evidence too.
     ordered = sorted(records, key=lambda r: int(git("rev-list", "--count", r["events"][-1]["sha"])))
     following = head
     for record in reversed(ordered):
         candidate = record["events"][-1]["sha"]
         require(git("merge-base", candidate, following) == candidate and
-                not git("diff", "--name-only", candidate, following, "--", *PROTECTED,
-                        "test/support/declaration_fixtures.ex"),
+                not git("diff", "--name-only", candidate, following, "--", *PROTECTED, FIXTURE),
                 "unreviewed declaration changes between approved builds")
-        following = checkpoint(record)[1]["sha"]
+        following = assessment(record)
     return ordered
 
 
-def reviewed(record, previous):
+def normal_revision(record, retained):
+    base = assessment(record)
+    revision = next(e["sha"] for e in reversed(record["events"]) if e["stage"] == "contract_review"
+                    and e["outcome"] == "pass")
+    require(git("merge-base", base, revision) == base, "unrelated reviewed revision")
+    files = git("diff", "--no-renames", "--name-only", base, revision).splitlines()
+    contract_files(files)
+    parent = revision
+    for event in record["events"]:
+        if event["stage"] == "build":
+            candidate = event["sha"]
+            require(event["contractBase"] == revision and git("merge-base", parent, candidate) == parent
+                    and not git("diff", "--name-only", revision, candidate, "--", *PROTECTED, FIXTURE),
+                    "unreviewed change after normal contract review")
+            parent = candidate
+    require(parent == record["events"][-1]["sha"], "wrong normal candidate")
+    return isolated(revision, retained=retained)
+
+
+def report_digest(prefix, model):
+    cases = prefix["events"][-1]
+    registration = registrations(cases["sha"], patch(cases)) if "patch" in cases else {}
+    return digest([prefix, model, registration]) if registration else digest([prefix, model])
+
+
+def verify_report(record, model):
+    review = next(e for e in reversed(record["events"]) if e["stage"] == "contract_review")
+    require(report_digest(checkpoint(record)[2], model) == review["report"],
+            "compiled candidate differs from the reviewed declaration")
+
+
+def reviewed(record, previous, retained):
     candidate = record["events"][-1]["sha"]
     spec, cases, _ = checkpoint(record)
+    require(cases["sha"] == assessment(record), "wrong declaration base")
     files = patch(cases)
     require(files.get(CAPABILITIES) == capabilities(cases["sha"], spec), "capability test drift")
     parent = cases["sha"]
@@ -362,20 +427,28 @@ def reviewed(record, previous):
             compare(cases["sha"], event["sha"], files)
             parent = event["sha"]
     require(parent == candidate, "unreviewed integration candidate")
-    model = isolated(cases["sha"], files, spec, cases, previous)
-    review = next(e for e in reversed(record["events"]) if e["stage"] == "contract_review")
-    require(digest([checkpoint(record)[2], model]) == review["report"], "integration report drift")
+    model = isolated(cases["sha"], files, spec, cases, previous, retained)
+    verify_report(record, model)
     return model
 
 
 def integrated(records, head):
-    if not records:
+    patches = [r for r in records if opted_in(r)]
+    if not patches:
         return
     clean(head)
-    ordered = review_chain(records, head)
+    # Earlier normal changes already belong to the first assessed declaration base.
+    first = min((assessment(r) for r in patches), key=lambda sha: int(git("rev-list", "--count", sha)))
+    changes = patches + [r for r in records if not opted_in(r)
+               and any(e["stage"] == "contract_review" for e in r["events"])
+               and git("merge-base", r["events"][-1]["sha"], first) != r["events"][-1]["sha"]]
+    ordered = review_chain(changes, head)
     previous = None
+    retained = Counter()
     for record in ordered:
-        previous = reviewed(record, previous)
-    # The final report covers the complete cumulative model, including the domain.
-    executable(ordered, committed=True)
+        if opted_in(record):
+            previous = reviewed(record, previous, retained)
+        else:
+            previous = normal_revision(record, retained)
+    executable(patches, committed=True, expected=previous)
     clean(head)

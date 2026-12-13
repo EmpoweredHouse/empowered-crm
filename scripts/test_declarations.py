@@ -146,7 +146,7 @@ class DeclarationTest(unittest.TestCase):
         from unittest.mock import patch
 
         def record(base, candidate):
-            return {"events": [dict(stage="specify", commands=["add_" + candidate]),
+            return {"events": [dict(stage="impact", base=base), dict(stage="specify", commands=["add_" + candidate]),
                                dict(stage="owner"), dict(stage="scenarios", sha=base),
                                dict(stage="build", sha=candidate)]}
 
@@ -181,3 +181,117 @@ class DeclarationTest(unittest.TestCase):
             for scenarios in [[], self.model["scenarios"] * 2]:
                 with self.assertRaisesRegex(ValueError, "ambiguous invariant"):
                     d.check_requests(record, {"scenarios": scenarios}, Path(folder))
+
+    def test_registration_changes_only_the_two_contract_lists(self):
+        path = "lib/crm/contracts/probe.ex"
+        files = d.registrations("HEAD", {path: "declaration"})
+        self.assertEqual(set(files), {"test/support/api_case.ex", "lib/crm_web/router.ex"})
+        for name, content in files.items():
+            additions = [line for line in content.splitlines(True) if "Crm.Contracts.Probe" in line]
+            self.assertEqual(len(additions), 1)
+            self.assertEqual(content.replace(additions[0], ""), Path(name).read_text())
+        self.assertEqual(d.registrations("HEAD", {"lib/crm/contracts/companies.ex": "existing"}), {})
+
+    def test_fixture_dependencies_are_protected(self):
+        for name in ("test/support/conn_case.ex", "test/support/data_case.ex", "test/test_helper.exs",
+                     "config/test.exs", "lib/crm_web/router.ex"):
+            self.assertIn(name, d.PROTECTED)
+
+    def test_normal_review_can_follow_a_declaration(self):
+        from unittest.mock import patch
+
+        normal = {"flow": "issue", "events": [
+            dict(stage="impact", base="b"), dict(stage="specify", outcome="internal"),
+            dict(stage="scenarios", sha="c"), dict(stage="contract_review", sha="c", outcome="pass"),
+            dict(stage="build", contractBase="c", sha="d")]}
+        first = {"flow": "issue", "events": [
+            dict(stage="impact", base="a"), dict(stage="specify", mode="declaration", commands=["add"]),
+            dict(stage="owner"), dict(stage="scenarios", sha="a"), dict(stage="build", sha="b")]}
+
+        def git(command, *args):
+            if command == "merge-base":
+                return args[0]
+            if command == "rev-list":
+                return str(ord(args[-1]))
+            self.assertEqual(command, "diff")
+            return "" if args[1] == args[2] else "lib/crm/contracts/companies.ex"
+
+        with patch.object(d, "git", git):
+            self.assertEqual(d.review_chain([normal, first], "d"), [first, normal])
+            with self.assertRaisesRegex(ValueError, "unreviewed"):
+                d.review_chain([first], "d")
+
+    def test_normal_review_requires_contract_only_and_unchanged_build(self):
+        from unittest.mock import patch
+
+        record = {"events": [
+            dict(stage="impact", base="a"),
+            dict(stage="contract_review", sha="b", outcome="pass"),
+            dict(stage="build", contractBase="b", sha="c")]}
+        source = "lib/crm/contracts/companies.ex"
+        for review, build in [(source + "\n" + d.API, ""), (source, d.FIXTURE),
+                              (source, d.ROUTER), (source, source)]:
+            with self.subTest(review=review, build=build), patch.object(
+                    d, "git", side_effect=["a", review, "b", build]), self.assertRaises(ValueError):
+                d.normal_revision(record, {})
+
+    def test_no_registration_can_be_supplied_by_the_patch_author(self):
+        for path in (d.API, d.ROUTER):
+            with self.assertRaisesRegex(ValueError, "only declarations"):
+                d.paths({path: "manually edited"})
+
+    def test_registration_is_bound_to_the_review_report(self):
+        from unittest.mock import patch
+
+        prefix = {"events": [{"sha": "HEAD", "patch": "digest"}]}
+        with patch.object(d, "patch", return_value={"lib/crm/contracts/probe.ex": "source"}):
+            report = d.report_digest(prefix, "model")
+            with patch.object(d, "registrations", return_value={d.ROUTER: "different registration"}):
+                self.assertNotEqual(report, d.report_digest(prefix, "model"))
+
+    def test_router_and_api_helper_must_match_generated_registration_exactly(self):
+        from unittest.mock import patch
+
+        for path in (d.API, d.ROUTER):
+            with self.subTest(path=path), patch.object(d, "registrations", return_value={path: "list"}), \
+                    patch.object(d, "git", side_effect=["base", path, "100644 blob edited\t" + path]), \
+                    self.assertRaisesRegex(ValueError, "content changed"):
+                d.compare("base", "tree", {})
+
+    def test_factory_replays_both_review_routes_before_integrating(self):
+        import io
+        from unittest.mock import patch
+        import factory
+        from prove_declaration import history
+
+        base, revision, head = ("a" * 40, "b" * 40, "c" * 40)
+        with patch.object(d, "patch", return_value={}):
+            declaration = history(base, ["command"], dict(mode="declaration", commands=["add"], invariants=[]),
+                                  dict(sha=base, patch="d" * 64, success={"add": "ok"}, rejected={}),
+                                  "model", revision, 0)
+        normal = history(revision, ["query"], dict(commands=[], invariants=[]),
+                         dict(sha=head, success={}, rejected={}), "checks", head, 1)
+        records = [normal, declaration]
+        card = dict.fromkeys(["acceptance", "checks", "review", "recovery", "contract", "docs", "integration"], "proof")
+        card.update(integratedSha=head, claims=[], unresolved=[], evidence=dict(ui=False, reason="API", log="log"),
+                    ratings=dict.fromkeys(factory.load()["weights"], 4))
+        for record in records:
+            record["events"].append(dict(stage="handoff", outcome="pass", sha=record["events"][-1]["sha"],
+                                         card=card, summary="fixture"))
+        issues = [r["issue"] for r in records]
+        run = dict(flow="milestone", milestone="B1", branch="milestone/b1", events=[
+            dict(stage="prepare", outcome="pass", coordination="GRO-3", base=base),
+            dict(stage="brief", outcome="pass", brief="fixture", scenarios="examples", issues=issues),
+            dict(stage="approval", outcome="pass", human="fixture"),
+            dict(stage="dispatch", outcome="pass", issues=issues),
+            dict(stage="integrate", outcome="pass", sha=head, checks="fixture"),
+            dict(stage="handoff", outcome="pass", sha=head, summary="fixture", records=records)])
+        with patch("sys.argv", ["factory.py", "next"]), patch("sys.stdout", io.StringIO()), \
+                patch.object(d, "integrated") as integrate:
+            with patch("sys.stdin", io.StringIO(json.dumps(run))):
+                factory.main()
+            integrate.assert_called_once_with(records, head)
+            normal["events"] = [e for e in normal["events"] if e["stage"] != "contract_review"]
+            with patch("sys.stdin", io.StringIO(json.dumps(run))), self.assertRaisesRegex(SystemExit, "contract_review"):
+                factory.main()
+            self.assertEqual(integrate.call_count, 1)

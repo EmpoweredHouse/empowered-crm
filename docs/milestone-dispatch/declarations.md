@@ -19,16 +19,23 @@ export `MISE_ACTIVATE_AGGRESSIVE=1` and check again.
    Use `python3 -B scripts/factory.py package --files _build/files.json` after owner approval.
    The factory adds the new denial cases to the existing capability inventory. Keep the
    returned SHA and patch digest and preserve `_build/declarations/<patch>.json` with the
-   evidence. Transfer that exact file to each validating checkout.
+   evidence. Transfer that exact file to each validating checkout. For each new contract
+   the separate `registration` output shows the complete API helper and router with the
+   module inserted into both lists. Review these generated files against the assessed base.
+   Keep them out of the declaration patch. Only an authorized `apply` writes them.
 3. Put both `sha` (the base) and `patch` in `scenarios`. Map names to exact command scenario
    descriptions in `success` and `rejected`. Run `python3 -B scripts/factory.py declare`.
    Only a zero exit yields a report for `validate`. Copy the result fields intact. Preserve
    stderr for review. A failed check blocks authorization.
 4. The independent reviewer compares the complete patch to the base, approved proposal,
-   stored-event plan and report. Include `proposal`, `sha`, `patch` and `report` in
+   stored-event plan, generated registration and report. Check every addition, including
+   actors, grants, event fields, units, read models, queries, publications, promises and
+   deadlines. Reject anything outside the approved proposal. Publication and promise DSL
+   are outside the declaration syntax. Use the ordinary owner gate for those changes.
+   Include `proposal`, `sha`, `patch` and `report` in
    `contract_review` with the review session and findings. The report hashes the history
-   through scenarios and the compiled model. The lead verifies the actual decision and
-   identities in Linear. Local hashes alone cannot establish human approval. Reports
+   through scenarios, the compiled model and any generated registration. The lead verifies
+   the actual decision and identities in Linear. Local hashes alone cannot establish human approval. Reports
    from the earlier model format need fresh validation and review.
 
 ## Build and integrate
@@ -38,6 +45,7 @@ authorization run `python3 -B scripts/factory.py apply` with the same history. I
 handlers, normal tests and `Crm.DeclarationFixtures` in `test/support/declaration_fixtures.ex`. Its
 `requests(command_name, member_token)` receives a string and returns
 `%{success: params, rejection: invalid_params}` for that command using synthetic data.
+The supplied token has only capabilities granted to `crm.member` by the compiled contracts.
 Create prerequisites through the authenticated API. The gate checks 401, 403, 422 and no
 event append on refusals, then 200 and an append on success. For each new invariant
 include a `refusals` map alongside `success` and `rejection`. Key it by the invariant's
@@ -50,7 +58,13 @@ The independent implementation reviewer inspects the full fixture, its prerequis
 the protected API helper and credential assertions on each candidate. Record the evidence
 in `fixtureReview` on a passing `review`. Check that setup uses real credentials, the fixture
 only supplies data and the named refusal reaches the business rule. The lead verifies the
-evidence in Linear.
+evidence in Linear. Include `conn_case.ex`, `data_case.ex`, test setup and configuration,
+the router's `:commands` pipeline and forward, and both registration lists in this review.
+Compare actual grants with the approved actors. For administrator-only commands verify the
+ordinary member's 403 and unchanged event count as well as authorized success. The
+general-purpose `ApiCase.member/1` helper grants every capability, so it cannot establish
+ordinary-member denial. Check again for unexpected additions including publications,
+promises or changes to their deadlines.
 
 Stage the complete change and run `python3 -B scripts/factory.py seal` **before committing**.
 It runs precommit, all four ordinary contract checks and the credentialed tests. Restage and
@@ -63,21 +77,29 @@ Keep the worker and its ignored receipts through review and playtest. On retry r
 the implementation and seal again. Use the assessed base as `contractBase` throughout.
 
 Run `next` at the clean candidate before review and after playtest, before integration.
-Both transitions rerun executable checks. The mutating precommit alias runs in a disposable
+Run both in the original worker checkout. Each uses the issue history through the event
+before the latest build to locate `_build/declarations/<history-digest>.authorized` and
+`.checked`. Keep both files for each attempt, the exact JSON history, the patch and the
+check logs until handoff. A fresh checkout of the same commit lacks these receipts.
+If the worker is lost, recover the original evidence or rerun authorization and sealing
+on the authorized parent and submit a freshly checked build. Never synthesize receipts.
+Milestone handoff replays complete records in the integration checkout with the transferred
+patches and preserved Git ancestry. It does not consume worker receipts.
+Both worker transitions rerun executable checks. The mutating precommit alias runs in a disposable
 archive and any tracked formatting or lock change fails verification.
 
-Serialize additions to the shared inventory. Assess each subsequent proposal on a clean
-base containing its predecessor. Preserve candidate ancestry and transfer every reviewed
-patch to the integration checkout. Handoff orders the issue records by ancestry and checks
-each candidate against its own exact reviewed files. Protected paths and the fixture must
-stay unchanged between reviewed builds and after the last build. Parallel patches on a
-common base need reassessment on the cumulative base before integration.
+Serialize changes to shared contracts and their inventory. Assess each change on a clean
+base containing its predecessor. Ordinary reviewed contract revisions can follow or sit
+between declarations. Keep each ordinary contract-only revision and all candidate commits
+in the integrated ancestry. Handoff replays the issue histories, checks the paths of each
+reviewed revision, and rejects changes to protected files or the fixture between builds.
+Parallel patches on a common base need reassessment on the cumulative base.
 
-Each isolated report covers the complete compiled domain and contracts. Later additions
-must retain earlier declarations, including scenario inputs and expectations. Handoff
-reproduces each report, compares the actual integrated model with the final cumulative
-report and executes the credential checks for all additions. Keep integrated
-`ehosctl verify` and final human acceptance.
+Each isolated report covers the complete compiled domain and contracts. Handoff recompiles
+ordinary reviewed revisions and preserves earlier declaration additions, including scenario
+inputs and expectations. It compares the integrated model with the last reviewed model
+and executes the credential checks for all declarations. Keep integrated `ehosctl verify`
+and final human acceptance.
 
 ## Decisions
 
@@ -90,6 +112,8 @@ syntax stop this route. Never add a placeholder handler or waive an executable c
 After the ordinary base checks, run `python3 -B scripts/prove_declaration.py` to reproduce
 the failures and exercise isolated validation, schema refusal and real handler/API checks
 in disposable source archives. The proof checks two successive additions to the same
-aggregate and inventory, then changes a domain actor, scenario input and API helper.
+aggregate and inventory, a new administrator-only contract, and ordinary query revisions
+between and after declarations. It also omits a review and changes a domain actor,
+scenario input and API helper to demonstrate refusal.
 Its synthetic records exercise integration locally and provide no live approval.
 Expected refusals appear in the log. Require exit zero.
