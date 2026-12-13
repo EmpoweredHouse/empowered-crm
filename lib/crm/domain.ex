@@ -472,6 +472,18 @@ defmodule Crm.Domain do
   )
 
   value(
+    :exchange_provenance,
+    {:enum,
+     [
+       unknown: "No verified exchange time",
+       gmail_internal_date: "Gmail accepted incoming mail",
+       outlook_received_date_time: "Outlook received incoming mail",
+       outlook_sent_date_time: "Outlook sent outgoing mail"
+     ]},
+    label: "Source of the verified exchange time"
+  )
+
+  value(
     :participant_role,
     {:enum, [from: "From", to: "To", cc: "Cc", bcc: "Bcc", reply_to: "Reply to"]},
     label: "Role"
