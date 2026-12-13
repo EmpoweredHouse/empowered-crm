@@ -174,3 +174,29 @@ engine workers. CRM event names and payloads stay the same.
 
 Before reopening traffic, verify that the new release starts. Rolling back after new
 writes loses client and delegation columns added by the upgrade.
+
+## Company main contact
+
+Only an explicit selection makes an active employee the company's main contact.
+A transfer, unlink or trash of either linked record ends the selection permanently.
+Restoring a record leaves the company without that contact. Company ownership and
+deal contacts are independent. Workflow reads retain their existing fields.
+
+Use the revision from the main contact query with the candidate ID for a selection,
+or without a candidate for a clear. The revision covers the selection and both
+records' lifecycle and employment events, even a move away and back. On a stale
+revision, reload and review the current choice. The supplier holds the append lock
+before reading either record. Every request, including an accepted key retried
+after permission changes, needs the action and unrestricted list and find grants
+for both directories.
+
+The inline projection starts at the log head on first registration. On a database
+with existing records, pause writers through the upgrade, migrate, start the new
+release and reset `crm.companies:read_model:company_main_contacts` through
+`EhosContract.Subscription.rebuild/2` with `Crm.Repo`. Wait for the subscription to
+return to `running` before reopening traffic. Recovery uses the same reset and
+ordered replay. Never skip a failed event. Earlier lifecycle events reconstruct
+eligibility without inferring selections. Partial rebuilds supply no revision.
+
+Run `MIX_TEST_PARTITION=gro73race1 mix test integration/main_contact_race_test.exs`
+on a disposable local partition to check committed races and transaction rollback.

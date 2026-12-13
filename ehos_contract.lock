@@ -499,6 +499,17 @@
         name: [type: :string, optional: true]
       ]
     },
+    "crm.companies.main_contact_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.main_contact_selected" => %{
+      1 => [
+        company_id: [type: :id],
+        person_id: [type: :id]
+      ]
+    },
     "crm.companies.restored" => %{
       1 => [
         company_id: [type: :id]

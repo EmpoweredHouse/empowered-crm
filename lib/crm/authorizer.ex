@@ -10,6 +10,13 @@ defmodule Crm.Authorizer do
 
   @impl true
   @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
+  def authorize(actor, %{capability: capability} = request)
+      when capability in ~w(crm.select_main_contact crm.clear_main_contact crm.find_company_main_contact) do
+    with :ok <- check(actor, request, "company_id", Model.capabilities(request.contract)) do
+      if companies?(actor) and people?(actor), do: :ok, else: {:error, :missing_capability}
+    end
+  end
+
   def authorize(actor, %{kind: :query, capability: "crm.last_contacts"} = request),
     do: check(actor, request, "record_id", Model.capabilities(request.contract))
 
@@ -76,7 +83,8 @@ defmodule Crm.Authorizer do
   # when the directory contract does not yet declare that scope.
   defp check(actor, request, dimension, declared) do
     unrestricted =
-      is_nil(request.scope) and match?(%{kind: :query, scope: nil}, declared[request.capability]) and
+      is_nil(request.scope) and
+        match?(%{kind: kind, scope: nil} when kind == request.kind, declared[request.capability]) and
         not Map.has_key?(actor.scopes, request.capability)
 
     scope = if unrestricted, do: nil, else: {dimension, nil}
