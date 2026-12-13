@@ -60,13 +60,13 @@ defmodule CrmWeb.DashboardsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:dashboards} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-chart-bar" count={length(@dashboards)}>
         {if(@trash, do: "Dashboards in the trash", else: "Dashboards")}
       </:title>
       <:actions>
         <.button
-          :if={!@trash && ContractCall.can?(@actor, "crm.create_dashboard")}
+          :if={!@trash && @navigation.can_create?}
           id="add-dashboard"
           phx-click="add"
           variant="primary"

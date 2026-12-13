@@ -27,11 +27,11 @@ defmodule CrmWeb.WorkflowsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:workflows} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-bolt" count={length(@workflows)}>Workflows</:title>
       <:actions>
         <.form
-          :if={ContractCall.can?(@actor, "crm.create_workflow")}
+          :if={@navigation.can_create?}
           for={%{}}
           id="workflow-form"
           phx-submit="add"

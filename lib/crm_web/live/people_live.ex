@@ -21,7 +21,7 @@ defmodule CrmWeb.PeopleLive do
     {:ok,
      socket
      |> assign(:page_title, "People")
-     |> assign(:adding, false)
+     |> assign(:adding, socket.assigns.open_create?)
      |> assign(:form, blank_form())
      |> assign(:companies, Map.new(companies, &{&1.company_id, &1.name}))
      |> assign(:company_options, company_options(companies))
@@ -210,13 +210,13 @@ defmodule CrmWeb.PeopleLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:people} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-users" count={@count}>
         {if(@trash, do: "People in the trash", else: "People")}
       </:title>
       <:actions>
         <.button
-          :if={!@trash && ContractCall.can?(@actor, "crm.add_person")}
+          :if={!@trash && @navigation.can_create?}
           id="add-person"
           phx-click="toggle_add"
           variant="primary"

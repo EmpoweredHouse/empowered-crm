@@ -136,6 +136,31 @@ defmodule Crm.Contracts.Companies do
     field(:deleted_at, :timestamp, optional: true)
   end
 
+  # Search reads the existing directory rows. Its separate result shape limits what the API sends.
+  read_model :company_search_hits, "Company search results", projects: [] do
+    field(:kind, {:enum, [:company]})
+    field(:id, :id)
+    field(:label, :string)
+  end
+
+  query :search_companies, "Search companies by name",
+    reads: :company_search_hits,
+    by: :member,
+    description: """
+    Each page requires permission to search and list companies and read each matching company.
+    Return up to 20 active records with nonblank display names. Match literal text ignoring
+    case, ranking exact matches before prefixes and other substrings, then by normalized
+    name and ID. Blank terms, terms over 128 UTF-8 bytes before or after trimming, and
+    pages outside 1–100 return no results.
+    """ do
+    param(:term, :string, label: "Text in the display name")
+
+    param(:page, :integer,
+      optional: true,
+      label: "Page number, starting at 1 and defaulting to 1"
+    )
+  end
+
   query :list_companies, "Companies, by name", reads: :companies, by: [:member, :workflow] do
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end

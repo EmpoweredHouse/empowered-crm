@@ -16,7 +16,7 @@ config :crm, CrmWeb.RecordQuery, CrmWeb.RecordQueryImpl
 config :ehos_contract,
   applications: [:crm],
   repo: Crm.Repo,
-  authorizer: EhosContract.Auth,
+  authorizer: Crm.Authorizer,
   supplier: Crm.Supplier
 
 config :crm, Oban,
@@ -94,7 +94,7 @@ config :logger, :default_formatter,
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
-config :phoenix, :filter_parameters, ~w(password token title body markdown due submission)
+config :phoenix, :filter_parameters, ~w(password token title body markdown due submission term)
 
 # Campaigns send through EHOS's mail API; the tests give a stand-in.
 config :crm, Crm.Campaigns.Sender, mailer: EhosContract.Auth.Mail, links: CrmWeb.CampaignLinks

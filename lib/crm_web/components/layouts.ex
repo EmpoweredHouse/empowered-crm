@@ -73,8 +73,7 @@ defmodule CrmWeb.Layouts do
   end
 
   @doc """
-  The CRM's pages: the objects down the side, the page beside them. `current` names the
-  object whose pages are open, and marks it.
+  The CRM's pages share the signed-in member's navigation and favorites.
 
   A list page gives a `title` (its icon and count as attributes), its `actions` beside the title,
   and a `toolbar` under it, each drawn as a band across the page; the page's content follows,
@@ -82,7 +81,7 @@ defmodule CrmWeb.Layouts do
   `back` path and the `parent` it names, drawn as a breadcrumb, and is `flush`: its content (a
   `RecordComponents.record_page/1`) draws its own columns, edge to edge.
 
-      <Layouts.crm flash={@flash} current={:companies} favorites={@favorites}>
+      <Layouts.crm flash={@flash} navigation={@navigation} favorites={@favorites}>
         <:title icon="hero-building-office-2" count={@count}>Companies</:title>
         <:actions><.button variant="primary">Add a company</.button></:actions>
         <:toolbar><.toolbar id="companies-toolbar" path={~p"/companies"} /></:toolbar>
@@ -90,7 +89,8 @@ defmodule CrmWeb.Layouts do
       </Layouts.crm>
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
-  attr :current, :atom, default: nil, doc: "the object whose pages are open"
+  attr :palette, :map, default: nil
+  attr :navigation, :map, required: true, doc: "the member’s workspace links and permissions"
   attr :favorites, :list, default: [], doc: "the person's favorites, `%{path:, label:}`"
 
   slot :title, doc: "the page's title, in the band across its top" do
@@ -106,57 +106,68 @@ defmodule CrmWeb.Layouts do
   slot :inner_block, required: true
 
   def crm(assigns) do
-    assigns =
-      assign(assigns, :sections, [
-        {:companies, "Companies", ~p"/companies", "hero-building-office-2"},
-        {:people, "People", ~p"/people", "hero-users"},
-        {:opportunities, "Opportunities", ~p"/opportunities", "hero-currency-dollar"},
-        {:tasks, "Tasks", ~p"/tasks", "hero-check-circle"},
-        {:notes, "Notes", ~p"/notes", "hero-document-text"},
-        {:dashboards, "Dashboards", ~p"/dashboards", "hero-chart-bar"},
-        {:workflows, "Workflows", ~p"/workflows", "hero-bolt"},
-        {:campaigns, "Campaigns", ~p"/campaigns", "hero-paper-airplane"}
-      ])
-
     ~H"""
     <div class="flex min-h-[calc(100vh-3rem)] flex-col bg-canvas text-fg md:flex-row">
+      <button
+        type="button"
+        id="nav-open"
+        aria-controls="crm-nav"
+        aria-expanded="false"
+        class="peer flex min-h-11 items-center gap-2 border-b border-line-faint bg-surface-1 px-4 text-sm font-medium md:hidden"
+      >
+        <.icon name="hero-bars-3" class="size-5" /> Workspace
+      </button>
       <nav
         id="crm-nav"
+        phx-hook=".WorkspaceDrawer"
         aria-label="Workspace"
-        class="flex shrink-0 flex-col gap-3 border-b border-line-faint bg-surface-1 px-2.5 py-3 md:w-60 md:gap-4 md:border-r md:border-b-0"
+        class="hidden shrink-0 flex-col gap-3 border-r border-line-faint bg-surface-1 px-2.5 py-3 peer-aria-expanded:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-72 max-md:max-w-full max-md:overflow-y-auto max-md:shadow-xl md:flex md:w-60 md:gap-4"
       >
-        <.link
-          id="home"
-          href={~p"/"}
-          class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
-        >
-          <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-            <rect
-              x="2.5"
-              y="2.5"
-              width="19"
-              height="19"
-              rx="5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-            />
-            <rect x="9" y="9" width="6" height="6" class="fill-accent-ink" />
-          </svg>
-          Crm
-        </.link>
+        <div class="flex items-center justify-between">
+          <button
+            id="nav-close"
+            type="button"
+            aria-label="Close workspace navigation"
+            class="order-last grid size-11 place-items-center rounded-md hover:bg-surface-2 md:hidden"
+          >
+            <.icon name="hero-x-mark" class="size-5" />
+          </button>
+          <.link
+            id="home"
+            href={~p"/"}
+            class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
+          >
+            <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <rect
+                x="2.5"
+                y="2.5"
+                width="19"
+                height="19"
+                rx="5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+              />
+              <rect x="9" y="9" width="6" height="6" class="fill-accent-ink" />
+            </svg>
+            Crm
+          </.link>
+        </div>
 
         <div :if={@favorites != []} id="favorites" class="flex flex-col gap-0.5">
-          <p class="hidden px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary md:block">
+          <p class="px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary">
             Favorites
           </p>
-          <div class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
+          <div class="flex flex-col gap-0.5">
             <.link
               :for={favorite <- @favorites}
               navigate={favorite.path}
-              class="flex min-h-8 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg md:max-w-full"
+              class="flex min-h-11 md:min-h-8 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2 text-[13px] text-fg-secondary transition-colors hover:bg-surface-2 hover:text-fg max-w-full"
             >
-              <span class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium">
+              <span
+                aria-hidden="true"
+                class="grid size-4 shrink-0 place-items-center rounded border border-line-soft bg-surface-3 text-[9px] font-medium"
+              >
                 {CrmWeb.RecordComponents.first_letter(favorite.label)}
               </span>
               <span class="truncate">{favorite.label}</span>
@@ -164,77 +175,301 @@ defmodule CrmWeb.Layouts do
           </div>
         </div>
 
-        <div class="flex flex-col gap-0.5">
-          <p class="hidden px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary md:block">
-            Workspace
-          </p>
-          <ul class="flex gap-0.5 overflow-x-auto md:flex-col md:overflow-visible">
-            <li :for={{key, label, path, icon} <- @sections} class="shrink-0">
-              <.nav_link id={"nav-#{key}"} path={path} icon={icon} on={@current == key}>
-                {label}
-              </.nav_link>
-            </li>
-          </ul>
-        </div>
-
-        <div class="flex items-center justify-between gap-2 md:mt-auto md:flex-col md:items-stretch md:border-t md:border-line-faint md:pt-2.5">
-          <.nav_link
-            id="nav-settings"
-            path={~p"/settings/accounts"}
-            icon="hero-adjustments-horizontal"
-            on={@current == :settings}
+        <ul
+          :if={@navigation.links != []}
+          aria-label="Workspace destinations"
+          class="flex flex-1 flex-col gap-0.5"
+        >
+          <li
+            :for={link <- @navigation.links}
+            class={link.key == :settings && "mt-auto border-t border-line-faint pt-2.5"}
           >
-            Settings
-          </.nav_link>
-          <div class="px-2 md:py-2"><.theme_toggle /></div>
-        </div>
+            <.nav_link
+              id={"nav-#{link.key}"}
+              path={link.path}
+              shortcut={link.shortcut}
+              icon={link.icon}
+              on={link.active?}
+            >
+              {link.label}
+            </.nav_link>
+          </li>
+        </ul>
+        <div class="mt-auto px-2 md:py-2"><.theme_toggle /></div>
       </nav>
 
-      <main class="flex min-w-0 flex-1 flex-col">
-        <header
-          :for={title <- @title}
-          id="page-header"
-          class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6"
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".WorkspaceDrawer">
+        // A live redirect replaces the opener before the destination mounts.
+        let focusOnMount = false
+
+        export default {
+          mounted() {
+            const drawer = this.el
+            const opener = document.getElementById("nav-open")
+            const closer = drawer.querySelector("#nav-close")
+            if (focusOnMount) {
+              focusOnMount = false
+              opener.focus()
+            }
+            const expanded = () => opener.getAttribute("aria-expanded") === "true"
+            const close = () => {
+              this.js().setAttribute(opener, "aria-expanded", "false")
+              opener.focus()
+            }
+
+            this.events = new AbortController()
+            const options = {signal: this.events.signal}
+            opener.addEventListener("click", () => {
+              if (expanded()) return close()
+              this.js().setAttribute(opener, "aria-expanded", "true")
+              closer.focus()
+            }, options)
+            closer.addEventListener("click", close, options)
+            drawer.addEventListener("keydown", event => {
+              if (expanded() && event.key === "Escape") {
+                event.preventDefault()
+                close()
+              }
+            }, options)
+            document.addEventListener("pointerdown", event => {
+              if (expanded() && !drawer.contains(event.target) && !opener.contains(event.target)) close()
+            }, options)
+            document.addEventListener("focusin", event => {
+              if (expanded() && !drawer.contains(event.target)) {
+                this.js().setAttribute(opener, "aria-expanded", "false")
+              }
+            }, options)
+            window.matchMedia("(min-width: 48rem)").addEventListener("change", () => {
+              this.js().setAttribute(opener, "aria-expanded", "false")
+            }, options)
+            window.addEventListener("phx:page-loading-start", event => {
+              if (!expanded() || event.detail.kind !== "redirect") return
+              focusOnMount = true
+              close()
+            }, options)
+          },
+          destroyed() {
+            this.events.abort()
+          }
+        }
+      </script>
+
+      <div class="flex min-w-0 flex-1 flex-col">
+        <main
+          id="workspace-page"
+          tabindex="-1"
+          class="flex flex-1 flex-col [&_:focus]:scroll-mb-16 [&_table]:relative"
         >
-          <.icon :if={title[:icon]} name={title.icon} class="size-4 shrink-0" />
-          <nav :if={title[:back]} aria-label="Breadcrumb" class="flex min-w-0 items-center gap-2">
-            <.link
-              id="back"
-              navigate={title.back}
-              class="btn btn-ghost btn-sm h-9 font-medium text-fg-secondary"
-            >
-              {title[:parent]}
-            </.link>
-            <span aria-hidden="true" class="text-fg-tertiary">/</span>
-            <h1 class="truncate text-[13px] font-medium" aria-current="page">
-              {render_slot(title)}
-            </h1>
-          </nav>
-          <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
-          <span :if={title[:count]} id="page-count" class="tabular-nums text-fg-tertiary">
-            {title.count}
-          </span>
-          <div class="ml-auto flex flex-wrap items-center gap-2">{render_slot(@actions)}</div>
-        </header>
-        <div
-          :if={@toolbar != []}
-          class="border-b border-line-faint px-4 py-2.5 md:px-6 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
-        >
-          {render_slot(@toolbar)}
-        </div>
-        <div :if={!@flush} class="flex-1 space-y-5 p-4 md:p-6">
-          {render_slot(@inner_block)}
-        </div>
-        <div :if={@flush} class="flex flex-1 flex-col">{render_slot(@inner_block)}</div>
-      </main>
+          <header
+            :for={title <- @title}
+            id="page-header"
+            class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6"
+          >
+            <.icon :if={title[:icon]} name={title.icon} class="size-4 shrink-0" />
+            <nav :if={title[:back]} aria-label="Breadcrumb" class="flex min-w-0 items-center gap-2">
+              <.link
+                id="back"
+                navigate={title.back}
+                class="btn btn-ghost btn-sm h-9 font-medium text-fg-secondary"
+              >
+                {title[:parent]}
+              </.link>
+              <span aria-hidden="true" class="text-fg-tertiary">/</span>
+              <h1 class="truncate text-[13px] font-medium" aria-current="page">
+                {render_slot(title)}
+              </h1>
+            </nav>
+            <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
+            <span :if={title[:count]} id="page-count" class="tabular-nums text-fg-tertiary">
+              {title.count}
+            </span>
+            <div class="ml-auto flex flex-wrap items-center gap-2">{render_slot(@actions)}</div>
+          </header>
+          <div
+            :if={@toolbar != []}
+            class="border-b border-line-faint px-4 py-2.5 md:px-6 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
+          >
+            {render_slot(@toolbar)}
+          </div>
+          <div :if={!@flush} class="flex-1 space-y-5 p-4 md:p-6">
+            {render_slot(@inner_block)}
+          </div>
+          <div :if={@flush} class="flex flex-1 flex-col">{render_slot(@inner_block)}</div>
+        </main>
+        <CrmWeb.PaletteComponents.palette state={@palette} />
+        <.keybar navigation={@navigation} title={@title} />
+      </div>
     </div>
 
     <.flash_group flash={@flash} />
     """
   end
 
+  attr :navigation, :map, required: true
+  attr :title, :list, required: true
+
+  defp keybar(assigns) do
+    ~H"""
+    <footer
+      id="keybar"
+      phx-hook="ShortcutHelp"
+      phx-update="ignore"
+      data-targets={Jason.encode!(hint_targets(@title, @navigation))}
+      class="sticky bottom-0 z-10 flex min-h-12 shrink-0 items-center gap-3 border-t border-line-faint bg-surface-1 px-3 text-xs text-fg-secondary sm:gap-3 md:px-6 lg:gap-6"
+    >
+      <span class="hidden items-center gap-2 lg:flex">
+        <.key>Tab</.key>
+        Move focus
+      </span>
+      <.action_hint />
+      <span data-go-hint hidden class="space-x-1 max-sm:hidden">
+        <.key>G</.key><span>Go to…</span>
+      </span>
+      <span data-go-pending hidden role="status" class="space-x-1"><.key>G</.key><span>then…</span></span>
+      <button
+        id="search-open"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="search-palette"
+        aria-keyshortcuts="Control+k Meta+k"
+        class="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
+      >
+        <.icon name="hero-magnifying-glass" class="size-4" /> Search
+        <span data-search-hint hidden class="max-sm:hidden"><.key>/</.key></span>
+      </button>
+      <button
+        type="button"
+        id="help-open"
+        aria-haspopup="dialog"
+        aria-controls="shortcut-help"
+        aria-keyshortcuts="?"
+        class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
+      >
+        <span data-help-key><.key>?</.key></span>
+        Help
+      </button>
+      <dialog
+        id="shortcut-help"
+        aria-labelledby="help-title"
+        class="m-auto max-h-[85dvh] w-[min(26rem,92vw)] overflow-y-auto rounded-xl border border-line-soft bg-surface-1 p-5 text-sm text-fg shadow-xl backdrop:bg-black/40"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <h2 id="help-title" class="text-base font-semibold">Keyboard shortcuts</h2>
+          <button type="button" id="help-close" autofocus class="btn btn-ghost min-h-11">Close</button>
+        </div>
+        <p class="mt-2 text-fg-secondary">
+          After closing help, use Tab to move focus and Enter to activate a link or button.
+        </p>
+        <label class="mt-3 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+          <input type="checkbox" id="character-shortcuts" class="checkbox checkbox-sm" checked />
+          Enable character shortcuts in this browser
+        </label>
+        <ul class="mt-2 divide-y divide-line-faint">
+          <li class="flex items-center justify-between py-3">
+            Move forward
+            <.key>Tab</.key>
+          </li>
+          <li class="flex items-center justify-between py-3">
+            Move back
+            <.key>Shift + Tab</.key>
+          </li>
+          <li class="has-[[hidden]]:hidden"><.action_hint expanded /></li>
+          <li data-character-help class="items-center justify-between py-3 [&:not([hidden])]:flex">
+            Open help outside fields
+            <.key>?</.key>
+          </li>
+          <li class="flex items-center justify-between py-3">
+            Close help
+            <.key>Esc</.key>
+          </li>
+          <li class="flex items-center justify-between gap-2 py-3">
+            Search outside fields
+            <.key>Ctrl / ⌘ K</.key>
+          </li>
+          <li data-search-hint hidden class="items-center justify-between py-3 [&:not([hidden])]:flex">
+            Search
+            <.key>/</.key>
+          </li>
+        </ul>
+        <section data-destinations hidden class="mt-3 border-t border-line-faint pt-4">
+          <h3 class="font-semibold">Go to</h3>
+          <p class="mt-1 text-fg-secondary">Outside fields and dialogs, press G then a letter.</p>
+          <ul class="mt-3 grid gap-x-4 gap-y-2 min-[370px]:grid-cols-2"></ul>
+          <template>
+            <li class="flex items-center justify-between gap-2">
+              <span></span>
+              <.key>{""}</.key>
+            </li>
+          </template>
+        </section>
+      </dialog>
+    </footer>
+    """
+  end
+
+  attr :expanded, :boolean, default: false
+
+  defp action_hint(assigns) do
+    ~H"""
+    <span
+      hidden
+      class={[
+        "min-w-0 items-center gap-2 [&:not([hidden])]:flex",
+        @expanded && "flex-row-reverse justify-between py-3"
+      ]}
+    >
+      <.key>Enter</.key>
+      <span data-action class="min-w-0"></span>
+    </span>
+    """
+  end
+
+  slot :inner_block, required: true
+
+  defp key(assigns) do
+    ~H"""
+    <kbd class="shrink-0 rounded border border-line-soft bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg">
+      {render_slot(@inner_block)}
+    </kbd>
+    """
+  end
+
+  # Only offer the breadcrumb when the member can also read the parent list.
+  defp hint_targets([%{back: path}], navigation) do
+    back = if Enum.any?(navigation.links, &(&1.path == path)), do: ["#back"], else: []
+
+    [
+      "form[phx-submit=save] button[id$=-form-submit]",
+      "#page-header button[phx-click=edit]",
+      "#favorite" | back
+    ]
+  end
+
+  defp hint_targets([], navigation) do
+    if Enum.any?(navigation.links, & &1.active?),
+      do: ["#block-submit"],
+      else: []
+  end
+
+  defp hint_targets(_title, navigation) do
+    create =
+      if navigation.can_create?,
+        do: [
+          "form[phx-submit=add] button[id$=-form-submit]",
+          "#page-header button[phx-click=toggle_add]",
+          "#page-header button[phx-click=add]",
+          "#campaign-add",
+          "#workflow-add"
+        ],
+        else: []
+
+    views = if Enum.any?(navigation.links, & &1.active?), do: ["#to-table", "#to-board"], else: []
+    ["#preview-open", "#preview-close"] ++ create ++ views
+  end
+
   attr :id, :string, required: true
   attr :path, :string, required: true
+  attr :shortcut, :string, required: true
   attr :icon, :string, required: true
   attr :on, :boolean, default: false
   slot :inner_block, required: true
@@ -244,9 +479,10 @@ defmodule CrmWeb.Layouts do
     <.link
       id={@id}
       navigate={@path}
+      data-go-to={@shortcut}
       aria-current={if(@on, do: "page")}
       class={[
-        "flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-md border px-2 text-[13px] transition-colors",
+        "flex min-h-11 md:min-h-8 items-center gap-2.5 whitespace-nowrap rounded-md border px-2 text-[13px] transition-colors",
         if(@on,
           do: "border-line-soft bg-surface-3 font-medium text-fg",
           else: "border-transparent text-fg-secondary hover:bg-surface-2 hover:text-fg"
@@ -321,6 +557,7 @@ defmodule CrmWeb.Layouts do
       <button
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
+        aria-label="Use system theme"
         data-phx-theme="system"
       >
         <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
@@ -329,6 +566,7 @@ defmodule CrmWeb.Layouts do
       <button
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
+        aria-label="Use light theme"
         data-phx-theme="light"
       >
         <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
@@ -337,6 +575,7 @@ defmodule CrmWeb.Layouts do
       <button
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
+        aria-label="Use dark theme"
         data-phx-theme="dark"
       >
         <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />

@@ -98,7 +98,10 @@ defmodule CrmWeb.OpportunityBoardLive do
          ) do
       {:ok, _receipt} ->
         {:noreply,
-         socket |> put_flash(:info, "Opportunity created") |> assign(:adding, false) |> load()}
+         socket
+         |> put_flash(:info, "Opportunity created")
+         |> assign(adding: false, form: OpportunitiesLive.blank_form())
+         |> load()}
 
       {:error, message} ->
         {:noreply,
@@ -112,7 +115,7 @@ defmodule CrmWeb.OpportunityBoardLive do
       assign(assigns, :can_move?, ContractCall.can?(assigns.actor, "crm.move_opportunity"))
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-currency-dollar">Opportunities by stage</:title>
       <:actions>
         <.view_switch label="View">
@@ -120,7 +123,7 @@ defmodule CrmWeb.OpportunityBoardLive do
           <:option path={~p"/opportunities/board"} on>By stage</:option>
         </.view_switch>
         <.button
-          :if={ContractCall.can?(@actor, "crm.create_opportunity")}
+          :if={@navigation.can_create?}
           id="add-opportunity"
           phx-click="toggle_add"
           variant="primary"

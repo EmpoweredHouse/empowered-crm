@@ -17,7 +17,7 @@ defmodule CrmWeb.TasksLive do
     {:ok,
      socket
      |> assign(:page_title, "Tasks")
-     |> assign(:adding, false)
+     |> assign(:adding, socket.assigns.open_create?)
      |> assign(:form, blank_form())
      |> stream_configure(:tasks, dom_id: &"task-#{&1.task_id}")}
   end
@@ -85,7 +85,11 @@ defmodule CrmWeb.TasksLive do
 
     case ContractCall.command(socket, "crm.create_task", input) do
       {:ok, _receipt} ->
-        {:noreply, socket |> put_flash(:info, "Task created") |> assign(:adding, false) |> load()}
+        {:noreply,
+         socket
+         |> put_flash(:info, "Task created")
+         |> assign(adding: false, form: blank_form())
+         |> load()}
 
       {:error, message} ->
         {:noreply,
@@ -124,13 +128,13 @@ defmodule CrmWeb.TasksLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:tasks} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-check-circle" count={@count}>
         {if(@trash, do: "Tasks in the trash", else: "Tasks")}
       </:title>
       <:actions>
         <.button
-          :if={!@trash && ContractCall.can?(@actor, "crm.create_task")}
+          :if={!@trash && @navigation.can_create?}
           id="add-task"
           phx-click="toggle_add"
           variant="primary"

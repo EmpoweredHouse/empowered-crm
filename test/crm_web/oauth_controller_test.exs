@@ -49,6 +49,16 @@ defmodule CrmWeb.OAuthControllerTest do
              })
 
     assert Tokens.connected?(id)
+    {:ok, settings, _} = live(recycle_session(conn), ~p"/settings/accounts")
+    assert has_element?(settings, "#settings-accounts")
+    assert has_element?(settings, "#sync-#{id}")
+
+    assert has_element?(
+             settings,
+             "#reauthorize-#{id}[method=post][action='/settings/accounts/connect']"
+           )
+
+    refute has_element?(settings, "#authorize-#{id}")
     assert_enqueued(worker: Crm.Import.Job, args: %{connected_account_id: id, kind: "mail"})
     assert_enqueued(worker: Crm.Import.Job, args: %{connected_account_id: id, kind: "calendar"})
 

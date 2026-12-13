@@ -17,7 +17,7 @@ defmodule CrmWeb.OpportunitiesLive do
     {:ok,
      socket
      |> assign(:page_title, "Opportunities")
-     |> assign(:adding, false)
+     |> assign(:adding, socket.assigns.open_create?)
      |> assign(:form, blank_form())
      |> assign_choices()
      |> stream_configure(:opportunities, dom_id: &"opportunity-#{&1.opportunity_id}")}
@@ -207,13 +207,13 @@ defmodule CrmWeb.OpportunitiesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.crm flash={@flash} current={:opportunities} favorites={@favorites}>
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-currency-dollar" count={@count}>
         {if(@trash, do: "Opportunities in the trash", else: "Opportunities")}
       </:title>
       <:actions>
         <.button
-          :if={!@trash && ContractCall.can?(@actor, "crm.create_opportunity")}
+          :if={!@trash && @navigation.can_create?}
           id="add-opportunity"
           phx-click="toggle_add"
           variant="primary"

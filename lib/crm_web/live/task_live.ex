@@ -143,7 +143,13 @@ defmodule CrmWeb.TaskLive do
     assigns = assign(assigns, :deleted, assigns.task.deleted_at != nil)
 
     ~H"""
-    <Layouts.crm flash={@flash} current={:tasks} favorites={@favorites} flush>
+    <Layouts.crm
+      flash={@flash}
+      palette={@palette}
+      navigation={@navigation}
+      favorites={@favorites}
+      flush
+    >
       <:title back={~p"/tasks"} parent="Tasks">{Records.name(@task.title, "Untitled task")}</:title>
       <:actions>
         <.favorite_button kind="task" id={@task_id} favorites={@favorite_keys} />

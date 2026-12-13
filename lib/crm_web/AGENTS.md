@@ -106,6 +106,64 @@ rewrites it. Write this application's own rules below it.
 - **The design canvas draws Twenty's whole feature set; a page draws only what the application
   does.** A control with no command or query behind it (saved views, group by, bulk actions,
   import, Ask AI) is left out, never drawn inert.
+- **Workspace links and primary create controls come from [Navigation](navigation.ex)**.
+  `SignedIn` assigns them from the actor and mounted view. Register each list with its detail
+  and board views so the same link stays current. Listing and creating are independent grants.
+  Settings takes either personal account or blocklist read access. Favorites require the record's
+  own read, even when its list is unavailable. The phone drawer shares the desktop links and
+  returns focus to its opener on Escape, close or live navigation. Check grants and routes in
+  [NavigationLiveTest](../../test/crm_web/live/navigation_live_test.exs) and focus in a browser.
+- **Keyboard help follows focus.** Enter keeps its native behavior. The KeyBar and dialog
+  name only known action controls. Other links and buttons get generic hints so record values
+  stay out of help. With no focused control, a suggestion says to focus it first. Typing,
+  composition, pickers and open overlays keep their keys. Help and `?` share one dialog and
+  Escape or Close returns focus to the opener. Check suggestions with
+  [ShortcutHelpLiveTest](../../test/crm_web/live/shortcut_help_live_test.exs) and run the
+  [browser regression](../../integration/shortcut_help_test.js) on a local Workflows list
+  with create access and a synthetic record.
+- **Character shortcuts share one handler.** [ShortcutHelp](../../assets/js/shortcut_help.js)
+  reads the permitted workspace links for both the Go to list and the second key after G.
+  A chord expires after 1.2 seconds. An invalid key, a focus change or navigation cancels it.
+  Removing an editor during composition restores shortcuts without requiring a window blur.
+  Help lets the member disable character shortcuts in this browser. When storage is unavailable
+  the choice lasts through live navigation until reload. Pointer Help and native Tab, Enter
+  and Escape remain available. Slash and its hints require a visible, enabled
+  `button#search-open[aria-haspopup=dialog]` that opens the search palette. The palette owns
+  that button and focus restoration. Run the [keyboard regression](../../integration/keyboard_navigation_test.js)
+  in a fresh signed-in browser on Workflows with all workspace grants.
+- **The palette opens records and forms without issuing commands.** Pass `palette={@palette}`
+  to `Layouts.crm`. [The signed-in hook](live/palette.ex) refreshes access on open and
+  activation. Destinations come from [Navigation](navigation.ex). Create access is independent
+  of listing. Offer only existing forms, since adding a note or dashboard immediately writes
+  a record. Keep a draft while its form is open and reset it after a successful creation.
+  A new page checks create access
+  again before honoring `?create=1`. Replace that flag on the connected page so reload
+  does not reopen a cancelled form and Back restores the exact preview.
+- **Search stays in the dialog.** Ctrl or Command K works outside editors and overlays even
+  with character shortcuts disabled. Send only `term` and the input revision for a search.
+  The [palette hook](../../assets/js/palette.js) sends open, input and close in order.
+  Keep open off `phx-click` because LiveView can lock the trigger until its reply.
+  Use a fresh revision across openings so delayed results cannot become active.
+  For an in-page create form, the hook confirms closure only when the focus reply
+  still matches the active input. A newer search can then continue during a slow reply.
+  Never store the term in a URL, browser storage or a diagnostic. Hide earlier choices on
+  input and discard state on close. Follow the [grouped search rules](../../docs/data-model.md#grouped-results-for-the-command-palette)
+  and run [PaletteLiveTest](../../test/crm_web/live/palette_live_test.exs). After building assets,
+  run `mix test integration/palette_browser_test.exs` alone with Playwright resolvable by Node
+  and Chromium installed. It exercises the real Help and keyboard checks on a loopback port
+  with sandboxed records and a transient query failure. Set `PALETTE_SHOTS` to an existing
+  private directory for synthetic screenshots.
+- **Settings keeps account and blocklist access independent.** Show only readable personal
+  destinations and omit empty groups. A cancellation or connection failure while reading accounts,
+  sync status, credential status or the blocklist leaves the other section usable.
+  Retry refreshes reads without repeating a command. **Sync now** confirms the request.
+  Oban can combine it with a recent request, even when the previous job has finished.
+  The displayed result is from the last completed
+  attempt until a refresh reads a newer one. The return link
+  restores a permitted referring list and its filters or preview. A direct visit falls back
+  to the first permitted workspace list, then home. See
+  [AccountsSettingsLiveTest](../../test/crm_web/live/accounts_settings_live_test.exs) and
+  [OAuth recovery](../../docs/operations.md).
 - **Search, sorting and filters a query does not take are the page's**, over what the query
   answers (`CrmWeb.Live.Records`); a filter that must scale becomes a query parameter, in the
   contract.
