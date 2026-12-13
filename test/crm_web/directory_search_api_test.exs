@@ -394,10 +394,13 @@ defmodule CrmWeb.DirectorySearchApiTest do
     ref
   end
 
+  @spec observe(list(), map(), map(), {pid(), reference()}) :: :ok
   def observe(_, _, %{query: query, result: {:ok, %{num_rows: count}}}, {pid, ref})
       when pid == self() do
     if query =~ ~r/FROM "(companies|people|tasks|opportunities)"/,
       do: send(pid, {ref, query, count})
+
+    :ok
   end
 
   def observe(_, _, _, _), do: :ok

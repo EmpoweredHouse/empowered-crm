@@ -12,6 +12,7 @@ defmodule CrmWeb.PaletteComponents do
 
   attr :state, :map, required: true
 
+  @spec palette(map()) :: Phoenix.LiveView.Rendered.t()
   def palette(assigns) do
     assigns = assign(assigns, :groups, groups(assigns.state))
 
