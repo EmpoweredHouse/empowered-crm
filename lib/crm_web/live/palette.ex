@@ -179,7 +179,7 @@ defmodule CrmWeb.Live.Palette do
   defp select(socket, state, %{"create" => key}) do
     case Enum.find(state.forms, &(to_string(&1.key) == key)) do
       nil -> stale(socket, state)
-      entry -> create(socket, entry)
+      entry -> create(socket, entry, state.revision)
     end
   end
 
@@ -226,15 +226,16 @@ defmodule CrmWeb.Live.Palette do
   defp stale(socket, state),
     do: assign(socket, :palette, %{state | notice: "That choice is no longer available."})
 
-  defp create(socket, entry) do
+  defp create(socket, entry, revision) do
     if (socket.view == entry.view or
           (socket.view == CrmWeb.OpportunityBoardLive and entry.key == :opportunities)) and
          !socket.assigns[:trash] and socket.assigns.navigation.can_create? do
-      socket |> close() |> assign(:adding, true) |> focus(entry)
+      socket |> close() |> assign(:adding, true) |> focus(entry, revision)
     else
       push_navigate(socket, to: entry.path <> "?create=1")
     end
   end
 
-  defp focus(socket, entry), do: push_event(socket, "palette-focus", %{form: entry.form})
+  defp focus(socket, entry, revision \\ 0),
+    do: push_event(socket, "palette-focus", %{form: entry.form, revision: revision})
 end

@@ -83,6 +83,21 @@ async function delayedReopen(page, shot) {
   await page.locator("#palette-go-tasks").waitFor()
   assert.equal(page.url(), base + preview)
   await press("Escape")
+
+  // A delayed same-page form activation belongs only to its original opening.
+  await trigger.click()
+  await page.locator("#palette-create-companies").waitFor()
+  pending = []
+  await page.locator("#palette-create-companies").click()
+  await press("Escape")
+  await trigger.click()
+  await input.fill("Studio")
+  release()
+  await page.locator("#company-form").waitFor({state: "attached"})
+  await result.waitFor({state: "attached"})
+  assert.equal(await input.inputValue(), "Studio")
+  assert.equal(await input.evaluate(el => document.activeElement === el), true)
+  await press("Escape")
 }
 
 async function run(browser) {

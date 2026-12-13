@@ -99,7 +99,9 @@ export default {
         if (items.length) select(items[(items.indexOf(selected) + delta + items.length) % items.length], true)
       }
     }, options)
-    this.handleEvent("palette-focus", ({form}) => {
+    this.handleEvent("palette-focus", ({form, revision: origin}) => {
+      // A new page starts at zero. Same-page replies belong to one open dialog.
+      if (origin !== revision || composing || (origin !== 0 && !dialog.open)) return
       dismiss(false)
       document.getElementById(form)?.querySelector("input:not([type=hidden]):not(:disabled)")?.focus()
     })
