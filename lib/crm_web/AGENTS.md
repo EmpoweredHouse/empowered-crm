@@ -135,7 +135,8 @@ rewrites it. Write this application's own rules below it.
   to `Layouts.crm`. [The signed-in hook](live/palette.ex) refreshes access on open and
   activation. Destinations come from [Navigation](navigation.ex). Create access is independent
   of listing. Offer only existing forms, since adding a note or dashboard immediately writes
-  a record. Focus an open form without clearing its draft. A new page checks create access
+  a record. Keep a draft while its form is open and reset it after a successful creation.
+  A new page checks create access
   again before honoring `?create=1`. Replace that flag on the connected page so reload
   does not reopen a cancelled form and Back restores the exact preview.
 - **Search stays in the dialog.** Ctrl or Command K works outside editors and overlays even

@@ -1,6 +1,25 @@
 defmodule CrmWeb.PaletteLiveTest do
   use CrmWeb.LiveCase
 
+  test "a new board opportunity starts blank after correcting a refused draft", %{conn: conn} do
+    {:ok, view, _} = live(signed_in(conn), "/opportunities/board")
+    render_hook(view, "palette:open", %{"revision" => 1})
+    view |> element("#palette-create-opportunities") |> render_click()
+    draft = %{name: "Renewal", amount: "10", currency: "US"}
+    view |> form("#opportunity-form", opportunity: draft) |> render_submit()
+    assert has_element?(view, "#opportunity-form input[value=Renewal]")
+    render_hook(view, "palette:open", %{"revision" => 2})
+    view |> element("#palette-create-opportunities") |> render_click()
+    assert has_element?(view, "#opportunity-form input[value=Renewal]")
+
+    view |> form("#opportunity-form", opportunity: %{draft | currency: "USD"}) |> render_submit()
+    refute has_element?(view, "#opportunity-form")
+    render_hook(view, "palette:open", %{"revision" => 3})
+    view |> element("#palette-create-opportunities") |> render_click()
+    assert has_element?(view, "#opportunity-form #opportunity_name[value='']")
+    assert has_element?(view, "#opportunity-form #opportunity_currency[value=USD]")
+  end
+
   test "search opens the authorized record without copying the term to its URL", %{conn: conn} do
     id = given("crm.create_task", %{title: "Pilot renewal"}, :task_id)
     {:ok, view, _} = live(signed_in(conn), "/companies?q=pilot")

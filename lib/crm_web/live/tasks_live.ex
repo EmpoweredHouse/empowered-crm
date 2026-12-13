@@ -85,7 +85,11 @@ defmodule CrmWeb.TasksLive do
 
     case ContractCall.command(socket, "crm.create_task", input) do
       {:ok, _receipt} ->
-        {:noreply, socket |> put_flash(:info, "Task created") |> assign(:adding, false) |> load()}
+        {:noreply,
+         socket
+         |> put_flash(:info, "Task created")
+         |> assign(adding: false, form: blank_form())
+         |> load()}
 
       {:error, message} ->
         {:noreply,

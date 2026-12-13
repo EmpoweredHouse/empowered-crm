@@ -98,7 +98,10 @@ defmodule CrmWeb.OpportunityBoardLive do
          ) do
       {:ok, _receipt} ->
         {:noreply,
-         socket |> put_flash(:info, "Opportunity created") |> assign(:adding, false) |> load()}
+         socket
+         |> put_flash(:info, "Opportunity created")
+         |> assign(adding: false, form: OpportunitiesLive.blank_form())
+         |> load()}
 
       {:error, message} ->
         {:noreply,
