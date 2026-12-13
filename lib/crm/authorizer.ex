@@ -16,6 +16,12 @@ defmodule Crm.Authorizer do
   def authorize(actor, %{kind: :query, capability: "crm.search_people"} = request),
     do: search(actor, request, "person_id", "crm.list_people", "crm.find_person")
 
+  def authorize(actor, %{kind: :query, capability: "crm.search_tasks"} = request),
+    do: search(actor, request, "task_id", "crm.list_tasks", "crm.find_task")
+
+  def authorize(actor, %{kind: :query, capability: "crm.search_opportunities"} = request),
+    do: search(actor, request, "opportunity_id", "crm.list_opportunities", "crm.find_opportunity")
+
   def authorize(actor, request), do: Auth.authorize(actor, request)
 
   defp search(actor, request, dimension, list, find) do

@@ -70,7 +70,8 @@ defmodule CrmWeb.Endpoint do
   # decoded scalar parameters EHOS reads, without the URL copy in request logs.
   defp protect_directory_search(%{path_info: [_, _, _]} = conn, _opts) do
     case Enum.map(conn.path_info, &URI.decode/1) do
-      ["api", "queries", name] when name in ["crm.search_companies", "crm.search_people"] ->
+      ["api", "queries", name]
+      when name in ~w(crm.search_companies crm.search_people crm.search_tasks crm.search_opportunities) ->
         OpenTelemetry.Tracer.set_attribute(:"url.query", "[FILTERED]")
         %{Plug.Conn.fetch_query_params(conn) | query_string: ""}
 

@@ -149,27 +149,50 @@ The current grants apply to a whole kind. A restricted grant for any of the thre
 refuses the search because a name supplies no record ID to authorize. Other kinds are
 independent. Changed grants take effect with the credential presented on the next request.
 
-Search returns only kind, ID and display name as label. An absent credential gets 401 and a
-denied search gets 403, with no records, counts or snippets. Active records need a nonblank
-name. Erasure clears the person's name, and email never substitutes for it. Search reads the
-current directory tables through separate result declarations, so no search index or copy of
-personal data needs rebuilding or erasing.
+Search returns only kind, ID and label. Missing or expired credentials get 401. A denied
+search gets 403 without records, counts or snippets. The label is the only searchable text.
+Companies and people use their display names. Erasure clears a person's name and email never
+substitutes for it. [Tasks](../lib/crm/contracts/tasks.ex) use the title in the existing
+`data` column in every status. [Opportunities](../lib/crm/contracts/opportunities.ex) use
+their name in every stage. Neither reads linked records, task bodies or contact details for
+search. The label itself may contain sensitive text. Trash and blank labels are excluded.
+The four hit models consume no events and store no copies.
 
-The [company](../lib/crm/contracts/companies.ex) and [person](../lib/crm/contracts/people.ex)
-queries define the bounds and ranking. Omit the page to start at 1. Missing or mistyped
-parameters follow EHOS validation. Blank or overlong terms and out-of-range page numbers
-return an empty page without reading directory rows. PostgreSQL lowercases both sides using
-the `und-x-icu` collation, which the database must provide. Wildcards are literal. A short
-page ends traversal. Ties are stable while data and grants stay unchanged. Concurrent edits
-can move a result between pages. SQL bounds the rows decoded, though a substring search
-can still scan the directory.
+[DirectorySearch](../lib/crm/directory_search.ex) bounds and ranks each kind independently.
+Omit the page to start at 1. Missing or mistyped parameters follow EHOS validation. Blank or
+overlong terms and out-of-range pages return an empty page without reading record rows.
+PostgreSQL lowercases both sides using the `und-x-icu` collation, which the database must
+provide. Wildcards are literal. This does not normalize Unicode or remove invisible format
+characters. A short page ends traversal. Ties are stable while data and grants stay unchanged.
+Concurrent edits can move results between pages. SQL bounds the rows decoded, though a
+substring search can still scan the table.
 
 Phoenix filters the term, the endpoint clears the raw query string and redacts the Bandit
 span, and the bound search query disables Ecto logging. Clients, proxies and PostgreSQL
 operators must also keep request URLs and bind values out of logs. The
 [credentialed API tests](../test/crm_web/directory_search_api_test.exs) exercise the grants,
-output, lifecycle, page boundaries and log filtering. The two `reaction-without-scenario`
+output, lifecycle, page boundaries and log filtering. The four `reaction-without-scenario`
 warnings remain visible because the engine's scenario runner supplies no credential.
+
+### Grouped results for the command palette
+
+Keep [RecordSearch](../lib/crm_web/record_search.ex) on the server. Assign `new(term, page)`
+as soon as input changes, then call `load(session, pending)` with the signed-in session map.
+For asynchronous loads pass the reply through `accept(session, current, reply)` before
+rendering. Each request has a fresh reference, even if the term repeats. Drop the state on
+close. Render only `{:ok, hits}` in ready groups. Hide `:denied`, distinguish `:empty` from
+`:unavailable` and offer `retry(session, current, kind)` for a failed group.
+
+A retry reads only that group unless the verified actor or grants changed, in which case
+the context refreshes all groups. Failed renewal clears all hits and returns `:unavailable`.
+Sign-out, expiry or a different member clears the search and returns `:expired`. A valid
+credential may still carry earlier grants until EHOS renews it.
+
+Pass the selected `{kind, id}` to `open(session, current, selection)`. Use the returned state
+even on failure and navigate only for `{:ok, path}`. The selection must belong to both the
+displayed page and the freshly authorized page. A changed page can make it `:stale`.
+The [group tests](../test/crm_web/record_search_test.exs) cover identical IDs, stale replies,
+grant changes, independent recovery and session loss.
 
 ## What is not here yet
 

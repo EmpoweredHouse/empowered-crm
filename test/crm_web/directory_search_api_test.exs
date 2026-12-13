@@ -7,6 +7,9 @@ defmodule CrmWeb.DirectorySearchApiTest do
 
   @companies ~w(crm.search_companies crm.list_companies crm.find_company)
   @people ~w(crm.search_people crm.list_people crm.find_person)
+  @tasks ~w(crm.search_tasks crm.list_tasks crm.find_task)
+  @opportunities ~w(crm.search_opportunities crm.list_opportunities crm.find_opportunity)
+  @groups [@companies, @people, @tasks, @opportunities]
 
   setup do
     %{token: member("directory-editor")}
@@ -33,15 +36,57 @@ defmodule CrmWeb.DirectorySearchApiTest do
     assert page(token, "crm.search_people", "hidden") == []
   end
 
+  test "only task titles and opportunity names match, across statuses and stages", %{token: token} do
+    contact = create(token, "crm.add_person", %{name: %{first_name: "Hidden"}}, "person_id")
+
+    task = %{
+      title: " Renewal ",
+      body: %{markdown: "Hidden"},
+      assignee_id: "hidden",
+      status: "done"
+    }
+
+    deal = %{
+      name: " Renewal ",
+      point_of_contact_id: contact,
+      owner_id: "hidden",
+      stage: "customer",
+      amount: %{amount_micros: 10, currency_code: "EUR"}
+    }
+
+    task_id = create(token, "crm.create_task", task, "task_id")
+    deal_id = create(token, "crm.create_opportunity", deal, "opportunity_id")
+
+    for label <- [nil, "   "] do
+      create(token, "crm.create_task", Map.put(task, :title, label), "task_id")
+      create(token, "crm.create_opportunity", Map.put(deal, :name, label), "opportunity_id")
+    end
+
+    assert page(token, "crm.search_tasks", " renewal ") == [hit("task", task_id, "Renewal")]
+
+    assert page(token, "crm.search_opportunities", " renewal ") == [
+             hit("opportunity", deal_id, "Renewal")
+           ]
+
+    assert page(token, "crm.search_tasks", "hidden") == []
+    assert page(token, "crm.search_opportunities", "hidden") == []
+    assert page(token, "crm.search_opportunities", contact) == []
+
+    accepted(command(token, "crm.edit_task", %{task_id: task_id, title: "Later"}))
+    accepted(command(token, "crm.edit_opportunity", %{opportunity_id: deal_id, name: "Later"}))
+    assert page(token, "crm.search_tasks", "Renewal") == []
+    assert page(token, "crm.search_opportunities", "Renewal") == []
+  end
+
   test "case folding includes accented display names", %{token: token} do
-    for [search | _] <- [@companies, @people] do
+    for [search | _] <- @groups do
       match = add(token, search, "Łódź")
       assert page(token, search, "ŁÓDŹ") == [match]
     end
   end
 
   test "each kind requires its own three grants and a credential on every page", %{token: token} do
-    for [search, list, find] = grants <- [@companies, @people] do
+    for [search, list, find] = grants <- @groups do
       %{"id" => id, "kind" => kind} = add(token, search, "Atlas")
       assert get(build_conn(), "/api/queries/#{search}?term=Atlas").status == 401
       assert [_] = page(Testing.credential("reader", grants), search, "Atlas")
@@ -56,7 +101,9 @@ defmodule CrmWeb.DirectorySearchApiTest do
       end
 
       direct = Testing.credential("reader", [find])
-      assert %{"name" => _} = row(query(direct, find, %{"#{kind}_id" => id}))
+      key = "#{kind}_id"
+      field = if kind == "task", do: "title", else: "name"
+      assert %{^key => ^id, ^field => _} = row(query(direct, find, %{key => id}))
 
       assert json_response(query(direct, search, %{term: "Atlas"}), 403) == %{
                "refused" => "missing_capability"
@@ -68,20 +115,24 @@ defmodule CrmWeb.DirectorySearchApiTest do
 
   test "an expired credential cannot read the next page", %{token: token} do
     EhosContract.Clock.at(DateTime.add(EhosContract.Clock.now(), 1, :hour), fn ->
-      assert query(token, "crm.search_people", %{term: "Atlas", page: 2}).status == 401
+      for [search | _] <- @groups do
+        assert query(token, search, %{term: "Atlas", page: 2}).status == 401
+      end
     end)
   end
 
   test "even a scope on only one grant prevents an unrestricted directory search" do
     ref = observe_queries()
 
-    for [search | _] = grants <- [@companies, @people],
+    for [search | _] = grants <- @groups,
         capability <- grants,
         scopes <- [
           %{},
           %{"company_id" => []},
           %{"company_id" => ["one"]},
-          %{"person_id" => ["only-this-record"]}
+          %{"person_id" => ["only-this-record"]},
+          %{"task_id" => ["one"]},
+          %{"opportunity_id" => ["one"]}
         ] do
       limited = Testing.credential("restricted", grants, %{capability => scopes})
       assert %{"refused" => reason} = json_response(query(limited, search, %{term: "Atlas"}), 403)
@@ -106,10 +157,22 @@ defmodule CrmWeb.DirectorySearchApiTest do
     assert ["crm.find_person", "refused"] in decisions("revoked")
   end
 
+  test "each new search records grants through the first refusal on a later page" do
+    for [search, list, find] = grants <- [@tasks, @opportunities] do
+      reader = Testing.credential(search, grants)
+      assert page(reader, search, "Atlas", 2) == []
+      assert decisions(search) == Enum.sort(for name <- grants, do: [name, "allowed"])
+
+      limited = Testing.credential(list, [search, find])
+      assert query(limited, search, %{term: "Atlas", page: 2}).status == 403
+      assert decisions(list) == Enum.sort([[search, "allowed"], [list, "refused"]])
+    end
+  end
+
   test "exact, prefix and substring matches rank by normalized name then stable ID", %{
     token: token
   } do
-    for [search | _] <- [@companies, @people] do
+    for [search | _] <- @groups do
       middle = add(token, search, "In Atlas")
       last = add(token, search, "Atlas Zoo")
       first = add(token, search, "atlas Bay")
@@ -128,18 +191,24 @@ defmodule CrmWeb.DirectorySearchApiTest do
   end
 
   test "the database returns only the requested page before decoding", %{token: token} do
-    for _ <- 1..21, do: add(token, "crm.search_people", "Bounded")
+    for [search | _] <- @groups, _ <- 1..21, do: add(token, search, "Bounded")
     ref = observe_queries()
-    assert length(page(token, "crm.search_people", "Bounded")) == 20
-    assert_received {^ref, sql, 20}
-    assert sql =~ "ORDER BY"
-    assert sql =~ "LIMIT"
-    refute sql =~ "Bounded"
+
+    for [search | _] <- @groups do
+      assert length(page(token, search, "Bounded")) == 20
+      assert_received {^ref, sql, 20}
+      assert sql =~ "ORDER BY"
+      assert sql =~ "LIMIT"
+      refute sql =~ "Bounded"
+      refute sql =~ "body"
+      refute sql =~ "point_of_contact"
+    end
+
     refute_received {^ref, _, _}
   end
 
   test "wildcard characters match literally", %{token: token} do
-    for [search | _] <- [@companies, @people] do
+    for [search | _] <- @groups do
       add(token, search, "Plain")
 
       for symbol <- ["%", "_", "\\"] do
@@ -152,7 +221,7 @@ defmodule CrmWeb.DirectorySearchApiTest do
   test "malformed parameters are refused and invalid bounds do no directory SQL", %{token: token} do
     ref = observe_queries()
 
-    for [search | _] <- [@companies, @people] do
+    for [search | _] <- @groups do
       for params <- [%{}, %{term: ["a"]}, %{term: "a", page: "x"}, %{term: "a", page: "1.5"}] do
         assert %{"invalid" => _} = json_response(query(token, search, params), 422)
       end
@@ -174,7 +243,7 @@ defmodule CrmWeb.DirectorySearchApiTest do
   end
 
   test "trash hides a match, restore brings it back and destruction removes it", %{token: token} do
-    for [search | _] <- [@companies, @people] do
+    for [search | _] <- @groups do
       %{"id" => id, "kind" => kind} = record = add(token, search, "Atlas")
       target = %{"#{kind}_id" => id}
       accepted(command(token, "crm.delete_#{kind}", target))
@@ -230,14 +299,17 @@ defmodule CrmWeb.DirectorySearchApiTest do
 
     log =
       capture_log([level: :debug], fn ->
-        for [search | _] <- [@companies, @people] do
+        for [search | _] <- @groups do
           conn = query(token, search, %{term: term})
           assert conn.status == 200
-          refute conn.query_string =~ term
+          assert conn.query_string == ""
+          denied = get(build_conn(), "/api/queries/#{search}?term=#{term}")
+          assert denied.status == 401
+          assert denied.query_string == ""
         end
       end)
 
-    assert log =~ "GET /api/queries/crm.search_companies"
+    for [search | _] <- @groups, do: assert(log =~ "GET /api/queries/#{search}")
     assert log =~ "ehos_contract_auth_decisions"
     refute log =~ term
   end
@@ -250,6 +322,16 @@ defmodule CrmWeb.DirectorySearchApiTest do
   defp add(token, "crm.search_people", label) do
     id = create(token, "crm.add_person", %{name: %{first_name: label}}, "person_id")
     hit("person", id, label)
+  end
+
+  defp add(token, "crm.search_tasks", label) do
+    id = create(token, "crm.create_task", %{title: label}, "task_id")
+    hit("task", id, label)
+  end
+
+  defp add(token, "crm.search_opportunities", label) do
+    id = create(token, "crm.create_opportunity", %{name: label}, "opportunity_id")
+    hit("opportunity", id, label)
   end
 
   defp hit(kind, id, label), do: %{"kind" => kind, "id" => id, "label" => label}
@@ -277,7 +359,8 @@ defmodule CrmWeb.DirectorySearchApiTest do
 
   def observe(_, _, %{query: query, result: {:ok, %{num_rows: count}}}, {pid, ref})
       when pid == self() do
-    if query =~ ~r/FROM "(companies|people)"/, do: send(pid, {ref, query, count})
+    if query =~ ~r/FROM "(companies|people|tasks|opportunities)"/,
+      do: send(pid, {ref, query, count})
   end
 
   def observe(_, _, _, _), do: :ok
