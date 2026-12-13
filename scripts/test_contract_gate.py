@@ -42,6 +42,28 @@ class ContractGateTest(unittest.TestCase):
                 self.replay(self.events[:i] + self.events[i + 1:] +
                             [event("build", sha=OTHER, contractBase=REV, session="b", tests="ok")])
 
+    def test_declaration_review_binds_base_patch_proposal_and_report(self):
+        self.events[2]["mode"] = "declaration"
+        for e in self.events[4:]:
+            e.update(sha=BASE, patch="a" * 64)
+        self.events[5].update(report="b" * 64, checks=dict(compile=0, contract=0, schema=0, coverage=0))
+        self.events[6].update(report="b" * 64, proposal="v2")
+        self.assertEqual(self.replay(self.events)["patch"], "a" * 64)
+        for index, key, value in [(2, "mode", "commit"), (3, "human", ""), (4, "sha", REV),
+                                  (5, "patch", "d" * 64), (5, "checks", {}), (6, "session", "author"),
+                                  (6, "report", "c" * 64), (6, "proposal", "v3"), (6, "sha", OTHER)]:
+            events = copy.deepcopy(self.events)
+            events[index][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.replay(events)
+
+        self.events.extend([event("build", sha=OTHER, contractBase=BASE, tests="log", session="b"),
+                            event("review", sha=OTHER, findings="review", session="r")])
+        with self.assertRaisesRegex(ValueError, "fixture review"):
+            self.replay(self.events)
+        self.events[-1]["fixtureReview"] = "reviewed authenticated setup and refusal inputs"
+        self.assertEqual(self.replay(self.events)["stage"], "playtest")
+
     def test_invalid_evidence(self):
         for index, field, value in [
             (1, "changes", []), (1, "assessment", " "), (1, "changes", ["unknown"]),

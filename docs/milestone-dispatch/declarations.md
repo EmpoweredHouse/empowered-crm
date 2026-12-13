@@ -1,0 +1,144 @@
+# New commands needing handlers
+
+[GRO-248 v1](https://linear.app/empoweredhouse/issue/GRO-248/validate-new-command-declarations-before-executable-scenario-checks#comment-2cd14878-8d52-4121-8628-8ce11a1b64c9)
+is an opt-in checkpoint under [milestone dispatch](../milestone-dispatch.md).
+Keep the same claim, impact, replay, independent review, playtest, retry and acceptance rules.
+A new handler is the only reason to use it. A changed proposal starts a fresh approval.
+Use the worker's pinned mise, locked dependencies and test partition throughout. Run the
+factory from the checkout root with the current issue history on stdin at every step.
+Check `mise exec -- elixir -v` against `.tool-versions`. If a system Erlang wins on PATH,
+export `MISE_ACTIVATE_AGGRESSIVE=1` and check again.
+
+## Review a declaration
+
+1. Set `mode` to `declaration` in `specify`. Name every added command and unit invariant.
+   Get the process owner's explicit approval of that proposal and its stored-event plan.
+2. On the clean assessed base prepare an ignored JSON object mapping relative paths to full
+   replacement UTF-8 strings. Include changed domain and contract sources, the complete
+   compatible lock if changed and a standard ScenarioCase wrapper for each new contract.
+   Use `python3 -B scripts/factory.py package --files _build/files.json` after owner approval.
+   The factory adds the new denial cases to the existing capability inventory. Keep the
+   returned SHA and patch digest and preserve `_build/declarations/<patch>.json` with the
+   evidence. Transfer that exact file to each validating checkout. For each new contract
+   the separate `registration` output shows the complete API helper and router with the
+   module inserted into both lists. Review these generated files against the assessed base.
+   Keep them out of the declaration patch. Only an authorized `apply` writes them.
+3. Put both `sha` (the base) and `patch` in `scenarios`. Map names to exact command scenario
+   descriptions in `success` and `rejected`. Run `python3 -B scripts/factory.py declare`.
+   Only a zero exit yields a report for `validate`. Copy the result fields intact. Preserve
+   stderr for review. A failed check blocks authorization.
+4. The independent reviewer compares the complete patch to the base, approved proposal,
+   stored-event plan, generated registration and report. Check every addition, including
+   actors, grants, event fields, units, read models, queries, publications, promises and
+   deadlines. Reject anything outside the approved proposal. Publication and promise DSL
+   are outside the declaration syntax. Use the ordinary owner gate for those changes.
+   Include `proposal`, `sha`, `patch` and `report` in
+   `contract_review` with the review session and findings. The report hashes the history
+   through scenarios, the compiled model and any generated registration. The lead verifies
+   the actual decision and identities in Linear. Local hashes alone cannot establish human approval. Reports
+   from the earlier model format need fresh validation and review.
+
+## Build and integrate
+
+Run `python3 -B scripts/factory.py authorize` on the clean base. Only after a successful
+authorization run `python3 -B scripts/factory.py apply` with the same history. Implement the
+handlers, normal tests and `Crm.DeclarationFixtures` in `test/support/declaration_fixtures.ex`. Its
+`requests(command_name, member_token)` receives a string and returns
+`%{success: params, rejection: invalid_params}` for that command using synthetic data.
+The supplied token has only capabilities granted to `crm.member` by the compiled contracts.
+Create prerequisites through the authenticated API. The gate checks 401, 403, 422 and no
+event append on refusals, then 200 and an append on success. For each new invariant
+include a `refusals` map alongside `success` and `rejection`. Key it by the invariant's
+string name and supply a well-formed request to the command in the reviewed refusal
+scenario. The authenticated 422 body must name that invariant under `rejected`, and the
+event count must stay unchanged. Malformed input alone cannot cover an invariant.
+Keep the business refusal in the normal API tests as well.
+
+The independent implementation reviewer inspects the full fixture, its prerequisites,
+the protected API helper and credential assertions on each candidate. Record the evidence
+in `fixtureReview` on a passing `review`. Check that setup uses real credentials, the fixture
+only supplies data and the named refusal reaches the business rule. The lead verifies the
+evidence in Linear. Include `conn_case.ex`, `data_case.ex`, test setup and configuration,
+the router's `:commands` pipeline and forward, and both registration lists in this review.
+Compare actual grants with the approved actors. For administrator-only commands verify the
+ordinary member's 403 and unchanged event count as well as authorized success. The
+general-purpose `ApiCase.member/1` helper grants every capability, so it cannot establish
+ordinary-member denial. Check again for unexpected additions including publications,
+promises or changes to their deadlines.
+
+Stage the complete change and run `python3 -B scripts/factory.py seal` **before committing**.
+It runs precommit, all four ordinary contract checks and the credentialed tests. Restage and
+repeat if formatting changes the tree. Commit exactly that tree as one child of the
+authorized parent. The factory checks local receipts against the exact history, parent and
+tree. These writable receipts sequence local steps only. They cannot authenticate a
+reviewer or prove when checks ran. Verify the actual logs and authorizations independently.
+Keep the worker and its ignored receipts through review and playtest. On retry run
+`authorize` at the last candidate with the updated history, keep the patch in place, fix
+the implementation and seal again. Use the assessed base as `contractBase` throughout.
+
+Run `next` at the clean candidate before review and after playtest, before integration.
+Run both in the original worker checkout. Each uses the issue history through the event
+before the latest build to locate `_build/declarations/<history-digest>.authorized` and
+`.checked`. Keep both files for each attempt, the exact JSON history, the patch and the
+check logs until handoff. A fresh checkout of the same commit lacks these receipts.
+If the worker is lost, recover the original evidence or rerun authorization and sealing
+on the authorized parent and submit a freshly checked build. Never synthesize receipts.
+Milestone handoff replays complete records in the integration checkout with the transferred
+patches and preserved Git ancestry. It does not consume worker receipts.
+Both worker transitions rerun executable checks. The mutating precommit alias runs in a disposable
+archive and any tracked formatting or lock change fails verification.
+
+### Ordinary work after a declaration
+
+Keep each approved contract-only revision and each implementation candidate in the
+integrated ancestry. A normal contract build starts at its reviewed revision. An issue
+with no contract change starts at its assessed base. Each retry descends from the last
+candidate. Work that leaves protected files alone can run in parallel. Serialize changes
+to protected files, including the fixture, on a clean base containing the previous
+candidate. Parallel protected changes need reassessment on the cumulative base.
+Handoff checks for drift across gaps and through the integrated head.
+
+For an ordinary implementation, `factory.py next` at the clean build returns
+`protectedDiff` when protected files changed. The digest covers the exact
+`contractBase`, candidate, paths, modes and Git object IDs. Inspect the complete
+`git diff --no-renames <contractBase> <candidate>` and verify the authentication,
+registration and fixture checks above. Record the returned digest in `protectedDiff`
+and link the inspection in `fixtureReview` on the independent passing `review` for
+that SHA. Repeat on retries. The digest identifies the diff. The lead still verifies
+the evidence and reviewer in Linear.
+
+In mixed milestone replay, the only ordinary implementation edits allowed to protected
+files are the exact generated registrations for a new contract in the reviewed revision
+and additional single-line `live` routes inside the existing signed-in CRM session.
+Use a literal path, a module ending in `Live` and an optional atom action. Preserve
+existing routes in order. Review route conflicts and access manually. Pipelines,
+helper logic, fixture edits, other route forms and contract test changes cannot use
+this exception. Keep contract tests in the reviewed contract revision. Changes outside
+these limits need separate assessment before proceeding. Declaration builds still require
+their exact patch and generated registration. Milestones without a declaration retain
+their ordinary checks.
+
+Each isolated report covers the complete compiled domain and contracts. Handoff recompiles
+ordinary reviewed revisions and preserves earlier declaration additions, including scenario
+inputs and expectations. It compares the integrated model with the last reviewed model
+and executes the credential checks for all declarations. Keep integrated `ehosctl verify`
+and final human acceptance.
+
+## Decisions
+
+The locked compiler requires an existing aggregate to implement each callback. ScenarioCase
+needs a running implementation even for a new unit. A declaration-only commit cannot pass
+both. The isolated project compiles the domain and all sibling contracts with the base
+configuration and the original schema lock. Only literal CRM declaration syntax is accepted.
+Changed existing command or invariant definitions, domain invariant changes and unrecognized
+syntax stop this route. Never add a placeholder handler or waive an executable check.
+After the ordinary base checks, run `python3 -B scripts/prove_declaration.py` to reproduce
+the failures and exercise isolated validation, schema refusal and real handler/API checks
+in disposable source archives. The proof checks two successive additions to the same
+aggregate and inventory, a new administrator-only contract, and ordinary query revisions
+between and after declarations. It submits complete synthetic histories to
+`factory.py next` through milestone handoff, including a normal registration, signed-in
+pages and unrelated work. Missing reviews, unreviewed route and helper edits, wrong
+credentials and scenario drift exercise refusal paths.
+Its synthetic records exercise integration locally and provide no live approval.
+Expected refusals appear in the log. Require exit zero.

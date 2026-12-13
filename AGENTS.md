@@ -156,7 +156,7 @@ This part of the file is the application's own. The installer wrote it once and 
 | The data model, and how Twenty's became it | [docs/data-model.md](docs/data-model.md) |
 | The web layer | [lib/crm_web/AGENTS.md](lib/crm_web/AGENTS.md), and Phoenix's rules in [docs/phoenix.md](docs/phoenix.md) |
 | Running the CRM without EHOS | [docs/local-development.md](docs/local-development.md) |
-| Linear progress, agent sessions and evidence | [Milestone dispatch](docs/milestone-dispatch.md) |
+| Linear progress, agent sessions and evidence | [Milestone dispatch](docs/milestone-dispatch.md) and [new command declarations](docs/milestone-dispatch/declarations.md) |
 | Writing Elixir and its tests | [docs/elixir.md](docs/elixir.md) |
 | What this application asked of the platform, and what changes here once it is fixed | [docs/platform-issues.md](docs/platform-issues.md) |
 
