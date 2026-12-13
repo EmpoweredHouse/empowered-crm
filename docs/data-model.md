@@ -167,8 +167,11 @@ characters. A short page ends traversal. Ties are stable while data and grants s
 Concurrent edits can move results between pages. SQL bounds the rows decoded, though a
 substring search can still scan the table.
 
-Phoenix filters the term, the endpoint clears the raw query string and redacts the Bandit
-span, and the bound search query disables Ecto logging. Clients, proxies and PostgreSQL
+Phoenix filters the term and the bound search query disables Ecto logging. The endpoint
+clears the raw query string and redacts the Bandit span before authentication and routing,
+even when extra path segments cause the request to fail. The [trace regression](../integration/search_trace_test.exs)
+runs separately with `mix test integration/search_trace_test.exs` because it replaces the
+VM's trace exporter. It requires a server span for each response. Clients, proxies and PostgreSQL
 operators must also keep request URLs and bind values out of logs. The
 [credentialed API tests](../test/crm_web/directory_search_api_test.exs) exercise the grants,
 output, lifecycle, page boundaries and log filtering. The four `reaction-without-scenario`

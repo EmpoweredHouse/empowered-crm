@@ -66,11 +66,11 @@ defmodule CrmWeb.Endpoint do
   plug Plug.Session, @session_options
   plug CrmWeb.Router
 
-  # Bandit starts its span before Phoenix filters parameters. Keep only the
-  # decoded scalar parameters EHOS reads, without the URL copy in request logs.
-  defp protect_directory_search(%{path_info: [_, _, _]} = conn, _opts) do
-    case Enum.map(conn.path_info, &URI.decode/1) do
-      ["api", "queries", name]
+  # Bandit starts its span before authentication and routing. A rejected
+  # suffix still carries the search term, so match only the first three segments.
+  defp protect_directory_search(%{path_info: [api, queries, name | _]} = conn, _opts) do
+    case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
+      {"api", "queries", name}
       when name in ~w(crm.search_companies crm.search_people crm.search_tasks crm.search_opportunities) ->
         OpenTelemetry.Tracer.set_attribute(:"url.query", "[FILTERED]")
         %{Plug.Conn.fetch_query_params(conn) | query_string: ""}

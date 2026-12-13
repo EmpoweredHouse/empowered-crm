@@ -284,6 +284,29 @@ defmodule CrmWeb.DirectorySearchApiTest do
     assert page(token, "crm.search_people", "Atlas") == []
   end
 
+  test "extra search path segments still hide the query before authentication and routing", %{
+    token: token
+  } do
+    for [search | _] <- @groups, suffix <- ["/x", "/x/y"] do
+      path = "/api/queries/#{search}#{suffix}?term=synthetic"
+      anonymous = get(build_conn(), path)
+
+      authenticated =
+        build_conn() |> put_req_header("authorization", "Bearer " <> token) |> get(path)
+
+      assert json_response(anonymous, 401) == %{"error" => "no_credential"}
+      assert json_response(authenticated, 404) == %{"error" => "not_found"}
+      assert {anonymous.query_string == "", authenticated.query_string == ""} == {true, true}
+    end
+  end
+
+  test "other query paths retain their original parameters" do
+    for name <- ~w(crm.list_tasks crm.search_tasks_extra) do
+      conn = get(build_conn(), "/api/queries/#{name}/x?page=2")
+      assert conn.query_string == "page=2"
+    end
+  end
+
   test "search terms stay out of request URLs in the endpoint and debug logs", %{token: token} do
     term = "private-search-marker"
     assert Phoenix.Logger.filter_values(%{"term" => term}) == %{"term" => "[FILTERED]"}
