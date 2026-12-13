@@ -58,6 +58,19 @@ defmodule Crm.Authorizer do
   def authorize(actor, %{kind: :query, capability: "crm.search_tasks"} = request),
     do: search(actor, request, "task_id", "crm.list_tasks", "crm.find_task")
 
+  def authorize(actor, %{kind: :query, capability: "crm.opportunities_of_person"} = request) do
+    with :ok <-
+           search(
+             actor,
+             request,
+             "opportunity_id",
+             "crm.list_opportunities",
+             "crm.find_opportunity"
+           ) do
+      if people?(actor), do: :ok, else: {:error, :missing_capability}
+    end
+  end
+
   def authorize(actor, %{kind: :query, capability: "crm.search_opportunities"} = request),
     do: search(actor, request, "opportunity_id", "crm.list_opportunities", "crm.find_opportunity")
 
