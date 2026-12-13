@@ -176,7 +176,10 @@ cover the grammar independently of public list queries.
 
 [PagePeople](../lib/crm/people/page_people.ex) returns existing people rows. Each
 request needs unrestricted page, list and find grants for people. Company sorting
-uses the stored company ID. It and every company filter, including an unknown
+uses the active company’s current name, ignoring case. Only this sort joins
+companies, and the name stays out of the result. Blank names, trashed companies
+and unassigned people sort together last. Filters still use the stored company
+ID. Company sorting and every company filter, including an unknown
 company or a branch of an OR, also require unrestricted company list and find
 grants. A missing people grant refuses the request. A missing conditional grant,
 invalid filter or invalid range returns an empty page before reading records.

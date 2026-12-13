@@ -1,5 +1,5 @@
 defmodule Crm.People.PagePeople do
-  @moduledoc "A member's current page of people, using only the people projection."
+  @moduledoc "A member's current page of people."
 
   use Crm.Contracts.People, query: :page_people
   import Ecto.Query
@@ -30,7 +30,7 @@ defmodule Crm.People.PagePeople do
     order = Enum.map(sort(params.sort || :surname), &{page.direction, &1})
 
     query =
-      from p in "people",
+      from p in source(params.sort),
         where: p.deleted == ^(params.in_trash == true),
         where: ^filter,
         where: ^search,
@@ -41,6 +41,14 @@ defmodule Crm.People.PagePeople do
 
     ReadModels.rows(PeopleTable.table(), query, Row, log: false)
   end
+
+  defp source(:company) do
+    from p in "people",
+      left_join: c in "companies",
+      on: c.company_id == p.company_id and not c.deleted
+  end
+
+  defp source(_), do: "people"
 
   defp name do
     dynamic(
@@ -66,6 +74,6 @@ defmodule Crm.People.PagePeople do
   defp sort(:name), do: [DirectoryPage.normalized(name())]
   defp sort(:email), do: [DirectoryPage.normalized(email())]
   defp sort(:job), do: [DirectoryPage.normalized(job())]
-  defp sort(:company), do: [dynamic([p], p.company_id)]
+  defp sort(:company), do: [DirectoryPage.normalized(dynamic([_, c], c.name))]
   defp sort(:added), do: [dynamic([p], fragment("(? ->> 'added_at')::timestamptz", p.data))]
 end

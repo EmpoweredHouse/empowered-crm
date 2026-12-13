@@ -40,21 +40,39 @@ defmodule CrmWeb.PagePeopleApiTest do
     assert_received {^ref, _, 0}
   end
 
-  test "company order follows the current relationship and destruction clears it", %{token: token} do
-    [a, b] =
+  test "people page by current active company names with missing names last", %{token: token} do
+    [zulu, mike, bravo, alpha, blank] =
+      companies =
       Enum.sort(
-        for label <- ~w(North South),
-            do: create(token, "crm.add_company", %{name: label}, "company_id")
+        for n <- 1..5, do: create(token, "crm.add_company", %{name: "Initial #{n}"}, "company_id")
       )
 
-    first = add(token, %{company_id: a})
-    second = add(token, %{company_id: b})
+    z = add(token, %{company_id: zulu})
+    m = add(token, %{company_id: mike})
+    b = add(token, %{company_id: bravo})
+    tied = Enum.sort(for _ <- 1..3, do: add(token, %{company_id: alpha}))
+    unnamed = add(token, %{company_id: blank})
     missing = add(token, %{})
-    assert ids(token, %{sort: "company"}) == [first, second, missing]
-    assert ids(token, %{sort: "company", dir: "desc"}) == [second, first, missing]
-    accepted(command(token, "crm.delete_company", %{company_id: a}))
-    accepted(command(token, "crm.destroy_company", %{company_id: a}))
-    assert ids(token, %{filter: unknown("company_id")}) == Enum.sort([first, missing])
+
+    for {id, name} <- Enum.zip(companies, ["Zulu", "Mike", "Bravo", "alpha", "   "]) do
+      accepted(command(token, "crm.edit_company", %{company_id: id, name: name}))
+    end
+
+    accepted(command(token, "crm.delete_company", %{company_id: bravo}))
+    last = Enum.sort([b, unnamed, missing])
+
+    for {dir, expected} <- [{"asc", tied ++ [m, z]}, {"desc", [z, m | tied]}] do
+      pages = for n <- 1..3, do: ids(token, %{sort: "company", dir: dir, page: n, page_size: 3})
+      assert pages == Enum.chunk_every(expected ++ last, 3)
+    end
+
+    filter = Jason.encode!(leaf("company_id", "eq", bravo))
+    assert ids(token, %{sort: "company", filter: filter}) == [b]
+    accepted(command(token, "crm.restore_company", %{company_id: bravo}))
+    assert ids(token, %{sort: "company"}) == tied ++ [b, m, z] ++ Enum.sort([unnamed, missing])
+    accepted(command(token, "crm.delete_company", %{company_id: bravo}))
+    accepted(command(token, "crm.destroy_company", %{company_id: bravo}))
+    assert ids(token, %{filter: unknown("company_id")}) == Enum.sort([b, missing])
   end
 
   test "every people grant is rechecked before record SQL and a new credential recovers", %{
@@ -88,8 +106,13 @@ defmodule CrmWeb.PagePeopleApiTest do
 
     args = [%{sort: "company"}, %{filter: filter}, %{filter: unknown("company_id")}]
     grants = @people ++ @companies
-    assert ids(Testing.credential("ben", grants), %{filter: filter}) == [id]
+    reader = Testing.credential("ben", grants)
+    assert ids(reader, %{filter: filter}) == [id]
+    original = rows(query(reader, "crm.page_people", %{}))
     ref = observe()
+    assert rows(query(reader, "crm.page_people", %{sort: "company"})) == original
+    assert_received {^ref, company_sql, 1}
+    assert company_sql =~ ~r/LEFT OUTER JOIN "companies".*ORDER BY .*lower.*LIMIT/
 
     for grant <- @companies, restricted <- restricted(grants, grant), params <- args do
       assert ids(restricted, params) == []
@@ -97,6 +120,9 @@ defmodule CrmWeb.PagePeopleApiTest do
 
     refute_received {^ref, _, _}
     assert ids(Testing.credential("ben", @people), %{sort: "job"}) == [id]
+    assert_received {^ref, sql, 1}
+    refute sql =~ "companies"
+    assert ids(Testing.credential("ben", grants), %{sort: "company"}) == [id]
     assert ids(Testing.credential("ben", grants), %{filter: filter}) == [id]
     assert ids(token, %{filter: unknown("company_id")}) == []
     accepted(command(token, "crm.move_person_to_company", %{person_id: id}))
