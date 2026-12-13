@@ -604,3 +604,39 @@ covers save, restore, permission loss, cancellation and deletion.
 interaction and periodically while connected. The [browser regression](../integration/directory_browser_test.exs)
 uses synthetic data and runs alone after building assets with Playwright available
 to Node. Set DIRECTORY_SHOTS to a private directory for desktop and phone captures.
+
+## Workspace directory views
+
+In Companies and People, **Workspace views** opens the current catalogue. A generated
+name encodes the entire publication ID with its random half first. Every action
+identifies the same name and revision. Local changes to columns, sorting, filters,
+search or record scope keep the original revision checks. An unchanged shared view
+offers neither publication nor update.
+
+Publishing shares ordered fields, sort and direction, and optionally a
+tree of missing-field tests. Apply pending filters first. Search, trash, a company
+selection or a literal anywhere in the tree prevents publication. The current
+layout, grouping, calendar month and selected private view stay personal.
+
+Opening uses the viewer’s page, list and find grants and the same directory loading
+path as a private view. People definitions that reference companies also require all
+three company grants. A temporary link checks the shared revision before and after
+loading, including an empty page. The connected page checks on interaction and every
+30 seconds. Access changes take effect when the session presents updated grants.
+A failed check clears results and previews. Retry checks the original revision.
+Open the latest revision explicitly from Workspace views after an edit.
+
+An author can replace an unreadable definition from a working directory page, or
+withdraw it. These controls use the author’s own mutation targets and never reveal
+unreadable fields. Confirmation shows the exact authorized definition and any
+proposed replacement. A hidden definition stays unavailable. Replacing it can widen
+the result. Recovery and confirmation check the original author, grant and revision.
+A stale submission requires a new selection. An empty form on mount lets LiveView
+match the pending form before the workspace menu reopens. A reconnect
+can recover the encrypted confirmation for 30 minutes. It binds the subject,
+directory, original input and command key. A duplicate receipt must match the
+submission and the current authorized revision before the page opens it.
+
+The [browser test](../integration/workspace_views_browser_test.exs) uses the same
+asset and Playwright setup as private views. DIRECTORY_SHOTS selects the private
+output folder for synthetic desktop and narrow-screen evidence.

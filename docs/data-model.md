@@ -377,8 +377,8 @@ grant changes, independent recovery and session loss.
   including timers, offline during cutover or rollback.
 - **Favorites and [private views](phoenix.md#private-directory-views) are member preferences.**
   Recording either in a contract would turn a private choice into a business fact.
-  Dashboards are shared and need a contract so members can trace changes. A plain
-  table would lose that history.
+  Dashboards and [workspace views](operations.md#workspace-directory-definitions)
+  use contracts so members can trace changes. A plain table would lose that history.
 - **The imports' own code creates contacts, not a policy of `crm.people`**: who to create depends
   on the account's settings and on who exists, a lookup no policy may make. Rejected as well: a
   queue of suggested contacts, which is not Twenty's behaviour and which nobody would clear.

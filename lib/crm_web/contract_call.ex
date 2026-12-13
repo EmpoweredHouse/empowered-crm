@@ -58,6 +58,13 @@ defmodule CrmWeb.ContractCall do
     end
   end
 
+  defp same_record?(name, [event], params)
+       when name in ~w(crm.publish_workspace_view crm.revise_workspace_view crm.withdraw_workspace_view) do
+    event.revision == Map.get(params, "expected_revision", 0) + 1 and
+      to_string(event.kind) == Map.get(params, "kind", to_string(event.kind)) and
+      Map.get(event, :definition) == params["definition"]
+  end
+
   defp same_record?(_name, _events, _params), do: true
 
   @doc "Asks the query `name` (`crm.<query>`) with `params`, as `as`."

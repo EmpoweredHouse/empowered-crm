@@ -16,6 +16,25 @@ defmodule Crm.Supplier do
   alias Crm.ReadModels
 
   @impl true
+  def supply(%{subject: author} = actor, %{name: :publish_workspace_view, given: given}) do
+    {:ok,
+     %{
+       author_id: author,
+       definition_available:
+         Crm.WorkspaceViews.Definition.available?(actor, given.kind, given.definition)
+     }}
+  end
+
+  def supply(actor, %{name: :revise_workspace_view, given: given}) do
+    kind = Crm.WorkspaceViews.kind(given.workspace_view_id)
+
+    {:ok,
+     %{
+       definition_available:
+         Crm.WorkspaceViews.Definition.available?(actor, kind, given.definition)
+     }}
+  end
+
   def supply(%{kind: :credential}, %{name: name})
       when name in [
              :destroy_person,

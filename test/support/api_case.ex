@@ -13,6 +13,7 @@ defmodule CrmWeb.ApiCase do
   @endpoint CrmWeb.Endpoint
 
   @contracts [
+    Crm.Contracts.WorkspaceDirectoryViews,
     Crm.Contracts.Companies,
     Crm.Contracts.People,
     Crm.Contracts.Opportunities,

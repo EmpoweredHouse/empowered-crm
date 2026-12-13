@@ -177,6 +177,9 @@ defmodule CrmWeb.PeopleLive do
           panel={@panel}
           draft={@draft}
           paused={@paused}
+          shared={@shared}
+          submission={@submission}
+          shared_error={@shared_error}
           saved={@saved}
           repair={@repair}
           view_error={@view_error}

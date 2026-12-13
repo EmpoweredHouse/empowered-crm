@@ -11,6 +11,11 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.publish_workspace_view", :command, %{}),
+        entry("crm.revise_workspace_view", :command, %{}),
+        entry("crm.withdraw_workspace_view", :command, %{}),
+        entry("crm.find_workspace_view", :query, %{workspace_view_id: "view-1"}),
+        entry("crm.list_workspace_views", :query, %{kind: "company", page: "1", page_size: "25"}),
         entry("crm.claim_person_ownership", :command, %{}),
         entry("crm.release_person_ownership", :command, %{}),
         entry("crm.find_person_ownership", :query, %{person_id: "person-1"}),

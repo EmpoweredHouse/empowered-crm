@@ -1189,6 +1189,32 @@
         version_id: [type: :id],
         workflow_id: [type: :id]
       ]
+    },
+    "crm.workspace_directory_views.workspace_view_published" => %{
+      1 => [
+        author_id: [type: :id, subject: :workspace_member],
+        definition: [type: :string, personal: :author_id],
+        kind: [type: {:enum, [:company, :person]}],
+        revision: [type: :integer],
+        workspace_view_id: [type: :id]
+      ]
+    },
+    "crm.workspace_directory_views.workspace_view_revised" => %{
+      1 => [
+        author_id: [type: :id, subject: :workspace_member],
+        definition: [type: :string, personal: :author_id],
+        kind: [type: {:enum, [:company, :person]}],
+        revision: [type: :integer],
+        workspace_view_id: [type: :id]
+      ]
+    },
+    "crm.workspace_directory_views.workspace_view_withdrawn" => %{
+      1 => [
+        author_id: [type: :id, subject: :workspace_member],
+        kind: [type: {:enum, [:company, :person]}],
+        revision: [type: :integer],
+        workspace_view_id: [type: :id]
+      ]
     }
   },
   publications: %{}
