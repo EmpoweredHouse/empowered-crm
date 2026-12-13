@@ -41,6 +41,9 @@ defmodule Crm.Contracts.People do
     invariant(:only_a_deleted_person, "Only a person in the trash is restored")
     invariant(:one_person_per_email, "Two people never share a primary email")
 
+    invariant(:only_an_unowned_person, "Only a person without an owner can be claimed")
+    invariant(:only_the_person_owner, "Only the current owner can release a person")
+
     command :add_person, "Add a person",
       by: [:member, :mail_sync, :calendar_sync, :workflow],
       creates: true,
@@ -76,6 +79,36 @@ defmodule Crm.Contracts.People do
       from: :active,
       or_rejects: :only_an_active_person do
       field(:company_id, {:id, :company}, optional: true)
+    end
+
+    command :claim_person_ownership, "Claim ownership of a person",
+      by: :member,
+      description: """
+      Require claim permission on every attempt. Accept only the person ID from the caller.
+      Derive the owner from the verified credential subject. Under the append lock, confirm
+      that the ownership row exists and has no owner. Only one concurrent claim can succeed.
+      """,
+      emits: :ownership_claimed,
+      rejects: [:only_an_active_person, :only_an_unowned_person],
+      from: :active,
+      or_rejects: :only_an_active_person do
+      field(:owner_id, {:id, :workspace_member}, supplied_by: :host)
+      field(:person_unowned, :boolean, supplied_by: :host)
+    end
+
+    command :release_person_ownership, "Release ownership of a person",
+      by: :member,
+      description: """
+      Require release permission on every attempt. Accept only the person ID from the caller.
+      Derive the owner from the verified credential subject. Under the append lock, confirm
+      that the ownership row exists and names that member as the current owner.
+      """,
+      emits: :ownership_released,
+      rejects: [:only_an_active_person, :only_the_person_owner],
+      from: :active,
+      or_rejects: :only_an_active_person do
+      field(:owner_id, {:id, :workspace_member}, supplied_by: :host)
+      field(:owns_person, :boolean, supplied_by: :host)
     end
 
     command(:delete_person, "Delete a person to the trash",
@@ -126,6 +159,14 @@ defmodule Crm.Contracts.People do
       field(:company_id, {:id, :company}, optional: true)
     end
 
+    event :ownership_claimed, "Ownership claimed", source: "GRO-74 v1" do
+      field(:owner_id, {:id, :workspace_member})
+    end
+
+    event :ownership_released, "Ownership released", source: "GRO-74 v1" do
+      field(:owner_id, {:id, :workspace_member})
+    end
+
     event(:deleted, "Person deleted to the trash")
     event(:restored, "Person restored from the trash")
     event(:destroyed, "Person destroyed for good")
@@ -151,6 +192,34 @@ defmodule Crm.Contracts.People do
     field(:added_at, :timestamp)
     field(:changed_at, :timestamp)
     field(:deleted_at, :timestamp, optional: true)
+  end
+
+  read_model :person_ownership, "Person ownership",
+    delivery: :in_transaction,
+    projects: [
+      :added,
+      :ownership_claimed,
+      :ownership_released,
+      :details_changed,
+      :company_changed,
+      :deleted,
+      :restored,
+      :destroyed
+    ] do
+    field(:person_id, {:id, :person})
+    field(:owner_id, {:id, :workspace_member}, optional: true)
+  end
+
+  query :find_person_ownership, "A person's owner",
+    reads: :person_ownership,
+    by: :member,
+    returns: :one,
+    description: """
+    Require both crm.find_person_ownership and crm.find_person for this person on every read.
+    Return the person ID and nullable owner ID. People start unassigned. Edits, company moves
+    and trash or restoration preserve ownership. Destruction removes the row.
+    """ do
+    param(:person_id, {:id, :person})
   end
 
   # Search reads the existing directory rows. Its separate result shape limits what the API sends.
@@ -287,6 +356,105 @@ defmodule Crm.Contracts.People do
     given(:added, %{person_id: "person-brian", subject_id: "person-brian"})
     command(:move_person_to_company, %{company_id: "company-airbnb"})
     expect(:company_changed, %{company_id: "company-airbnb"})
+  end
+
+  scenario "a member claims an unowned person", actor: :member do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    command(:claim_person_ownership, %{owner_id: "member-1", person_unowned: true})
+    expect(:ownership_claimed, %{owner_id: "member-1"})
+  end
+
+  scenario "another member cannot take an owned person", actor: :member do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    command(:claim_person_ownership, %{owner_id: "member-2", person_unowned: false})
+    rejected(:only_an_unowned_person)
+  end
+
+  scenario "the owner cannot claim the same person twice", actor: :member do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    command(:claim_person_ownership, %{owner_id: "member-1", person_unowned: false})
+    rejected(:only_an_unowned_person)
+  end
+
+  scenario "the owner releases a person", actor: :member do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    command(:release_person_ownership, %{owner_id: "member-1", owns_person: true})
+    expect(:ownership_released, %{owner_id: "member-1"})
+  end
+
+  scenario "another member cannot release a person", actor: :member do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    command(:release_person_ownership, %{owner_id: "member-2", owns_person: false})
+    rejected(:only_the_person_owner)
+  end
+
+  scenario "a release cannot be repeated", actor: :member do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    given(:ownership_released, %{person_id: "person-1", owner_id: "member-1"})
+    command(:release_person_ownership, %{owner_id: "member-1", owns_person: false})
+    rejected(:only_the_person_owner)
+  end
+
+  scenario "a person in the trash cannot be claimed", actor: :member do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:deleted, %{person_id: "person-1"})
+    command(:claim_person_ownership, %{owner_id: "member-1", person_unowned: true})
+    rejected(:only_an_active_person)
+  end
+
+  scenario "a person in the trash cannot be released", actor: :member do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    given(:deleted, %{person_id: "person-1"})
+    command(:release_person_ownership, %{owner_id: "member-1", owns_person: true})
+    rejected(:only_an_active_person)
+  end
+
+  scenario "a person with no ownership history starts unassigned" do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    query(:find_person_ownership, %{person_id: "person-1"})
+    answers(%{person_id: "person-1", owner_id: nil})
+  end
+
+  scenario "a member finds the owner of the requested person" do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    given(:added, %{person_id: "person-2", subject_id: "person-2"})
+    query(:find_person_ownership, %{person_id: "person-1"})
+    answers(%{person_id: "person-1", owner_id: "member-1"})
+  end
+
+  scenario "edits, moves and a round trip through the trash preserve ownership" do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    given(:details_changed, %{person_id: "person-1", subject_id: "person-1", job_title: "Lead"})
+    given(:company_changed, %{person_id: "person-1", company_id: "company-2"})
+    given(:deleted, %{person_id: "person-1"})
+    given(:restored, %{person_id: "person-1"})
+    query(:find_person_ownership, %{person_id: "person-1"})
+    answers(%{person_id: "person-1", owner_id: "member-1"})
+  end
+
+  scenario "a released person has no owner" do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    given(:ownership_released, %{person_id: "person-1", owner_id: "member-1"})
+    query(:find_person_ownership, %{person_id: "person-1"})
+    answers(%{person_id: "person-1", owner_id: nil})
+  end
+
+  scenario "destruction removes the ownership row" do
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:ownership_claimed, %{person_id: "person-1", owner_id: "member-1"})
+    given(:deleted, %{person_id: "person-1"})
+    given(:destroyed, %{person_id: "person-1"})
+    query(:find_person_ownership, %{person_id: "person-1"})
+    answers(nil)
   end
 
   scenario "a member deletes a person to the trash" do

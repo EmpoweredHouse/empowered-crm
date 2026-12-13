@@ -11,6 +11,18 @@ defmodule Crm.Authorizer do
   @impl true
   @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
   def authorize(actor, %{capability: capability} = request)
+      when capability in ~w(crm.claim_person_ownership crm.release_person_ownership),
+      do: check(actor, request, "person_id", Model.capabilities(request.contract))
+
+  def authorize(actor, %{capability: "crm.find_person_ownership"} = request) do
+    declared = Model.capabilities(request.contract)
+
+    with :ok <- check(actor, request, "person_id", declared) do
+      check(actor, %{request | capability: "crm.find_person"}, "person_id", declared)
+    end
+  end
+
+  def authorize(actor, %{capability: capability} = request)
       when capability in ~w(crm.select_main_contact crm.clear_main_contact crm.find_company_main_contact) do
     with :ok <- check(actor, request, "company_id", Model.capabilities(request.contract)) do
       if companies?(actor) and people?(actor), do: :ok, else: {:error, :missing_capability}

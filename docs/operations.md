@@ -244,3 +244,47 @@ migrate the database and run `populate`. On the new release migrate and run
 `upgrade`. Back on the old release run `old-writer` without undoing migrations.
 Finally run `recover` on the new release. This deliberately exercises the unsafe
 writer window with synthetic records only.
+
+## Person ownership
+
+People start unassigned. Company owners, main contacts and opportunity owners
+are independent. Editing, moving, trashing or restoring the person preserves
+the assignment. Destruction removes the ownership row in the same transaction.
+
+A member claims an active, unassigned person for themselves. Only that member
+can release the active person. The supplier reads the ownership row under the
+append lock and takes the member ID from the credential. Each attempt needs
+the command's unrestricted grant, including retries. Looking up the owner
+requires unrestricted grants for both the lookup and `crm.find_person`.
+A missing row or incomplete replay returns no record and permits neither write.
+A row with a null owner identifies an unassigned person.
+
+Identical requests that overlap can return one success and one ownership
+refusal because EHOS checks the key before waiting for the lock. Retry the
+unchanged request with the same key and credential after the first finishes.
+A duplicate success confirms the original append. A fresh key starts a new
+decision and could change an assignment made in the meantime.
+
+### Upgrading populated directories
+
+Close traffic, pause all writers including imports, jobs and workflows, drain
+in-flight requests and stop old nodes. Migrate and start the compatible release
+with the subscription runner enabled and writers still paused. Explicitly run
+`EhosContract.Subscription.rebuild(Crm.Repo, "crm.people:read_model:person_ownership")`.
+Confirm the reset, ordered replay through the head and return to `running`.
+Verify known records, including unassigned legacy people, before reopening.
+If replay fails, keep traffic closed, correct the cause and repeat without
+skipping events.
+
+First registration starts at the head. An old writer can also add or destroy
+a person without updating ownership while the subscription still says
+`running`. Repeat the full rebuild after **every old-writer window**. Before
+any ownership event, a rollback can leave the additive table in place.
+After the first claim, recover forward even after release. Old code cannot
+fold the changed stream and reversing the migration cannot repair it.
+
+Use fresh disposable test partitions for the synthetic checks. Run
+`MIX_TEST_PARTITION=gro74race1 mix test integration/person_ownership_race_test.exs`.
+For the [two-release drill](#disposable-checks), follow the same phase sequence
+with `MIX_TEST_PARTITION=gro74upgrade1`, the release before person ownership,
+and the new release's `integration/person_ownership_upgrade.exs` as the probe.

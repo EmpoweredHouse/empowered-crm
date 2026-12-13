@@ -932,6 +932,18 @@
         subject_id: [type: :id, subject: :person]
       ]
     },
+    "crm.people.ownership_claimed" => %{
+      1 => [
+        owner_id: [type: :id],
+        person_id: [type: :id]
+      ]
+    },
+    "crm.people.ownership_released" => %{
+      1 => [
+        owner_id: [type: :id],
+        person_id: [type: :id]
+      ]
+    },
     "crm.people.restored" => %{
       1 => [
         person_id: [type: :id]

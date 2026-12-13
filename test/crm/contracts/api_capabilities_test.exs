@@ -11,6 +11,9 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.claim_person_ownership", :command, %{}),
+        entry("crm.release_person_ownership", :command, %{}),
+        entry("crm.find_person_ownership", :query, %{person_id: "person-1"}),
         entry("crm.clear_main_contact", :command, %{}),
         entry("crm.select_main_contact", :command, %{}),
         entry("crm.find_company_main_contact", :query, %{company_id: "company-1"}),

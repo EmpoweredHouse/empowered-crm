@@ -44,6 +44,45 @@ defmodule Crm.DeclarationFixtures do
     }
   end
 
+  def requests("claim_person_ownership", token) do
+    %{
+      success: person(token),
+      rejection: %{},
+      refusals: %{"only_an_unowned_person" => claimed(token, "other-owner")}
+    }
+  end
+
+  def requests("release_person_ownership", token) do
+    params = person(token)
+    accepted(command(token, "crm.claim_person_ownership", params))
+
+    %{
+      success: params,
+      rejection: %{},
+      refusals: %{"only_the_person_owner" => claimed(token, "other-owner")}
+    }
+  end
+
+  def requests("find_person_ownership", token) do
+    claimed(token, "other-owner")
+    params = claimed(token, "expected-owner")
+
+    %{
+      success: params,
+      read_grants: ["crm.find_person"],
+      expected: %{"person_id" => params.person_id, "owner_id" => "expected-owner"}
+    }
+  end
+
+  defp person(token), do: %{person_id: create(token, "crm.add_person", %{}, "person_id")}
+
+  defp claimed(token, subject) do
+    params = person(token)
+    owner = EhosContract.Auth.Testing.credential(subject, ["crm.claim_person_ownership"])
+    accepted(command(owner, "crm.claim_person_ownership", params))
+    params
+  end
+
   defp employee(token) do
     company = create(token, "crm.add_company", %{name: "Example"}, "company_id")
     person = create(token, "crm.add_person", %{company_id: company}, "person_id")
