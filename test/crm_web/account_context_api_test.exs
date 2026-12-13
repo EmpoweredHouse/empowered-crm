@@ -160,6 +160,87 @@ defmodule CrmWeb.AccountContextApiTest do
         do: accepted(command(t, action, Map.merge(p, fields)))
   end
 
+  test "unreadable text hides the context and blocks every matching revision until replay", %{
+    token: t,
+    id: id,
+    params: p
+  } do
+    fill(t, p)
+    saved = context(t, id)
+    {brief, tags} = sealed(id)
+    before = count()
+
+    for {field, changes} <- [
+          {"brief", [brief: nil, tags: nil]},
+          {"brief", [brief: nil, tags: tags]},
+          {"tags", [brief: brief, tags: nil]},
+          {"brief", [brief: %{brief | "d" => "InvalidCanary!"}, tags: tags]},
+          {"brief", [brief: tags, tags: brief]},
+          {"tags", [brief: brief, tags: %{"junk" => "InvalidCanary"}]}
+        ] do
+      damage(id, changes)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert context(t, id) == nil
+
+          for {action, fields} <- @actions do
+            input = Map.merge(%{p | expected_revision: 1}, fields)
+
+            assert json_response(command(t, action, input), 422)["rejected"] ==
+                     "current_account_field_revision"
+          end
+        end)
+
+      assert log =~ "Unreadable account context company_id=#{id} field=#{field}"
+      for marker <- ["Canary", brief["d"], tags["d"]], do: refute(String.contains?(log, marker))
+      assert count() == before
+    end
+
+    key = "crm.companies:read_model:account_contexts"
+    EhosContract.Subscription.register!(Repo)
+    assert :ok = EhosContract.Subscription.rebuild(Repo, key)
+    assert %{failing: []} = Testing.drain(only: [key])
+    assert context(t, id) == saved
+
+    accepted(
+      command(t, "crm.set_account_brief", %{company_id: id, expected_revision: 1, brief: ""})
+    )
+
+    assert %{"brief" => "", "brief_revision" => 2, "tags_revision" => 1} = context(t, id)
+  end
+
+  test "unknown key versions remain key store failures for reads and revision checks", %{
+    token: t,
+    id: id,
+    params: p
+  } do
+    fill(t, p)
+    {brief, _} = sealed(id)
+    damage(id, brief: %{brief | "k" => brief["k"] + 1})
+    before = count()
+
+    assert_raise ArgumentError, ~r/data key .* is missing/, fn ->
+      Crm.Companies.AccountContexts.find(id)
+    end
+
+    assert_raise ArgumentError, ~r/data key .* is missing/, fn ->
+      Crm.Companies.AccountContexts.current?(:set_account_rating, %{p | expected_revision: 1})
+    end
+
+    assert count() == before
+  end
+
+  defp damage(id, changes) do
+    assert {1, _} =
+             Repo.update_all(
+               from(c in "account_contexts", where: c.company_id == ^id),
+               [set: changes],
+               log: false,
+               telemetry_event: nil
+             )
+  end
+
   test "destroy removes the row first, then erases only this key, even on redelivery", %{
     token: t,
     id: id,

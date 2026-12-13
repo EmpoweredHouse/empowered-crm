@@ -354,6 +354,15 @@ Once a new event exists, roll forward with a compatible reader. An older reader 
 fold it and an older worker can cancel the new effect. Keep the migration, keys, erasure
 records and log together. Rebuilding the projection never requeues missed effects.
 
+Only an unwritten field (revision zero) defaults to empty. An explicit clear stores
+an encrypted empty value. Missing or invalid ciphertext hides the entire context
+and blocks every account edit, even with a matching revision. The “Unreadable account
+context” diagnostic identifies the company and field. Pause traffic, check the event
+log and key store, then rebuild as above and verify the affected values and revisions
+before resuming. An unknown key version raises a key-store error. Recover the matching
+key store and reconcile erasures before replay. Never generate replacement keys or
+restore erased keys to make a rebuild pass.
+
 Monitor the Oban events queue for `EhosContract.EffectJob` with effect
 `crm.companies:effect:erase_destroyed_account_context`. Alert on growing age, failures,
 cancellation or discard before job pruning. Each job has three attempts. Track the job

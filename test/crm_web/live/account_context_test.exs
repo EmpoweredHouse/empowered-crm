@@ -47,6 +47,29 @@ defmodule CrmWeb.AccountContextTest do
     assert has_element?(v, "#account-brief textarea", "June")
   end
 
+  test "a form opened before ciphertext loss cannot overwrite the damaged context", %{
+    conn: conn,
+    path: path,
+    id: id
+  } do
+    given("crm.set_account_brief", %{company_id: id, expected_revision: 0, brief: "May"})
+    {:ok, view, _} = live(signed_in(conn), path)
+    before = Repo.aggregate(EhosContract.Event, :count)
+    import Ecto.Query
+
+    {1, _} =
+      Repo.update_all(from(c in "account_contexts", where: c.company_id == ^id),
+        set: [brief: nil]
+      )
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      view |> form("#account-brief", account_context: %{brief: "June"}) |> render_submit()
+      assert Repo.aggregate(EhosContract.Event, :count) == before
+      {:ok, fresh, _} = live(signed_in(conn), path)
+      refute has_element?(fresh, "#account-brief")
+    end)
+  end
+
   test "one tag per line preserves embedded line breaks and literal escapes on resubmission", %{
     conn: conn,
     path: path,

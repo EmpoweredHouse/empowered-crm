@@ -4,6 +4,7 @@ defmodule Crm.Companies.AccountContexts do
   The primary key is also the erasure index.
   """
   use Crm.Contracts.Companies, read_model: :account_contexts
+  require Logger
   import Ecto.Query
   import Crm.ReadModels, only: [repo: 0]
   alias EhosContract.Personal
@@ -32,8 +33,11 @@ defmodule Crm.Companies.AccountContexts do
   @spec current?(atom(), map()) :: boolean()
   def current?(name, given) do
     column = Map.fetch!(@revision, name)
-    revision = repo().one(from c in active(given.company_id), select: field(c, ^column))
-    revision != nil and revision == given.expected_revision
+
+    case find(given.company_id) do
+      nil -> false
+      row -> Map.fetch!(row, column) == given.expected_revision
+    end
   end
 
   @spec find(String.t()) :: Row.t() | nil
@@ -56,7 +60,8 @@ defmodule Crm.Companies.AccountContexts do
     end
   end
 
-  defp read(%{brief: nil, tags: nil} = row, _), do: struct!(Row, %{row | brief: "", tags: []})
+  defp read(%{brief: nil, brief_revision: 0, tags: nil, tags_revision: 0} = row, _),
+    do: struct!(Row, %{row | brief: "", tags: []})
 
   defp read(row, query) do
     subject = {:company_account_context, row.company_id}
@@ -73,8 +78,16 @@ defmodule Crm.Companies.AccountContexts do
 
   defp unseal(_, _, _, 0, nil, default), do: {:ok, default}
 
-  defp unseal(open, subject, field, revision, sealed, _),
-    do: open.("#{field}.#{revision}", subject, sealed)
+  defp unseal(open, {_, id} = subject, field, revision, sealed, _) do
+    case open.("#{field}.#{revision}", subject, sealed) do
+      {:ok, _} = result ->
+        result
+
+      :error ->
+        Logger.error("Unreadable account context company_id=#{id} field=#{field}")
+        :error
+    end
+  end
 
   @impl true
   def added(event) do
