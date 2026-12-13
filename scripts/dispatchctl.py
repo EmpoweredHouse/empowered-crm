@@ -1,6 +1,9 @@
 """Compact dispatch commands. Supply JSON on stdin from the checkout root."""
 import argparse
+import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -67,6 +70,60 @@ def verify(code, sha):
     return dict(sha=sha, verified=True)
 
 
+def clean(sha):
+    current = state()
+    require(not git("rev-parse", "--show-prefix") and current["branch"]
+            and current["sha"] == sha and not current["dirty"], "wrong or dirty checkout")
+    return current
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def evidence(data, source):
+    """Bind a lead-verified success reference to this exact execution context."""
+    current = clean(data["sha"])
+    fields = {k: data[k] for k in ("environment", "tool", "check", "scope")}
+    require(all(factory.filled(v) for v in fields.values()), "missing evidence dimensions")
+    require(type(source["exitCode"]) is int and source["exitCode"] == 0
+            and factory.filled(source["report"]), "expected a passing report")
+    local = {k: os.getenv(k) for k in ("MIX_ENV", "MIX_TEST_PARTITION", "MIX_DEPS_PATH",
+                                      "MIX_BUILD_ROOT", "MIX_BUILD_PATH")}
+    key = fingerprint([str(Path.cwd()), local, current, fields, source["report"]])
+    return dict(advisory=True, sha=current["sha"], tree=current["tree"], key=key,
+                report=source["report"], exitCode=0)
+
+
+def reuse(data):
+    reference = data["reference"]
+    expected = evidence(data, reference)
+    require(expected == reference, "stale evidence")
+    return expected
+
+
+def resume(data, spec):
+    run = data["history"]
+    require(run["flow"] == "milestone", "expected milestone history")
+    result = factory.replay(spec, run)
+    current = clean(data["sha"])
+    require(run["branch"] == current["branch"], "wrong milestone branch")
+    events = run["events"]
+    if events:
+        ancestor(events[0]["base"], current["sha"])
+    if result["candidate"]:
+        require(result["candidate"] == current["sha"], "stale integration")
+    summary = dict(git=current, stage=result["stage"], requires=result.get("requires", []),
+                   advisory=True)
+    if "snapshot" in data:
+        snapshot = data["snapshot"]
+        briefs = [e for e in events if e["stage"] == "brief"]
+        require(briefs and result["stage"] in ("dispatch", "integrate", "handoff", "gate")
+                and set(briefs[-1]["issues"]) == set(snapshot["approved"]), "unapproved scope")
+        summary["queue"] = milestone.status(snapshot)
+    return summary
+
+
 def dispatch(command, data):
     if command == "git":
         return state()
@@ -76,7 +133,13 @@ def dispatch(command, data):
         return milestone.status(data)
     if command == "verify":
         return verify(data["milestone"], data["sha"])
+    if command == "evidence":
+        return evidence(data, data)
+    if command == "reuse":
+        return reuse(data)
     spec = factory.load()
+    if command == "resume":
+        return resume(data, spec)
     if command == "integrate":
         return integration(data, spec)
     require(command in ("next", "authorize"), "unknown command")
@@ -86,7 +149,7 @@ def dispatch(command, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["git", "preflight", "queue", "next", "authorize",
-                                            "verify", "integrate"])
+                                            "verify", "integrate", "resume", "evidence", "reuse"])
     command = parser.parse_args().command
     try:
         result = dispatch(command, {} if command == "git" else json.load(sys.stdin))

@@ -86,3 +86,45 @@ class DispatchTest(unittest.TestCase):
             check.side_effect = subprocess.CalledProcessError(1, "ehosctl")
             with self.assertRaises(subprocess.CalledProcessError):
                 ctl.dispatch("integrate", data)
+
+class EvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.data = dict(sha=BASE, environment="local-pg17", tool="python3.12",
+                         check="unittest", scope="GRO-1/scripts")
+        self.git = dict(sha=BASE, tree=REV, branch="milestone/a1", dirty=False)
+
+    def test_reference_is_scoped_and_only_advisory(self):
+        with patch("dispatchctl.state", return_value=self.git):
+            ref = ctl.dispatch("evidence", dict(self.data, report="linear-comment-12", exitCode=0))
+            request = dict(self.data, reference=ref)
+            self.assertTrue(ctl.dispatch("reuse", request)["advisory"])
+            for field in self.data:
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    ctl.dispatch("reuse", dict(request, **{field: "different"}))
+            for change in (dict(tree=OTHER), dict(sha=OTHER), dict(dirty=True), dict(branch="main")):
+                with patch("dispatchctl.state", return_value=dict(self.git, **change)), self.assertRaises(ValueError):
+                    ctl.dispatch("reuse", request)
+            for code in (False, 1, None):
+                with self.assertRaises(ValueError):
+                    ctl.dispatch("evidence", dict(self.data, report="log", exitCode=code))
+            with self.assertRaises(ValueError):
+                ctl.dispatch("reuse", dict(request, reference=dict(ref, report="changed")))
+
+    def test_resume_reconciles_history_scope_and_checkout(self):
+        run = dict(flow="milestone", milestone="A1", branch="milestone/a1", events=[
+            event("prepare", base=BASE, coordination="gate"),
+            event("brief", brief="v1", scenarios="cases", issues=["GRO-1"]),
+            event("approval", human="link")])
+        queue = dict(approved=["GRO-1"], discoveries={}, issues=[
+            dict(id="GRO-1", status="Todo", resources=[], blockedBy=[], description="private")])
+        data = dict(history=run, sha=BASE, snapshot=queue)
+        with patch("dispatchctl.state", return_value=self.git), patch("dispatchctl.ancestor"):
+            result = ctl.dispatch("resume", data)
+            self.assertEqual(result["stage"], "dispatch")
+            self.assertEqual(result["queue"]["ready"], ["GRO-1"])
+            self.assertNotIn("private", json.dumps(result))
+            with self.assertRaises(ValueError):
+                ctl.dispatch("resume", dict(data, sha=OTHER))
+            run["events"][1]["issues"] = ["GRO-2"]
+            with self.assertRaises(ValueError):
+                ctl.dispatch("resume", data)
