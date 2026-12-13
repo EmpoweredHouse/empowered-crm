@@ -3,7 +3,15 @@ defmodule CrmWeb.Live.DirectoryList do
 
   import Phoenix.Component
   import Phoenix.LiveView
-  alias CrmWeb.{ContractCall, Directory, DirectoryControls, DirectorySnapshots, Navigation}
+
+  alias CrmWeb.{
+    ContractCall,
+    Directory,
+    DirectoryControls,
+    DirectorySnapshots,
+    Navigation,
+    SavedDirectory
+  }
 
   @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def attach(%{view: view} = socket) when view in [CrmWeb.CompaniesLive, CrmWeb.PeopleLive] do
@@ -14,7 +22,17 @@ defmodule CrmWeb.Live.DirectoryList do
 
     socket
     |> attach_hook(:directory_access, :handle_info, &check/2)
-    |> assign(kind: kind, base: path, paused: false, panel: nil, draft: nil, issue: nil)
+    |> assign(
+      kind: kind,
+      base: path,
+      saved: nil,
+      repair: nil,
+      view_error: false,
+      paused: false,
+      panel: nil,
+      draft: nil,
+      issue: nil
+    )
     |> attach_hook(:directory, :handle_event, &event/3)
   end
 
@@ -30,13 +48,29 @@ defmodule CrmWeb.Live.DirectoryList do
   def reload(socket) do
     a = socket.assigns
 
-    with {:ok, params} <- a.request,
-         {:ok, actor} <- fresh(socket),
-         {:ok, c} <- Directory.resolve(a.session, actor, a.kind, params),
-         {:ok, page} <- Directory.load(a.session, actor, c) do
+    with {:ok, actor} <- fresh(socket),
+         {:ok, data} <- SavedDirectory.read(%{a | actor: actor}) do
       socket
       |> identity(actor)
-      |> refresh_favorites(a.paused or actor != a.actor)
+      |> assign(saved: SavedDirectory.menu(data), repair: nil, view_error: false)
+      |> load_page(data, a.paused or actor != a.actor)
+    else
+      _ -> pause(socket)
+    end
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
+  end
+
+  defp load_page(socket, data, refresh) do
+    a = socket.assigns
+    actor = a.actor
+
+    with {:ok, params} <- a.request,
+         {:ok, c} <- SavedDirectory.resolve(a, data, params),
+         {:ok, page} <- Directory.load(a.session, actor, c),
+         true <- SavedDirectory.current?(a) do
+      socket
+      |> refresh_favorites(refresh)
       |> assign(page)
       |> assign(
         params: Map.take(params, ~w(view trash)),
@@ -51,10 +85,18 @@ defmodule CrmWeb.Live.DirectoryList do
       )
       |> socket.view.preview(params["preview"])
     else
-      _ -> pause(socket)
+      :repair -> paused_menu(socket, data.selected)
+      _ -> paused_menu(socket, nil)
     end
-  rescue
-    _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
+  end
+
+  defp paused_menu(socket, repair) do
+    a = socket.assigns
+    cleared = pause(socket)
+
+    if SavedDirectory.current?(a),
+      do: assign(cleared, saved: a.saved, repair: repair),
+      else: cleared
   end
 
   defp fresh(socket) do
@@ -92,6 +134,9 @@ defmodule CrmWeb.Live.DirectoryList do
 
     socket
     |> assign(
+      saved: nil,
+      repair: nil,
+      view_error: false,
       paused: true,
       search_error: false,
       lookup_error: false,
@@ -117,10 +162,14 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp check(:directory_access, socket) do
     schedule_check()
-    {:halt, if(valid?(socket), do: socket, else: pause(socket))}
+    {:halt, if(valid?(socket), do: socket, else: invalidate(socket))}
   end
 
   defp check(_, socket), do: {:cont, socket}
+
+  defp event("directory-reset", _, %{assigns: %{saved: %{selected: id}}} = socket)
+       when is_binary(id),
+       do: event("views:all", %{}, socket)
 
   defp event("directory-reset", _, socket),
     do: {:halt, push_patch(socket, to: socket.assigns.base)}
@@ -128,19 +177,38 @@ defmodule CrmWeb.Live.DirectoryList do
   defp event("directory-retry", _, socket), do: {:halt, reload(socket)}
 
   defp event(event, params, socket) do
-    if valid?(socket), do: dispatch(event, params, socket), else: {:halt, pause(socket)}
+    if valid?(socket), do: dispatch(event, params, socket), else: {:halt, invalidate(socket)}
+  end
+
+  defp invalidate(%{assigns: %{saved: nil}} = socket), do: pause(socket)
+
+  defp invalidate(socket) do
+    paused_menu(socket, nil)
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
   end
 
   defp valid?(socket) do
     a = socket.assigns
-    fresh(socket) == {:ok, a.actor} and (a.paused or current?(a, a.actor))
+
+    fresh(socket) == {:ok, a.actor} and
+      (is_nil(a.saved) or SavedDirectory.current?(a)) and (a.paused or current?(a, a.actor))
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> false
   end
 
   defp current?(a, actor) do
     {:ok, params} = a.request
 
-    Directory.resolve(a.session, actor, a.kind, params) == {:ok, a.controls} and
+    (not Map.has_key?(params, "view") or
+       Directory.resolve(a.session, actor, a.kind, params) == {:ok, a.controls}) and
       Directory.options(a.kind, actor) == a.opts
+  end
+
+  defp dispatch("views:" <> action, params, socket) do
+    {:halt, view_event(action, params, socket)}
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> {:halt, pause(socket)}
   end
 
   defp dispatch("directory:" <> action, params, socket) do
@@ -170,6 +238,34 @@ defmodule CrmWeb.Live.DirectoryList do
   end
 
   defp dispatch(_, _, socket), do: {:cont, socket}
+
+  defp view_event(_, _, %{assigns: %{saved: nil}} = socket), do: socket
+
+  defp view_event("cancel", _, socket),
+    do: assign(socket, repair: nil, panel: nil, view_error: false)
+
+  defp view_event(action, _, socket) when action in ~w(new update delete) do
+    a = socket.assigns
+
+    allowed =
+      case action do
+        "new" -> not a.paused and is_nil(a.draft)
+        "update" -> not is_nil(a.controls.revision) and is_nil(a.draft)
+        "delete" -> not is_nil(a.saved.selected) and (a.paused or not is_nil(a.controls.revision))
+      end
+
+    if allowed,
+      do: assign(socket, panel: action, draft: nil, view_error: false),
+      else: socket
+  end
+
+  defp view_event(action, params, socket) do
+    case SavedDirectory.change(socket.assigns, action, params) do
+      :ok -> push_patch(socket, to: socket.assigns.base)
+      :repair -> paused_menu(socket, params["id"])
+      _ -> if valid?(socket), do: assign(socket, view_error: true), else: pause(socket)
+    end
+  end
 
   defp change("search", %{"q" => q}, socket, c) when byte_size(q) <= 128,
     do: patch(socket, %{c | q: q, page: 1})

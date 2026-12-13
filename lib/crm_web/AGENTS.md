@@ -104,7 +104,7 @@ rewrites it. Write this application's own rules below it.
   (`RecordComponents.toolbar/1`), which the layout draws as bands across the page, as the
   design canvas "CRM — Twenty feature parity" does; the page's content follows, inset.
 - **The design canvas draws Twenty's whole feature set; a page draws only what the application
-  does.** A control with no command or query behind it (saved views, group by, bulk actions,
+  does.** A control with no command or query behind it (group by, bulk actions,
   import, Ask AI) is left out, never drawn inert.
 - **Workspace links and primary create controls come from [Navigation](navigation.ex)**.
   `SignedIn` assigns them from the actor and mounted view. Register each list with its detail

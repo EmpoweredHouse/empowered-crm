@@ -6,6 +6,7 @@ defmodule CrmWeb.DirectoryControls do
   @derive {Inspect, only: [:kind, :page]}
   defstruct [
     :kind,
+    :revision,
     :columns,
     :filter,
     :company,
@@ -75,9 +76,13 @@ defmodule CrmWeb.DirectoryControls do
     do: %__MODULE__{kind: kind, columns: options.columns, sort: hd(options.sorts)}
 
   @spec operators(String.t()) :: [String.t()]
-  def operators("annual_revenue"), do: ~w(eq gt gte lt lte unknown)
-  def operators(field) when field in ~w(name domain_name job_title), do: ~w(contains eq unknown)
-  def operators(_), do: ~w(eq unknown)
+  def operators(field), do: operators_for(to_string(type(field)))
+
+  @spec operators_for(String.t()) :: [String.t()]
+  def operators_for("money"), do: ~w(eq gt gte lt lte unknown)
+  def operators_for("text"), do: ~w(contains eq unknown)
+  def operators_for("identifier"), do: ~w(eq unknown)
+  def operators_for(_), do: []
 
   @spec group(map()) :: map()
   def group(opts), do: %{id: id(), join: "and", children: [leaf(hd(opts.fields))]}
@@ -178,9 +183,11 @@ defmodule CrmWeb.DirectoryControls do
     end
   end
 
-  defp type("annual_revenue"), do: :money
-  defp type(key) when key in ~w(company_id account_owner_id), do: :identifier
-  defp type(_), do: :text
+  @spec type(String.t()) :: :money | :identifier | :text | :removed
+  def type("annual_revenue"), do: :money
+  def type(key) when key in ~w(company_id account_owner_id), do: :identifier
+  def type(key) when key in ~w(name domain_name job_title), do: :text
+  def type(_), do: :removed
 
   defp encode(nil, nil), do: nil
   defp encode(tree, nil), do: Jason.encode!(predicate(tree))

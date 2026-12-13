@@ -375,10 +375,10 @@ grant changes, independent recovery and session loss.
   rollback. Before using this evidence for access or deletion, reconcile all claims and files
   with zero unexplained mismatches and keep incompatible readers and destructive writers,
   including timers, offline during cutover or rollback.
-- **Favorites are a plain table, dashboards a contract.** A member's star is theirs alone and says
-  nothing the business agreed on; a dashboard is shared, changed by anyone, and its history is
-  worth keeping. Rejected: both plain, which leaves shared dashboards changed untraced, and both
-  contracts, which makes a member's starring a governed fact.
+- **Favorites and [private views](phoenix.md#private-directory-views) are member preferences.**
+  Recording either in a contract would turn a private choice into a business fact.
+  Dashboards are shared and need a contract so members can trace changes. A plain
+  table would lose that history.
 - **The imports' own code creates contacts, not a policy of `crm.people`**: who to create depends
   on the account's settings and on who exists, a lookup no policy may make. Rejected as well: a
   queue of suggested contacts, which is not Twenty's behaviour and which nobody would clear.

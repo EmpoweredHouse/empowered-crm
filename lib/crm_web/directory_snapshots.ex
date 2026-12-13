@@ -12,12 +12,30 @@ defmodule CrmWeb.DirectorySnapshots do
   @spec put(map(), String.t(), struct()) :: String.t()
   def put(session, subject, controls) do
     key = binding_key(session, subject, controls.kind)
-    GenServer.call(__MODULE__, {:put, key, controls})
+    # Keep decrypted filters out of the long-lived process, including its crash reports.
+    token =
+      Phoenix.Token.encrypt(CrmWeb.Endpoint, "directory-snapshot", {key, controls},
+        max_age: div(@ttl, 1000)
+      )
+
+    GenServer.call(__MODULE__, {:put, key, token})
   end
 
   @spec fetch(map(), String.t(), atom(), String.t()) :: {:ok, struct()} | :invalid
-  def fetch(session, subject, kind, ref),
-    do: GenServer.call(__MODULE__, {:fetch, binding_key(session, subject, kind), ref})
+  def fetch(session, subject, kind, ref) do
+    key = binding_key(session, subject, kind)
+
+    with {:ok, token} <- GenServer.call(__MODULE__, {:fetch, key, ref}),
+         {:ok, {^key, c}} <- Phoenix.Token.decrypt(CrmWeb.Endpoint, "directory-snapshot", token),
+         true <- current?(subject, kind, c.revision) do
+      {:ok, c}
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp current?(subject, _, nil), do: Crm.DirectoryViews.active?(subject)
+  defp current?(subject, kind, revision), do: Crm.DirectoryViews.current?(subject, kind, revision)
 
   defp binding_key(session, subject, kind) do
     token = Map.fetch!(session, EhosContract.Auth.Session.session_key())
