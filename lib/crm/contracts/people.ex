@@ -178,6 +178,41 @@ defmodule Crm.Contracts.People do
     )
   end
 
+  query :page_people, "Page and sort people",
+    reads: :people,
+    by: :member,
+    description: """
+    Recheck permission to page, list and find people on every request. Refuse missing grants
+    or unenforceable scopes. Filtering or sorting by company requires company list and find
+    access. Validate the whole filter. Invalid bounds, unavailable fields or unsupported
+    conditional access yield no rows without reading records. Apply access, trash, filters
+    and search in SQL before paging. Sort surnames by normalized last then first name.
+    Put nulls last and break every tie by person ID.
+    """ do
+    param(:page, :integer, optional: true, label: "Page number from 1 to 1,000, default 1")
+    param(:page_size, :integer, optional: true, label: "Rows per page from 1 to 100, default 25")
+
+    param(:sort, {:enum, [:surname, :name, :email, :company, :job, :added]},
+      optional: true,
+      label: "Sort field, default surname"
+    )
+
+    param(:dir, {:enum, [:asc, :desc]}, optional: true, label: "Direction, default ascending")
+    param(:in_trash, :boolean, optional: true, label: "Trash only when true, default false")
+
+    param(:filter, :string,
+      optional: true,
+      label:
+        "Directory JSON up to 4,096 UTF-8 bytes. Match company_id or job_title by equality or unknown, and job_title by containment."
+    )
+
+    param(:q, :string,
+      optional: true,
+      label:
+        "Literal case-insensitive search of permitted names, primary email and job title, up to 128 UTF-8 bytes"
+    )
+  end
+
   query :list_people, "People, by name", reads: :people, by: [:member, :workflow] do
     param(:company_id, {:id, :company}, optional: true, label: "Only the people of this company")
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
