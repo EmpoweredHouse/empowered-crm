@@ -167,9 +167,9 @@ characters. A short page ends traversal. Ties are stable while data and grants s
 Concurrent edits can move results between pages. SQL bounds the rows decoded, though a
 substring search can still scan the table.
 
-Phoenix filters the term and the bound search query disables Ecto logging. The endpoint
-clears the raw query string and redacts the Bandit span before authentication and routing,
-even when extra path segments cause the request to fail. The [trace regression](../integration/search_trace_test.exs)
+Phoenix filters the term and the bound search query disables Ecto logging. For the four
+search queries the endpoint keeps the parsed scalar parameters and clears the raw query
+string, including on paths with extra segments. The [trace regression](../integration/search_trace_test.exs)
 runs separately with `mix test integration/search_trace_test.exs` because it replaces the
 VM's trace exporter. It requires a server span for each response. Clients, proxies and PostgreSQL
 operators must also keep request URLs and bind values out of logs. The
@@ -204,6 +204,10 @@ grant changes, independent recovery and session loss.
 
 ## Decisions
 
+- **Redact the query on every Bandit span at the CRM endpoint.** Bandit records the URL
+  before routing. Matching only recognized search paths would expose terms on malformed
+  or miscapitalized requests. Redacting the trace leaves the request intact for other
+  routes, including queries that read repeated values from the original string.
 - **One aggregate per Twenty object, with commands per business act, not one `update`.** Details
   are replaced whole (`edit_*`); an owner, a stage, a status and a link are acts of their own,
   because each is a fact a reader of the timeline asks about. Rejected: Twenty's generic partial

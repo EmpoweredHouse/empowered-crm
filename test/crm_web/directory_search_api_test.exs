@@ -300,10 +300,24 @@ defmodule CrmWeb.DirectorySearchApiTest do
     end
   end
 
-  test "other query paths retain their original parameters" do
+  test "other queries keep their raw repeated values and parsed parameters", %{token: token} do
+    done = create(token, "crm.create_task", %{title: "Done", status: "done"}, "task_id")
+    create(token, "crm.create_task", %{title: "Open"}, "task_id")
+    raw = "status=todo&status=done"
+
+    conn =
+      build_conn()
+      |> put_req_header("authorization", "Bearer " <> token)
+      |> get("/api/queries/crm.list_tasks?" <> raw)
+
+    assert [%{"task_id" => ^done}] = rows(conn)
+    assert conn.query_string == raw
+    assert conn.query_params == %{"status" => "done"}
+
     for name <- ~w(crm.list_tasks crm.search_tasks_extra) do
-      conn = get(build_conn(), "/api/queries/#{name}/x?page=2")
-      assert conn.query_string == "page=2"
+      conn = get(build_conn(), "/api/queries/#{name}/x?tag[]=one&tag[]=two")
+      assert conn.query_string == "tag[]=one&tag[]=two"
+      assert conn.query_params == %{"tag" => ["one", "two"]}
     end
   end
 

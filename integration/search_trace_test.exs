@@ -14,33 +14,82 @@ defmodule CrmWeb.SearchTraceTest do
       )
 
     {:ok, {_, port}} = ThousandIsland.listener_info(pid)
-    auth = [{~c"authorization", String.to_charlist("Bearer " <> member("search-probe"))}]
+    auth = "Authorization: Bearer " <> member("search-probe") <> "\r\n"
     marker = Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
+    previous = Logger.get_module_level(Phoenix.Logger)
 
-    requests =
-      for group <- ~w(companies people tasks opportunities),
-          {suffix, headers, expected} <- [
-            {"", auth, 200},
-            {"", [], 401},
-            {"/x", auth, 404},
-            {"/x", [], 401},
-            {"/x/y", auth, 404},
-            {"/x/y", [], 401},
-            {"?page=bad", auth, 422}
-          ] do
-        url = URI.parse("http://127.0.0.1:#{port}/api/queries/crm.search_#{group}#{suffix}")
+    on_exit(fn ->
+      Logger.delete_module_level(Phoenix.Logger)
+      for {mod, level} <- previous, do: Logger.put_module_level(mod, level)
+    end)
 
-        target =
-          url |> URI.append_query("term=#{marker}") |> URI.to_string() |> String.to_charlist()
+    Logger.put_module_level(Phoenix.Logger, :debug)
 
-        {:ok, {{_, status, _}, _, _}} = :httpc.request(:get, {target, headers}, [], [])
-        assert status == expected
-        {url.path, status}
-      end
+    {requests, log} =
+      ExUnit.CaptureLog.with_log([level: :debug], fn ->
+        paths =
+          Enum.flat_map(
+            ~w(companies people tasks opportunities),
+            &cases(&1, auth, "term=" <> marker)
+          )
+
+        unrelated = {"/api/queries/crm.list_tasks", auth, 200, "status=todo&status=done"}
+
+        for {path, headers, expected, target} <- [unrelated | paths] do
+          status = request(port, path <> "?" <> target, headers)
+          assert status == expected, "Unexpected HTTP #{status} on #{path}, expected #{expected}"
+          {path, status}
+        end
+      end)
+
+    logged = String.contains?(log, marker)
+    captured = String.contains?(log, "GET /api/queries/crm.search_tasks")
+    assert captured
+    refute logged
 
     # A response can arrive just before Bandit finishes its span. Require the
     # matching server span for every request, even when no spans were exported.
     assert Enum.sort(collect(marker, [], length(requests), 20)) == Enum.sort(requests)
+  end
+
+  defp cases(group, auth, query) do
+    path = "/api/queries/crm.search_#{group}"
+
+    rejected =
+      for suffix <- ["/x", "/x/y", ";x", "%2Fx", "%ZZ"], headers <- [auth, ""] do
+        {path <> suffix, headers, if(headers == "", do: 401, else: 404), query}
+      end
+
+    [
+      {path, auth, 200, query},
+      {path, "", 401, query},
+      {path, auth, 422, query <> "&page=bad"},
+      {"/API/queries/crm.search_#{group}/x", auth, 404, query},
+      {"/API/queries/crm.search_#{group}/x", "", 404, query}
+      | rejected
+    ]
+  end
+
+  # Send the request target verbatim, including malformed percent escapes.
+  defp request(port, target, headers) do
+    {:ok, socket} =
+      :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false, packet: :line], 5000)
+
+    try do
+      :ok =
+        :gen_tcp.send(socket, [
+          "GET ",
+          target,
+          " HTTP/1.1\r\nHost: localhost\r\n",
+          headers,
+          "Connection: close\r\n\r\n"
+        ])
+
+      {:ok, "HTTP/1.1 " <> <<status::binary-size(3), _::binary>>} = :gen_tcp.recv(socket, 0, 5000)
+      String.to_integer(status)
+    after
+      :gen_tcp.close(socket)
+    end
   end
 
   defp collect(_marker, seen, _, 0), do: seen
