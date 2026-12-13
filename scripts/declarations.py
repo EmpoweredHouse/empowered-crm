@@ -1,4 +1,5 @@
 """Opt-in, additive command declarations. All executable checks still run on the real app."""
+from collections import Counter
 import hashlib
 import json
 import os
@@ -16,7 +17,8 @@ LOCK = "ehos_contract.lock"
 TESTS = "test/crm/contracts"
 CAPABILITIES = f"{TESTS}/api_capabilities_test.exs"
 CHECK_NAMES = {"compile", "contract", "schema", "coverage"}
-PROTECTED = (*CONTRACT_PATHS, TESTS, "mix.exs", "mix.lock", ".tool-versions", "scripts", ".factory")
+PROTECTED = (*CONTRACT_PATHS, TESTS, "test/support/api_case.ex", "mix.exs", "mix.lock",
+             ".tool-versions", "scripts", ".factory")
 
 
 def digest(data):
@@ -46,6 +48,7 @@ def paths(files):
 
 
 def coverage(before, after, spec, cases):
+    require(Counter(before["facts"]) <= Counter(after["facts"]), "changed existing declaration")
     require(before["values"] == after["values"], "domain invariant change needs separate review")
     for kind, mapping in (("commands", "success"), ("invariants", "rejected")):
         old, new = (set(map(tuple, m[kind])) for m in (before, after))
@@ -60,7 +63,7 @@ def coverage(before, after, spec, cases):
             require(len(matches) == 1, "missing or ambiguous scenario for " + name)
             cmd, rejection, emits = matches[0]
             require((cmd == name and rejection is None and emits) if kind == "commands"
-                    else rejection == name, "wrong scenario for " + name)
+                    else rejection == name and cmd in spec["commands"], "wrong scenario for " + name)
 
 
 def mix(cwd, *args, env=None):
@@ -68,7 +71,16 @@ def mix(cwd, *args, env=None):
                    stdout=sys.stderr, check=True)
 
 
-def isolated(base, files, spec, cases):
+def link_dependencies(root, environment):
+    relative = Path("_build") / environment / "lib"
+    lib = root / relative
+    lib.mkdir(parents=True)
+    for dep in relative.resolve().glob("*"):
+        if dep.name != "crm":
+            (lib / dep.name).symlink_to(dep)
+
+
+def isolated(base, files, spec, cases, previous=None):
     """Compile the assessed sources and overlay without loading CRM implementation beams."""
     CACHE.mkdir(parents=True, exist_ok=True)
     for name in files:
@@ -87,11 +99,7 @@ def isolated(base, files, spec, cases):
         sources = subprocess.check_output(["git", "archive", base, "mix.exs", "mix.lock",
                                            "config", *CONTRACT_PATHS])
         subprocess.run(["tar", "-xf", "-", "-C", root], input=sources, check=True)
-        lib = root / "_build/dev/lib"
-        lib.mkdir(parents=True)
-        for dep in Path("_build/dev/lib").resolve().iterdir():
-            if dep.name != "crm":
-                (lib / dep.name).symlink_to(dep)
+        link_dependencies(root, "dev")
 
         def run(*args):
             mix(root, *args, env=env)
@@ -103,6 +111,7 @@ def isolated(base, files, spec, cases):
             return json.loads((root / "model.json").read_text())
 
         before = model()
+        require(previous is None or digest(before) == previous, "compiled declaration base drift")
         run("ehos_contract.schema", "--check")
         sources = [path for path in files if path.endswith(".ex")]
         require(sources, "missing declaration source")
@@ -115,12 +124,12 @@ def isolated(base, files, spec, cases):
         for path in sources:
             (root / "patch" / path).replace(root / path)
         after = model()
-        coverage(before, after, spec, cases)
         original = (root / LOCK).read_bytes()
         run("ehos_contract.schema")
         require((root / LOCK).read_bytes() == (files[LOCK].encode() if LOCK in files else original),
                 "schema lock differs from the compatible extension of the assessed lock")
         run("ehos_contract.schema", "--check")
+        coverage(before, after, spec, cases)
         return digest(after)
 
 
@@ -228,23 +237,59 @@ def apply_patch(history, result):
         Path(name).write_bytes(content.encode())
 
 
-def executable(spec, history=None):
+def verified_precommit():
+    """Run the mutating alias on a disposable copy of the clean commit."""
+    with tempfile.TemporaryDirectory(dir=CACHE) as folder:
+        root = Path(folder).resolve()
+        archive = subprocess.check_output(["git", "archive", "HEAD"])
+        subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
+        deps = Path(os.environ.get("MIX_DEPS_PATH", "deps")).resolve()
+        (root / "deps").symlink_to(deps)
+        link_dependencies(root, "test")
+        env = dict(os.environ, MIX_DEPS_PATH=str(deps))
+        for key in ("MIX_BUILD_PATH", "MIX_BUILD_ROOT"):
+            env.pop(key, None)
+        names = git("ls-files", "-z").split("\0")[:-1]
+        originals = {name: (root / name).read_bytes() for name in names}
+        mix(root, "precommit", env=env)
+        for name, original in originals.items():
+            require((root / name).read_bytes() == original, "precommit changed " + name)
+
+
+def executable(histories, *, committed=False):
     CACHE.mkdir(parents=True, exist_ok=True)
-    mix(".", "precommit")
+    if committed:
+        verified_precommit()
+    else:
+        mix(".", "precommit")
     run_checks()
     with tempfile.TemporaryDirectory(dir=CACHE) as folder:
-        if history is not None:
-            model = Path(folder).resolve() / "candidate.json"
-            mix(".", "run", "--no-start", ROOT / "declaration_model.exs", "candidate", model)
-            prefix = checkpoint(history)[2]
-            review = next(e for e in reversed(history["events"]) if e["stage"] == "contract_review")
-            require(digest([prefix, digest(json.loads(model.read_text()))]) == review["report"],
-                    "compiled candidate differs from the reviewed declaration")
-        receipt = Path(folder).resolve() / "passed"
-        mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
-            env=dict(os.environ, DECLARATION_COMMANDS=json.dumps(spec["commands"]),
-                     DECLARATION_RECEIPT=str(receipt)))
-        require(receipt.is_file(), "credentialed tests did not finish")
+        model = Path(folder).resolve() / "candidate.json"
+        mix(".", "run", "--no-start", ROOT / "declaration_model.exs", "candidate", model)
+        history = histories[-1]
+        prefix = checkpoint(history)[2]
+        review = next(e for e in reversed(history["events"]) if e["stage"] == "contract_review")
+        compiled = json.loads(model.read_text())
+        require(digest([prefix, digest(compiled)]) == review["report"],
+                "compiled candidate differs from the reviewed declaration")
+        for record in histories:
+            check_requests(record, compiled, Path(folder).resolve())
+
+
+def check_requests(record, compiled, folder):
+    spec, cases, _ = checkpoint(record)
+    refusals = {}
+    for invariant, title in cases["rejected"].items():
+        commands = [cmd for _, _, cmd, description, rejected, _ in compiled["scenarios"]
+                    if (description, rejected) == (title, invariant) and cmd in spec["commands"]]
+        require(len(commands) == 1, "ambiguous invariant refusal " + invariant)
+        refusals.setdefault(commands[0], []).append(invariant)
+    receipt = folder / digest(record)
+    mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
+        env=dict(os.environ, DECLARATION_COMMANDS=json.dumps(spec["commands"]),
+                 DECLARATION_REFUSALS=json.dumps(refusals),
+                 DECLARATION_RECEIPT=str(receipt)))
+    require(receipt.is_file(), "credentialed tests did not finish")
 
 
 def staged():
@@ -254,13 +299,13 @@ def staged():
 
 
 def seal(history, result):
-    spec, cases, _ = checkpoint(history)
+    _, cases, _ = checkpoint(history)
     parent = result["candidate"] or result["base"]
     require(git("rev-parse", "HEAD") == parent and
             ticket(history, "authorized").read_text() == parent, "fresh authorization required")
     tree = staged()
     compare(result["base"], tree, patch(cases))
-    executable(spec, history)
+    executable([history])
     require(staged() == tree and git("rev-parse", "HEAD") == parent, "candidate changed during checks")
     ticket(history, "checked").write_text(tree)
     return tree
@@ -270,7 +315,7 @@ def verify_build(history, candidate):
     events = history["events"]
     index = max(i for i, e in enumerate(events) if e["stage"] == "build")
     prior = {**history, "events": events[:index]}
-    spec, cases, _ = checkpoint(prior)
+    _, cases, _ = checkpoint(prior)
     parent = next((e["sha"] for e in reversed(prior["events"]) if e["stage"] == "build"),
                   cases["sha"])
     clean(candidate)
@@ -279,7 +324,7 @@ def verify_build(history, candidate):
             and ticket(prior, "checked").read_text() == git("rev-parse", candidate + "^{tree}"),
             "candidate lacks authorized precommit checks")
     compare(cases["sha"], candidate, patch(cases))
-    executable(spec, prior)
+    executable([prior], committed=True)
     clean(candidate)
 
 
@@ -289,13 +334,24 @@ def opted_in(history):
         None) == "declaration"
 
 
-def integrated(record, head):
-    clean(head)
+def review_chain(records, head):
+    # Every declaration extends the same generated inventory. Order by ancestry,
+    # independent of the order of the issue cards in the milestone.
+    ordered = sorted(records, key=lambda r: int(git("rev-list", "--count", r["events"][-1]["sha"])))
+    following = head
+    for record in reversed(ordered):
+        candidate = record["events"][-1]["sha"]
+        require(git("merge-base", candidate, following) == candidate and
+                not git("diff", "--name-only", candidate, following, "--", *PROTECTED,
+                        "test/support/declaration_fixtures.ex"),
+                "unreviewed declaration changes between approved builds")
+        following = checkpoint(record)[1]["sha"]
+    return ordered
+
+
+def reviewed(record, previous):
     candidate = record["events"][-1]["sha"]
     spec, cases, _ = checkpoint(record)
-    require(git("merge-base", candidate, head) == candidate and
-            not git("diff", "--name-only", candidate, head, "--", *patch(cases)),
-            "integration lost reviewed declarations")
     files = patch(cases)
     require(files.get(CAPABILITIES) == capabilities(cases["sha"], spec), "capability test drift")
     parent = cases["sha"]
@@ -306,8 +362,20 @@ def integrated(record, head):
             compare(cases["sha"], event["sha"], files)
             parent = event["sha"]
     require(parent == candidate, "unreviewed integration candidate")
-    model = isolated(cases["sha"], files, spec, cases)
+    model = isolated(cases["sha"], files, spec, cases, previous)
     review = next(e for e in reversed(record["events"]) if e["stage"] == "contract_review")
     require(digest([checkpoint(record)[2], model]) == review["report"], "integration report drift")
-    executable(spec)
+    return model
+
+
+def integrated(records, head):
+    if not records:
+        return
+    clean(head)
+    ordered = review_chain(records, head)
+    previous = None
+    for record in ordered:
+        previous = reviewed(record, previous)
+    # The final report covers the complete cumulative model, including the domain.
+    executable(ordered, committed=True)
     clean(head)

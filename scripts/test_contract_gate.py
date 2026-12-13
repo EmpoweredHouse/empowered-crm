@@ -57,6 +57,13 @@ class ContractGateTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.replay(events)
 
+        self.events.extend([event("build", sha=OTHER, contractBase=BASE, tests="log", session="b"),
+                            event("review", sha=OTHER, findings="review", session="r")])
+        with self.assertRaisesRegex(ValueError, "fixture review"):
+            self.replay(self.events)
+        self.events[-1]["fixtureReview"] = "reviewed authenticated setup and refusal inputs"
+        self.assertEqual(self.replay(self.events)["stage"], "playtest")
+
     def test_invalid_evidence(self):
         for index, field, value in [
             (1, "changes", []), (1, "assessment", " "), (1, "changes", ["unknown"]),

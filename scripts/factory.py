@@ -123,6 +123,8 @@ def next_stage(spec, run):
                 require(re.fullmatch("[0-9a-f]{40}", event[key]), "full SHA required")
         if flow == "issue":
             gate.apply(event)
+            if stage == "review" and outcome == "pass" and declarations.opted_in(run):
+                require(filled(event.get("fixtureReview")), "record independent API fixture review")
         if stage in ("integrate", "build"):
             candidate = event["sha"]
         elif stage in ("review", "playtest", "handoff"):
@@ -213,9 +215,9 @@ def main():
                 start = next_stage(spec, {**history, "events": history["events"][:-1]})
                 authorize({**start, "candidate": result["candidate"]})
             elif history["flow"] == "milestone" and result["stage"] == "gate":
-                for record in history["events"][-1]["records"]:
-                    if declarations.opted_in(record):
-                        declarations.integrated(record, result["candidate"])
+                records = history["events"][-1]["records"]
+                declarations.integrated([r for r in records if declarations.opted_in(r)],
+                                        result["candidate"])
         elif args.command == "score":
             result = {"quality": score(spec, json.load(sys.stdin))}
         print(json.dumps(result, indent=2))

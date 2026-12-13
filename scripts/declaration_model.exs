@@ -58,6 +58,8 @@ defmodule DeclarationModel do
           do: [m.id, s.target.name, s.trigger.name, s.description, s.rejected, s.expect != []]
 
     Jason.encode!(%{
+      compiled: Enum.sort(for m <- models, do: [m.module, digest(m)]),
+      facts: models |> Enum.flat_map(&facts/1) |> Enum.sort(),
       versions: Enum.sort(for m <- models, do: [m.module, m.version]),
       commands: Enum.sort(commands),
       invariants: Enum.sort(invariants),
@@ -70,6 +72,22 @@ defmodule DeclarationModel do
     })
     |> then(&File.write!(destination, &1))
   end
+
+  # Whole-model hashes bind the exact build. Separate declarations let a later
+  # review extend a unit without replacing its existing rules or scenarios.
+  defp facts(model) do
+    model
+    |> Map.drop([:version, :digests, :text_digest, :text_digests, :grants])
+    |> Enum.flat_map(fn {key, value} ->
+      for item <- List.wrap(value) do
+        digest({model.module, key, declaration(key, item)})
+      end
+    end)
+  end
+
+  # Invariants are compared separately, scoped by contract and unit.
+  defp declaration(:units, unit), do: Map.delete(unit, :invariants)
+  defp declaration(key, item) when key != :units, do: item
 
   defp digest(term),
     do: :crypto.hash(:sha256, :erlang.term_to_binary(term, [:deterministic])) |> Base.encode16()
