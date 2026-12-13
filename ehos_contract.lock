@@ -569,6 +569,58 @@
         dashboard_id: [type: :id]
       ]
     },
+    "crm.import_evidence.calendar_import_completed" => %{
+      1 => [
+        attempt_id: [type: :id],
+        connected_account_id: [type: :id],
+        manifest_digest: [type: :string, personal: :owner_id],
+        observation_count: [type: :integer, personal: :owner_id],
+        owner_id: [type: :id, subject: :workspace_member],
+        verified_source_position: [type: :integer, personal: :owner_id]
+      ]
+    },
+    "crm.import_evidence.calendar_revision_observed" => %{
+      1 => [
+        attempt_id: [type: :id],
+        calendar_event_id: [type: :id],
+        connected_account_id: [type: :id],
+        owner_id: [type: :id, subject: :workspace_member],
+        revision_position: [type: :integer, personal: :owner_id]
+      ]
+    },
+    "crm.import_evidence.mail_import_completed" => %{
+      1 => [
+        attempt_id: [type: :id],
+        connected_account_id: [type: :id],
+        manifest_digest: [type: :string, personal: :owner_id],
+        observation_count: [type: :integer, personal: :owner_id],
+        owner_id: [type: :id, subject: :workspace_member],
+        verified_source_position: [type: :integer, personal: :owner_id]
+      ]
+    },
+    "crm.import_evidence.mail_revision_observed" => %{
+      1 => [
+        attempt_id: [type: :id],
+        connected_account_id: [type: :id],
+        direction: [type: {:enum, [:incoming, :outgoing]}, personal: :sender_id],
+        exchanged_at: [type: :timestamp, optional: true, personal: :sender_id],
+        message_id: [type: :id],
+        owner_id: [type: :id, subject: :workspace_member],
+        provenance: [
+          type:
+            {:enum,
+             [
+               :gmail_internal_date,
+               :outlook_received_date_time,
+               :outlook_sent_date_time,
+               :unknown
+             ]},
+          personal: :sender_id
+        ],
+        revision_position: [type: :integer, personal: :owner_id],
+        sender_id: [type: :id, subject: :correspondent]
+      ]
+    },
     "crm.messages.email_imported" => %{
       1 => [
         connected_account_id: [type: :id],

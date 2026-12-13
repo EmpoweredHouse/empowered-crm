@@ -5,12 +5,15 @@ defmodule Crm.Import.OutlookMail do
   Drafts and removed messages are left out.
   """
 
-  alias Crm.Import.Http
+  alias Crm.Import.{Exchange, Http}
 
   @graph "https://graph.microsoft.com/v1.0/me/mailFolders/"
   @folders ~w(inbox sentitems)
-  @select "subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,internetMessageId,conversationId,body,isDraft"
+  @select "subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,internetMessageId,conversationId,body,isDraft"
   @pages 5
+
+  @spec selection() :: String.t()
+  def selection, do: @select
 
   @doc "The messages since `cursor`, and the cursor to go on from."
   @spec fetch(Http.credentials(), String.t() | nil) ::
@@ -53,6 +56,8 @@ defmodule Crm.Import.OutlookMail do
 
   @doc false
   def normalize(m) do
+    received = Exchange.parse(m["receivedDateTime"])
+
     %{
       provider_id: m["id"],
       thread_id: m["conversationId"] || m["id"],
@@ -63,7 +68,8 @@ defmodule Crm.Import.OutlookMail do
       bcc: addresses(m["bccRecipients"]),
       subject: m["subject"],
       text: get_in(m, ["body", "content"]),
-      received_at: at(m["receivedDateTime"]),
+      received_at: received || DateTime.utc_now(),
+      outlook: {received, Exchange.parse(m["sentDateTime"])},
       draft: m["isDraft"] == true,
       list: false
     }
@@ -76,13 +82,4 @@ defmodule Crm.Import.OutlookMail do
     do: %{handle: String.downcase(address), display_name: email["name"]}
 
   defp address(_none), do: nil
-
-  defp at(text) when is_binary(text) do
-    case DateTime.from_iso8601(text) do
-      {:ok, at, _offset} -> at
-      _error -> DateTime.utc_now()
-    end
-  end
-
-  defp at(_none), do: DateTime.utc_now()
 end

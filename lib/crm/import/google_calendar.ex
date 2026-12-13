@@ -61,7 +61,8 @@ defmodule Crm.Import.GoogleCalendar do
       location: event["location"],
       starts_at: at(event["start"]),
       ends_at: at(event["end"]),
-      full_day: is_map(event["start"]) and Map.has_key?(event["start"], "date"),
+      full_day:
+        Enum.any?([event["start"], event["end"]], &(is_map(&1) and Map.has_key?(&1, "date"))),
       ical_uid: event["iCalUID"],
       conference_solution: get_in(event, ["conferenceData", "conferenceSolution", "name"]),
       conference_link: event["hangoutLink"],
@@ -86,9 +87,9 @@ defmodule Crm.Import.GoogleCalendar do
   defp response("tentative"), do: :tentative
   defp response(_needs_action), do: :needs_action
 
-  defp at(%{"dateTime" => text}), do: parse(text)
+  defp at(%{"dateTime" => text}), do: Crm.Import.Exchange.parse(text)
 
-  defp at(%{"date" => date}),
+  defp at(%{"date" => date}) when is_binary(date),
     do:
       with(
         {:ok, d} <- Date.from_iso8601(date),
@@ -97,11 +98,4 @@ defmodule Crm.Import.GoogleCalendar do
       )
 
   defp at(_none), do: nil
-
-  defp parse(text) do
-    case DateTime.from_iso8601(text) do
-      {:ok, at, _offset} -> at
-      _error -> nil
-    end
-  end
 end

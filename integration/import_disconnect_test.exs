@@ -74,6 +74,39 @@ defmodule Crm.Import.DisconnectRaceTest do
     end
   end
 
+  test "a competing claim fences a waiting completion at the same cursor", %{id: id} do
+    install(id, :success)
+    {:ok, first} = Run.begin_attempt(id, :calendar)
+    parent = self()
+
+    {:ok, {second, task}} =
+      Repo.transaction(fn ->
+        {:ok, second} = Run.begin_attempt(id, :calendar)
+
+        task =
+          Task.async(fn ->
+            Sandbox.unboxed_run(Repo, fn ->
+              send(parent, {:finishing, backend()})
+              Sync.finish(first, "stale")
+            end)
+          end)
+
+        assert_receive {:finishing, backend}, 5000
+        :blocked = wait_for_lock(backend, System.monotonic_time(:millisecond) + 3000)
+        {second, task}
+      end)
+
+    assert {:error, :not_connected} = Task.await(task)
+    assert "previous" == Sync.cursor(id, :calendar)
+    assert {:ok, :saved} = Sync.finish(second, "winner")
+    assert "winner" == Sync.cursor(id, :calendar)
+    stream = fn run -> EhosContract.Key.stream(:calendar_import_attempt, [run.attempt]) end
+    assert [] == EhosContract.Store.read_stream(Repo, stream.(first))
+
+    assert [%{type: "crm.import_evidence.calendar_import_completed"}] =
+             EhosContract.Store.read_stream(Repo, stream.(second))
+  end
+
   test "disconnect waiting behind a winning cursor update removes that update", %{
     actor: actor,
     id: id

@@ -6,7 +6,7 @@ defmodule Crm.Import.Gmail do
   for its headers and its plain text.
   """
 
-  alias Crm.Import.{Addresses, Http}
+  alias Crm.Import.{Addresses, Exchange, Http}
 
   @api "https://gmail.googleapis.com/gmail/v1/users/me"
   @page 50
@@ -116,7 +116,13 @@ defmodule Crm.Import.Gmail do
         &{String.downcase(&1["name"]), &1["value"]}
       )
 
+    at = Exchange.gmail(message)
+
+    # Gmail does not disclose whether an importer derived internalDate from a header.
+    labels = message["labelIds"] || []
+
     %{
+      gmail_acceptance: unless("SENT" in labels, do: at),
       provider_id: message["id"],
       thread_id: message["threadId"],
       header_message_id: headers["message-id"] || message["id"],
@@ -126,8 +132,8 @@ defmodule Crm.Import.Gmail do
       bcc: Addresses.parse(headers["bcc"]),
       subject: headers["subject"],
       text: text(message["payload"]) || message["snippet"],
-      received_at: received_at(message["internalDate"]),
-      draft: "DRAFT" in (message["labelIds"] || []),
+      received_at: at || DateTime.utc_now(),
+      draft: "DRAFT" in labels,
       list: Map.has_key?(headers, "list-id") or headers["precedence"] in ["bulk", "list"]
     }
   end
@@ -144,9 +150,4 @@ defmodule Crm.Import.Gmail do
       :error -> nil
     end
   end
-
-  defp received_at(ms) when is_binary(ms),
-    do: DateTime.from_unix!(String.to_integer(ms), :millisecond)
-
-  defp received_at(_none), do: DateTime.utc_now()
 end

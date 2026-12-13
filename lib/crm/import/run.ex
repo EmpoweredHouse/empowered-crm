@@ -8,6 +8,9 @@ defmodule Crm.Import.Run do
 
   @type t :: %{
           id: String.t(),
+          owner: String.t(),
+          source: pos_integer(),
+          attempt: String.t() | nil,
           provider: atom(),
           kind: atom(),
           cursor: String.t() | nil,
@@ -17,11 +20,14 @@ defmodule Crm.Import.Run do
   @spec start(String.t(), atom()) :: {:ok, t()} | {:error, :not_connected}
   def start(id, kind) do
     with {:ok, account} <- Active.fetch(id),
-         %{} <- Sources.read(id, ConnectionHistory.read(id), kind),
+         %{position: source} <- Sources.read(id, ConnectionHistory.read(id), kind),
          generation when is_binary(generation) <- Tokens.generation(id, account.provider) do
       {:ok,
        %{
          id: id,
+         owner: account.owner_id,
+         source: source,
+         attempt: nil,
          provider: account.provider,
          kind: kind,
          generation: generation,
@@ -32,10 +38,30 @@ defmodule Crm.Import.Run do
     end
   end
 
+  @spec begin_attempt(String.t(), atom()) :: {:ok, t()} | {:error, :not_connected}
+  def begin_attempt(id, kind) do
+    # A scheduled job dispatched before initial sharing commits has no authority
+    # to wait for installation and then import with those new credentials.
+    if Tokens.connected?(id), do: claim(id, kind), else: {:error, :not_connected}
+  end
+
+  defp claim(id, kind) do
+    Active.locked(fn ->
+      with {:ok, run} <- start(id, kind) do
+        attempt = Ecto.UUID.generate()
+        {:ok, :saved} = Sync.claim(run, attempt)
+        {:ok, %{run | attempt: attempt}}
+      end
+    end)
+  end
+
   @spec current(t()) :: {:ok, map()} | {:error, :not_connected}
   def current(run) do
     with {:ok, account} <- Active.fetch(run.id),
-         true <- account.provider == run.provider,
+         true <- account.provider == run.provider and account.owner_id == run.owner,
+         %{position: source} when source == run.source <-
+           Sources.read(run.id, ConnectionHistory.read(run.id), run.kind),
+         true <- is_nil(run.attempt) or Sync.current?(run),
          true <- Sync.cursor(run.id, run.kind) == run.cursor,
          true <- Tokens.generation(run.id, run.provider) == run.generation do
       {:ok, account}

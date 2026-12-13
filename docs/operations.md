@@ -75,6 +75,28 @@ or cancels it. New items in the provider's sync window use the new choices regar
 age or thread. A matching Message-ID or calendar UID under another key suggests a copy
 but cannot prove one. Conflicting or missing evidence leaves a possible copy unshared.
 
+### Recovering import evidence
+
+Keep derived reads disabled and drain incompatible import workers before applying the
+additive migration. Existing receipts, source streams and cursors stay in place. Deploy
+the new workers together. Graph delta links can retain an earlier field selection.
+An omitted send time stays unknown. Never infer one from a receipt or edit a delta link.
+
+Use the EHOS subscription for `crm.import_evidence:read_model:import_eligibility`.
+In two isolated recovery copies at the same log position with the same erasures, run
+`mix ehos_contract.subscriptions --reset crm.import_evidence:read_model:import_eligibility`
+and let each ordered consumer catch up. Compare the rows ordered by observation position
+and the checkpoints inside the protected environment. Keep only the comparison result.
+Apply the same subsequent events and compare again, including a failed batch, an empty
+retry, a confirmed retry and erasure. The import tests exercise these boundaries with
+synthetic data. Check `mix ehos_contract.subscriptions` for a running, caught-up
+consumer before enabling reads. Never skip a failed observation or completion.
+
+On divergence, stop affected reads, drain incompatible workers and preserve the log
+and erasure keys. Correct the reader or projector and repeat both rebuilds and the tail
+comparison. Resume imports from the last committed cursor. A retry can only confirm
+[the revisions it sees](data-model.md). A new connection cannot repair old evidence.
+
 ### Unresolved imports
 
 Before advancing the cursor, sync saves an owner-sealed provider lookup key in
@@ -84,7 +106,9 @@ Each run, including **Sync now**, considers up to ten references, least recently
 checked first. A fresh delta containing the same key or page counts as a check and
 avoids a second lookup. Each attempt is reserved before lookup, so a failed request
 or interrupted worker can consume a turn. An authorization failure or throttling stops
-the retry pass without charging untried references. The main sync can still succeed.
+the retry pass without charging untried references. An unavailable lookup
+keeps the previous cursor and leaves the attempt incomplete. A missing item can remain
+deferred without blocking a successful run. Only items actually observed in that run count.
 
 After three checks a remaining reference is parked. It stays sealed and leaves the
 automatic queue. An unchanged conflict never restarts the counter. Count parked

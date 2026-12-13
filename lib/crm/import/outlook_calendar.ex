@@ -92,12 +92,20 @@ defmodule Crm.Import.OutlookCalendar do
   defp response(_none), do: :needs_action
 
   # Graph gives UTC times without an offset when asked for UTC.
-  defp at(%{"dateTime" => text}) do
+  defp at(%{"dateTime" => text} = value) when is_binary(text) do
+    cond do
+      Regex.match?(~r/(Z|[+-]\d{2}:?\d{2})$/, text) -> Crm.Import.Exchange.parse(text)
+      value["timeZone"] in ["UTC", "Etc/UTC"] -> utc(text)
+      true -> nil
+    end
+  end
+
+  defp at(_none), do: nil
+
+  defp utc(text) do
     case NaiveDateTime.from_iso8601(text) do
       {:ok, naive} -> DateTime.from_naive!(naive, "Etc/UTC")
       _error -> nil
     end
   end
-
-  defp at(_none), do: nil
 end
