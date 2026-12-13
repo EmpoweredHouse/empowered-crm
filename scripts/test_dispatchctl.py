@@ -164,3 +164,22 @@ class FocusTest(unittest.TestCase):
             for invalid in (True, -1, "secret", None):
                 with self.assertRaises(ValueError):
                     ctl.dispatch("startup", dict(data, usage=dict(counts, input_tokens=invalid)))
+
+
+class RetryTest(unittest.TestCase):
+    def test_resume_tracks_only_the_current_successful_integration(self):
+        ids = ["GRO-1"]
+        run = dict(flow="milestone", milestone="A1", branch="milestone/a1", events=[
+            event("prepare", base=BASE, coordination="gate"),
+            event("brief", brief="v1", scenarios="cases", issues=ids),
+            event("approval", human="link"), event("dispatch", issues=ids),
+            event("integrate", "fail", sha=REV, checks="failed")])
+        data = dict(history=run, sha=OTHER)
+        with patch("dispatchctl.clean", return_value=dict(sha=OTHER, branch="milestone/a1")), \
+                patch("dispatchctl.ancestor"):
+            self.assertEqual(ctl.dispatch("resume", data)["stage"], "dispatch")
+            run["events"].append(event("dispatch", issues=ids))
+            self.assertEqual(ctl.dispatch("resume", data)["stage"], "integrate")
+            run["events"].append(event("integrate", sha=REV, checks="passed"))
+            with self.assertRaisesRegex(ValueError, "stale integration"):
+                ctl.dispatch("resume", data)

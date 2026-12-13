@@ -111,7 +111,7 @@ def resume(data, spec):
     events = run["events"]
     if events:
         ancestor(events[0]["base"], current["sha"])
-    if result["candidate"]:
+    if result["stage"] in ("handoff", "gate", "done"):
         require(result["candidate"] == current["sha"], "stale integration")
     summary = dict(git=current, stage=result["stage"], requires=result.get("requires", []),
                    advisory=True)
