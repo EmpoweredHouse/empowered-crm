@@ -201,6 +201,13 @@ def main():
     try:
         result = dispatch(command, {} if command == "git" else json.load(sys.stdin))
     except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.CalledProcessError) as exc:
+        # Only fixed diagnostics can be shown. Some factory exceptions contain input.
+        reasons = {"stale evidence", "wrong or dirty checkout", "unapproved scope",
+                   "stale integration", "wrong milestone branch", "unrelated revision",
+                   "missing independent checks", "wrong independent check",
+                   "wrong revision", "dirty checkout", "missing evidence dimensions"}
+        reason = str(exc) if str(exc) in reasons else "check the input and workflow stage"
+        print(f"{command} refused: {reason}", file=sys.stderr)
         # Never echo arbitrary payloads, local paths or external command output into JSON.
         print(json.dumps(dict(ok=False, command=command, error=type(exc).__name__)))
         return 1

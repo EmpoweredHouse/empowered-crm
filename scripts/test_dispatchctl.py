@@ -183,3 +183,10 @@ class RetryTest(unittest.TestCase):
             run["events"].append(event("integrate", sha=REV, checks="passed"))
             with self.assertRaisesRegex(ValueError, "stale integration"):
                 ctl.dispatch("resume", data)
+
+    def test_cli_explains_refusal_without_echoing_input(self):
+        result = subprocess.run([sys.executable, "-B", "scripts/dispatchctl.py", "evidence"],
+                                input='{"sha":"secret"}', capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("wrong or dirty checkout", result.stderr)
+        self.assertNotIn("secret", result.stdout + result.stderr)
