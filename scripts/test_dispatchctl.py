@@ -128,3 +128,39 @@ class EvidenceTest(unittest.TestCase):
             run["events"][1]["issues"] = ["GRO-2"]
             with self.assertRaises(ValueError):
                 ctl.dispatch("resume", data)
+
+
+class FocusTest(unittest.TestCase):
+    def test_only_next_independent_role_receives_bounded_brief(self):
+        run = unchanged(BUILD)
+        data = dict(history=run, acceptance="visible", failure="denied", retry="repeat",
+                    findings="none", secret="omit", role="review")
+        with patch("factory.authorize"), patch("dispatchctl.clean"):
+            result = ctl.dispatch("brief", data)
+            self.assertEqual(result["sha"], OTHER)
+            self.assertIn(BASE, result["diff"])
+            self.assertNotIn("omit", json.dumps(result))
+            for change in (dict(role="playtest"), dict(retry=""), dict(findings="x"*5000)):
+                with self.assertRaises(ValueError):
+                    ctl.dispatch("brief", dict(data, **change))
+            run["events"].append(event("review", session="r", sha=OTHER, findings="review link"))
+            play = ctl.dispatch("brief", dict(data, role="playtest"))
+            self.assertNotEqual(result["task"], play["task"])
+            self.assertEqual(play["sha"], result["sha"])
+            run["events"].append(event("playtest", "fail", session="p", sha=OTHER, results="fix"))
+            with self.assertRaises(ValueError):
+                ctl.dispatch("brief", data)
+
+    def test_startup_counts_cache_once_and_never_echoes_context(self):
+        for provider, counts in [("codex", dict(input_tokens=20, cached_input_tokens=15)),
+                                 ("claude", dict(input_tokens=2, cache_creation_input_tokens=3,
+                                                 cache_read_input_tokens=15))]:
+            data = dict(provider=provider, role="review", usage=dict(counts, prompt="secret"),
+                        startupMs=123, token="secret")
+            result = ctl.dispatch("startup", data)
+            self.assertEqual(result["inputTokens"], 20)
+            self.assertEqual(result["cachedTokens"], 15)
+            self.assertNotIn("secret", json.dumps(result))
+            for invalid in (True, -1, "secret", None):
+                with self.assertRaises(ValueError):
+                    ctl.dispatch("startup", dict(data, usage=dict(counts, input_tokens=invalid)))

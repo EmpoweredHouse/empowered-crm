@@ -124,6 +124,48 @@ def resume(data, spec):
     return summary
 
 
+def brief(data, spec):
+    run, role = data["history"], data["role"]
+    require(run["flow"] == "issue" and role in ("review", "playtest"), "invalid role")
+    result = factory.replay(spec, run)
+    require(result["stage"] == role, "wrong independent check")
+    sha = result["candidate"]
+    clean(sha)
+    if role == "playtest":
+        # Recheck the reviewed build in the playtest checkout too.
+        factory.replay(spec, {**run, "events": run["events"][:-1]})
+    base = run["events"][1]["base"]
+    context = {k: data[k] for k in ("acceptance", "failure", "retry", "findings")}
+    require(all(factory.filled(v) and len(v.encode()) <= 1024 for v in context.values()),
+            "expected one short summary per field")
+    return dict(issue=run["issue"], role=role, sha=sha, diff=f"git diff {base} {sha} --",
+                task=result["task"], **context,
+                instructions="Fresh independent read-only session. Follow AGENTS.md. Check permissions, "
+                             "failure and retry. Return SHA, session, pass/fail, evidence and repro steps.",
+                requires=result["requires"], outcomes=result["to"])
+
+
+def startup(data):
+    """Normalize one first-response usage sample. Never forward provider payloads."""
+    provider, role, usage = data["provider"], data["role"], data["usage"]
+    require(provider in ("codex", "claude") and role in ("review", "playtest"),
+            "unknown provider or role")
+
+    def count(value):
+        require(type(value) is int and value >= 0, "expected nonnegative integer")
+        return value
+
+    total = count(usage["input_tokens"])
+    if provider == "codex":
+        cached = count(usage["cached_input_tokens"])
+        require(cached <= total, "invalid cache count")
+    else:
+        cached = count(usage["cache_read_input_tokens"])
+        total += cached + count(usage["cache_creation_input_tokens"])
+    return dict(provider=provider, role=role, startupMs=count(data["startupMs"]),
+                inputTokens=total, cachedTokens=cached)
+
+
 def dispatch(command, data):
     if command == "git":
         return state()
@@ -137,7 +179,11 @@ def dispatch(command, data):
         return evidence(data, data)
     if command == "reuse":
         return reuse(data)
+    if command == "startup":
+        return startup(data)
     spec = factory.load()
+    if command == "brief":
+        return brief(data, spec)
     if command == "resume":
         return resume(data, spec)
     if command == "integrate":
@@ -149,7 +195,8 @@ def dispatch(command, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["git", "preflight", "queue", "next", "authorize",
-                                            "verify", "integrate", "resume", "evidence", "reuse"])
+                                            "verify", "integrate", "resume", "evidence", "reuse",
+                                            "brief", "startup"])
     command = parser.parse_args().command
     try:
         result = dispatch(command, {} if command == "git" else json.load(sys.stdin))
