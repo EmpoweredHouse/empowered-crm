@@ -8,9 +8,16 @@ defmodule CrmWeb.SearchTraceTest do
   test "Bandit redacts the search term on success and on rejected requests" do
     :ok = :otel_batch_processor.set_exporter(:otel_exporter_pid, self())
 
+    http = CrmWeb.Endpoint.config(:http)
+
     pid =
       start_supervised!(
-        {Bandit, plug: CrmWeb.Endpoint, port: 0, ip: :loopback, startup_log: false}
+        {Bandit,
+         plug: CrmWeb.Endpoint,
+         http_1_options: Keyword.get(http, :http_1_options, []),
+         port: 0,
+         ip: :loopback,
+         startup_log: false}
       )
 
     {:ok, {_, port}} = ThousandIsland.listener_info(pid)
@@ -33,13 +40,23 @@ defmodule CrmWeb.SearchTraceTest do
             &cases(&1, auth, "term=" <> marker)
           )
 
-        page = "/api/queries/crm.page_people"
-        params = URI.encode_query(%{q: marker, filter: Jason.encode!(%{field: "job_title", op: "eq", value: marker})})
-        paths = [{page, auth, 200, params}, {page, "", 401, params}, {page, auth, 422, params <> "&page=bad"} | paths]
+        pages =
+          for {kind, field} <- [{"people", "job_title"}, {"companies", "name"}],
+              {headers, status, suffix} <- [
+                {auth, 200, ""},
+                {"", 401, ""},
+                {auth, 422, "&page=bad"}
+              ] do
+            filter = Jason.encode!(%{field: field, op: "eq", value: marker})
+            padded = filter <> String.duplicate("\t", 4096 - byte_size(filter))
+            q = marker <> String.duplicate("%", 128 - byte_size(marker))
+            params = URI.encode_query(%{q: q, filter: padded})
+            {"/api/queries/crm.page_#{kind}", headers, status, params <> suffix}
+          end
 
         unrelated = {"/api/queries/crm.list_tasks", auth, 200, "status=todo&status=done"}
 
-        for {path, headers, expected, target} <- [unrelated | paths] do
+        for {path, headers, expected, target} <- [unrelated | pages ++ paths] do
           status = request(port, path <> "?" <> target, headers)
           assert status == expected, "Unexpected HTTP #{status} on #{path}, expected #{expected}"
           {path, status}

@@ -201,6 +201,33 @@ nonnegative integers and ratings run from one to five. Money compares `amount_mi
 only within the same explicit `currency_code`. The [fixture tests](../test/crm/directory_filters_test.exs)
 cover the grammar independently of public list queries.
 
+## Company pages
+
+[Company pages](../lib/crm/companies/page_companies.ex) decode the existing company
+row through the narrower directory read model. An unrestricted member credential
+must allow paging, listing and finding companies on every request. These grants cover
+the directory fields together. A scope on any of them refuses the request before
+record SQL. Legacy list, find and workflow reads keep their original result shapes.
+
+The filter catalogue uses the stored company and owner IDs, company name, primary
+domain URL and annual revenue. The URL is the displayed link, including scheme and
+path. Domain uniqueness uses the host separately. Owner order uses the ID displayed
+by the member component. No member name lookup is available. Industry and custom
+fields lack an authorized source, so even one such branch returns an empty page
+before reading records. A negative stored amount fails every money comparison and
+remains distinct from missing revenue.
+
+Search matches literal text in the name alone. PostgreSQL applies trash state,
+search and the full filter before paging. Text order follows the same normalization
+as people pages. Missing values come last in either direction and company ID breaks
+ties ascending. A change to data or grants can change the next page.
+
+The [API tests](../test/crm_web/page_companies_api_test.exs) check the result shape,
+permissions, lifecycle and SQL agreement with fixtures. The [HTTP test](../integration/search_trace_test.exs)
+checks both directories with percent-encoded inputs at their byte limits. Bandit
+allows a 16 KiB HTTP/1 request line. Upstream proxies need room for the encoded URL
+and must keep it out of logs. Clients must keep operands out of navigation history.
+
 ## People pages
 
 [PagePeople](../lib/crm/people/page_people.ex) returns existing people rows. Each

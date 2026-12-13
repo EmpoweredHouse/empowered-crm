@@ -1,6 +1,6 @@
 defmodule Crm.Authorizer do
   @moduledoc """
-  A directory search requires the grant to search, list and open the records it names.
+  Directory searches and pages require their own grant plus permission to list and open records.
   EHOS decides and records each check, including the first refusal.
   """
 
@@ -10,8 +10,9 @@ defmodule Crm.Authorizer do
 
   @impl true
   @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
-  def authorize(actor, %{kind: :query, capability: "crm.search_companies"} = request),
-    do: search(actor, request, "company_id", "crm.list_companies", "crm.find_company")
+  def authorize(actor, %{kind: :query, capability: capability} = request)
+      when capability in ["crm.search_companies", "crm.page_companies"],
+      do: search(actor, request, "company_id", "crm.list_companies", "crm.find_company")
 
   def authorize(actor, %{kind: :query, capability: capability} = request)
       when capability in ["crm.search_people", "crm.page_people"],

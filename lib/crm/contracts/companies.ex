@@ -161,6 +161,49 @@ defmodule Crm.Contracts.Companies do
     )
   end
 
+  read_model :company_directory_rows, "Company directory rows", projects: [] do
+    field(:company_id, {:id, :company})
+    field(:name, :string, optional: true)
+    field(:domain_name, :links, optional: true)
+    field(:annual_revenue, :money, optional: true)
+    field(:account_owner_id, {:id, :workspace_member}, optional: true)
+    field(:added_at, :timestamp)
+  end
+
+  query :page_companies, "Page and sort companies",
+    reads: :company_directory_rows,
+    by: :member,
+    description: """
+    Recheck permission to page, list and find companies on every request. Refuse missing
+    grants or unsupported scopes. Check field and source access before filtering, sorting
+    or returning fields. Invalid bounds or any invalid or unauthorized filter branch yield
+    no rows without reading records. Apply access, trash, search and filters in SQL before
+    paging. Sort domains by primary URL. Put nulls last in both directions and break ties
+    by company ID ascending.
+    """ do
+    param(:page, :integer, optional: true, label: "Page number from 1 to 1,000, default 1")
+    param(:page_size, :integer, optional: true, label: "Rows per page from 1 to 100, default 25")
+
+    param(:sort, {:enum, [:name, :domain, :owner, :added]},
+      optional: true,
+      label: "Sort field, default name"
+    )
+
+    param(:dir, {:enum, [:asc, :desc]}, optional: true, label: "Direction, default ascending")
+    param(:in_trash, :boolean, optional: true, label: "Trash only when true, default false")
+
+    param(:filter, :string,
+      optional: true,
+      label:
+        "Directory JSON up to 4,096 UTF-8 bytes before decoding. Compare revenue within one currency."
+    )
+
+    param(:q, :string,
+      optional: true,
+      label: "Literal case-insensitive company name search up to 128 UTF-8 bytes"
+    )
+  end
+
   query :list_companies, "Companies, by name", reads: :companies, by: [:member, :workflow] do
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end

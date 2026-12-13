@@ -49,7 +49,12 @@ config :crm, CrmWeb.Endpoint,
   ],
   pubsub_server: Crm.PubSub,
   live_view: [signing_salt: "L+p73+DV"],
-  http: [port: 4000, http_2_options: [enabled: false]]
+  # Percent encoding can triple the directory filter and search term in a GET.
+  http: [
+    port: 4000,
+    http_1_options: [max_request_line_length: 16_384],
+    http_2_options: [enabled: false]
+  ]
 
 # Configure LiveView
 config :phoenix_live_view,

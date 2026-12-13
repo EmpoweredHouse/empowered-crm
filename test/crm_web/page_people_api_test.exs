@@ -130,6 +130,31 @@ defmodule CrmWeb.PagePeopleApiTest do
     assert ids(token, %{filter: Jason.encode!(leaf("company_id", "eq", company))}) == []
   end
 
+  test "duplicate keys invalidate the entire filter before record SQL", %{token: token} do
+    id = add(token, %{job_title: "Lead"})
+    reader = Testing.credential("ben", @people)
+    matching = Jason.encode!(leaf("job_title", "eq", "Lead"))
+    unavailable = Jason.encode!(leaf("company_id", "eq", "other"))
+    valid = ~s({"and":[#{matching}]})
+    assert ids(reader, %{filter: valid}) == [id]
+    ref = observe()
+
+    for filter <- [
+          ~s({"and":[#{matching}],"and":[#{unavailable}]}),
+          ~s({"and":[#{unavailable}],"and":[#{matching}]}),
+          ~S({"field":"job_title","field":"company_id","op":"eq","value":"Lead"}),
+          ~S({"field":"company_id","field":"job_title","op":"eq","value":"Lead"}),
+          ~S({"field":"job_title","field":"job_title","op":"eq","value":"Lead"}),
+          ~S({"field":"job_title","fi\u0065ld":"job_title","op":"eq","value":"Lead"}),
+          ~S({"or":[{"and":[{"field":"job_title","op":"eq","value":"Lead","value":"Other"}]}]})
+        ] do
+      assert ids(reader, %{filter: filter}) == []
+    end
+
+    refute_received {^ref, _, _}
+    assert ids(reader, %{filter: valid}) == [id]
+  end
+
   test "typed errors and invalid semantics never read records", %{token: token} do
     add(token, %{job_title: "Lead"})
     ref = observe()
