@@ -118,12 +118,11 @@ defmodule Crm.Import.Gmail do
 
     at = Exchange.gmail(message)
 
-    unreliable =
-      message["internalDateSource"] == "dateHeader" or message["migrated"] == true or
-        "SENT" in (message["labelIds"] || [])
+    # Gmail does not disclose whether an importer derived internalDate from a header.
+    labels = message["labelIds"] || []
 
     %{
-      gmail_acceptance: unless(unreliable, do: at),
+      gmail_acceptance: unless("SENT" in labels, do: at),
       provider_id: message["id"],
       thread_id: message["threadId"],
       header_message_id: headers["message-id"] || message["id"],
@@ -134,7 +133,7 @@ defmodule Crm.Import.Gmail do
       subject: headers["subject"],
       text: text(message["payload"]) || message["snippet"],
       received_at: at || DateTime.utc_now(),
-      draft: "DRAFT" in (message["labelIds"] || []),
+      draft: "DRAFT" in labels,
       list: Map.has_key?(headers, "list-id") or headers["precedence"] in ["bulk", "list"]
     }
   end

@@ -218,7 +218,12 @@ defmodule Crm.Import.Evidence do
 
   @doc "Only the first completion closes a stream, even if its manifest is invalid."
   @spec confirmed(atom(), String.t()) :: [{struct(), pos_integer()}]
-  def confirmed(channel, id) do
+  def confirmed(channel, id), do: confirmed(channel, id, :all)
+
+  @spec confirmed(atom(), String.t(), :all | MapSet.t(pos_integer())) :: [
+          {struct(), pos_integer()}
+        ]
+  def confirmed(channel, id, positions) do
     with {observations, [completion | _]} <- attempt(channel, id),
          %{
            owner_id: owner,
@@ -235,7 +240,9 @@ defmodule Crm.Import.Evidence do
          binding = Map.take(completion, [:owner_id, :connected_account_id, :attempt_id]),
          matching = Enum.filter(observations, &matches?(&1, binding)),
          {^count, ^digest} <- manifest(matching) do
+      # Always verify the entire manifest before narrowing source reads to visible rows.
       for obs <- matching,
+          positions == :all or MapSet.member?(positions, obs.__meta__.position),
           valid_revision?(obs, source),
           do: {obs, completion.__meta__.position}
     else

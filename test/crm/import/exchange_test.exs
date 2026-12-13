@@ -7,7 +7,13 @@ defmodule Crm.Import.ExchangeTest do
   @now ~U[2026-12-10 14:00:00Z]
 
   test "only normal inbound Gmail acceptance is known, independent of display fallback" do
-    message = %{"internalDate" => "1790000000000"}
+    message = %{
+      "internalDate" => "1790000000000",
+      "labelIds" => ["INBOX"],
+      "payload" => %{
+        "headers" => [%{"name" => "Date", "value" => "Mon, 1 Jan 2024 12:00:00 +0000"}]
+      }
+    }
 
     assert {:gmail_internal_date, at} =
              Exchange.verified(Gmail.normalize(message), :incoming, @now)
@@ -20,8 +26,6 @@ defmodule Crm.Import.ExchangeTest do
           %{"internalDate" => "bad"},
           %{"internalDate" => "9999999999999999999999"},
           %{"internalDate" => "1900000000000"},
-          Map.put(message, "migrated", true),
-          Map.put(message, "internalDateSource", "dateHeader"),
           Map.put(message, "labelIds", ["SENT"])
         ] do
       item = Gmail.normalize(attrs)

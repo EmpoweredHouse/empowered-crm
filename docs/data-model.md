@@ -83,8 +83,13 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   freshly seen, matching incomplete revision on its own connection. Historical receipts
   without observations stay unverified.
 - **Receipt and exchange have different meanings.** The display receipt may use a fallback.
-  Normal inbound Gmail uses acceptance time unless a migration or conflicting sent label
-  makes it unreliable. Outgoing Gmail has no verified send time. Outlook uses receipt for
+  Normal inbound Gmail uses `internalDate` as acceptance time unless the message carries
+  the conflicting `SENT` label. Known header-derived migration dates are unreliable.
+  Gmail lets an [importer](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/import)
+  choose the date source, but the [message](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages)
+  exposes neither that choice nor migration status. CRM cannot distinguish these imports
+  from normal delivery, so an imported message can contribute a header-derived date.
+  Outgoing Gmail has no verified send time. Outlook uses receipt for
   incoming and send for outgoing. Missing, invalid, contradictory and future evidence
   contributes no date. Meetings contribute their scheduled end after a valid timed interval,
   without implying attendance. All-day, ambiguous and canceled meetings contribute none.

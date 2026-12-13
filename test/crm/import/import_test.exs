@@ -656,7 +656,7 @@ defmodule Crm.Import.ImportTest do
       end)
   end
 
-  defp mail_pass(id, keys, status) do
+  defp mail_pass(id, keys, status, sender \\ fn _ -> "brian@airbnb.com" end) do
     Req.Test.stub(Crm.Accounts.Providers, fn conn ->
       case conn.request_path do
         "/gmail/v1/users/me/profile" ->
@@ -671,11 +671,11 @@ defmodule Crm.Import.ImportTest do
             "history" => [%{"messagesAdded" => Enum.map(keys, &%{"message" => %{"id" => &1}})}]
           })
 
-        "/gmail/v1/users/me/messages/unavailable" ->
+        "/gmail/v1/users/me/messages/unavailable" when status != 200 ->
           Plug.Conn.send_resp(conn, status, "")
 
         "/gmail/v1/users/me/messages/" <> key ->
-          Req.Test.json(conn, gmail_message(key, "brian@airbnb.com", "tim@apple.dev"))
+          Req.Test.json(conn, gmail_message(key, sender.(key), "tim@apple.dev"))
       end
     end)
 
@@ -959,6 +959,159 @@ defmodule Crm.Import.ImportTest do
     assert [~U[2026-10-01 09:00:00Z]] = Eligibility.dates(:person, brian, @tim)
     assert [%{received_at: ~U[2026-10-01 10:00:00Z]}] = emails(brian)
   end
+
+  test "a parked lookup cannot certify partial mail until the provider redelivers it" do
+    brian = person("brian@airbnb.com")
+    id = account(:google)
+    remember_failure(id, :mail)
+
+    for strike <- 1..3 do
+      mail_pass(id, ["m1"], 503)
+      assert Sync.cursor(id, :mail) == nil
+      assert length(drain_evidence()) == strike
+      assert [] == Eligibility.dates(:person, brian, @tim)
+    end
+
+    mail_pass(id, [], 503)
+    assert Sync.cursor(id, :mail) == "1"
+    assert Enum.all?(drain_evidence(), &is_nil(&1["completion_position"]))
+    assert [] == Eligibility.dates(:person, brian, @tim)
+    mail_pass(id, ["m1"], 503)
+    assert [first, _, _, fresh] = drain_evidence()
+    assert fresh["revision_position"] == first["revision_position"]
+    assert is_integer(fresh["completion_position"])
+    assert [_] = Eligibility.dates(:person, brian, @tim)
+
+    {:ok, run} = Run.start(id, :mail)
+    assert {:ok, []} = Crm.Import.Retry.pending(run)
+    assert MapSet.new(["unavailable"]) == Crm.Import.Retry.unresolved(run, ["unavailable"])
+    mail_pass(id, ["unavailable"], 200)
+    assert MapSet.new() == Crm.Import.Retry.unresolved(run, ["unavailable"])
+    drain_evidence()
+    assert [_, _] = Eligibility.dates(:person, brian, @tim)
+  end
+
+  test "sender erasure before completion preserves the other sender in the same manifest" do
+    brian = person("brian@airbnb.com")
+    alice = person("alice@example.test")
+    id = account(:google)
+    {:ok, run} = Run.begin_attempt(id, :mail)
+
+    items =
+      for {key, sender} <- [{"a", "alice@example.test"}, {"b", "brian@airbnb.com"}] do
+        Crm.Import.Gmail.normalize(gmail_message(key, sender, "tim@apple.dev"))
+      end
+
+    assert {:ok, 2} =
+             Run.write(run, fn account ->
+               Crm.Import.Recorder.emails(Map.put(account, :import_run, run), items, [])
+             end)
+
+    assert [_, _] = drain_evidence()
+
+    EhosContract.erase(:correspondent, Crm.Import.Ids.correspondent("brian@airbnb.com"),
+      actor: Actor.system(:mail_sync)
+    )
+
+    assert {:ok, :saved} = Sync.finish(run, "next")
+    assert [%{"completion_position" => pos}, %{"completion_position" => pos}] = drain_evidence()
+    assert is_integer(pos)
+    assert [] == Eligibility.dates(:person, brian, @tim)
+    assert [_] = Eligibility.dates(:person, alice, @tim)
+  end
+
+  test "Graph calendar confirms the exact partial revision on retry and suppresses a pending removal" do
+    brian = person("brian@airbnb.com")
+    id = account(:microsoft)
+
+    event = %{
+      "id" => "ev1",
+      "iCalUId" => "meeting@example.test",
+      "start" => %{"dateTime" => "2026-11-05T15:00:00", "timeZone" => "UTC"},
+      "end" => %{"dateTime" => "2026-11-05T15:30:00", "timeZone" => "UTC"},
+      "organizer" => %{"emailAddress" => %{"address" => "tim@apple.dev"}},
+      "attendees" => [%{"emailAddress" => %{"address" => "brian@airbnb.com"}}]
+    }
+
+    remember_failure(id, :calendar)
+    assert [partial] = graph_calendar_pass(id, event, 503)
+    refute partial["completion_position"]
+    assert nil == Sync.cursor(id, :calendar)
+    assert [] == Eligibility.dates(:person, brian, @tim)
+    assert [^partial, fresh] = graph_calendar_pass(id, event, 404)
+    assert fresh["revision_position"] == partial["revision_position"]
+    assert is_integer(fresh["completion_position"])
+    assert [~U[2026-11-05 15:30:00Z]] = Eligibility.dates(:person, brian, @tim)
+    removed = %{"id" => "ev1", "@removed" => %{"reason" => "deleted"}}
+    assert [^partial, ^fresh, cancel] = graph_calendar_pass(id, removed, 503)
+    refute cancel["completion_position"]
+    assert [] == Eligibility.dates(:person, brian, @tim)
+  end
+
+  defp graph_calendar_pass(id, event, status) do
+    Req.Test.stub(Crm.Accounts.Providers, fn conn ->
+      case conn.request_path do
+        "/v1.0/me/calendarView/delta" ->
+          Req.Test.json(conn, %{
+            "value" => [event],
+            "@odata.deltaLink" => "https://graph.microsoft.com/v1.0/me/calendarView/delta?token=1"
+          })
+
+        "/v1.0/me/calendar/events/unavailable" ->
+          Plug.Conn.send_resp(conn, status, "")
+      end
+    end)
+
+    assert :ok = perform_job(Job, %{connected_account_id: id, kind: "calendar"})
+    drain_evidence()
+  end
+
+  test "one visible date costs the same with five or 120 unrelated observations in its attempt" do
+    id = account(:google)
+
+    counts =
+      for size <- [5, 120] do
+        sender = "target#{size}@example.test"
+        target = person(sender)
+        keys = for n <- 0..size, do: "#{size}-#{n}"
+
+        mail_pass(id, keys, 404, fn key ->
+          if key == hd(keys), do: sender, else: "other@example.test"
+        end)
+
+        rows = drain_evidence()
+        attempt = List.last(rows)["attempt_id"]
+
+        assert Enum.count(
+                 rows,
+                 &(&1["attempt_id"] == attempt and is_integer(&1["completion_position"]))
+               ) == size + 1
+
+        count_date_queries(target)
+      end
+
+    assert [small, large] = counts
+    assert small > 0
+    assert large == small
+  end
+
+  defp count_date_queries(target) do
+    ref = make_ref()
+    counter = :counters.new(1, [])
+
+    :ok =
+      :telemetry.attach(ref, [:crm, :repo, :query], &__MODULE__.count_query/4, {self(), counter})
+
+    try do
+      assert [_] = Eligibility.dates(:person, target, @tim)
+      :counters.get(counter, 1)
+    after
+      :telemetry.detach(ref)
+    end
+  end
+
+  def count_query(_, _, _, {pid, counter}) when pid == self(), do: :counters.add(counter, 1, 1)
+  def count_query(_, _, _, _), do: :ok
 
   defp replace(id),
     do:

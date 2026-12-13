@@ -104,8 +104,10 @@ defmodule Crm.Import.EligibilityTable do
 
     indexed = Map.new(rows, &{&1.observation_position, Map.drop(&1, [:__struct__, :__meta__])})
 
+    positions = MapSet.new(Map.keys(indexed))
+
     for {channel, id} <- Enum.uniq(Enum.map(rows, &{&1.channel, &1.attempt_id})),
-        {obs, position} <- Evidence.confirmed(channel, id),
+        {obs, position} <- Evidence.confirmed(channel, id, positions),
         indexed[obs.__meta__.position] == row(channel, obs, position),
         do: {obs, position}
   end
