@@ -88,12 +88,35 @@ patches and preserved Git ancestry. It does not consume worker receipts.
 Both worker transitions rerun executable checks. The mutating precommit alias runs in a disposable
 archive and any tracked formatting or lock change fails verification.
 
-Serialize changes to shared contracts and their inventory. Assess each change on a clean
-base containing its predecessor. Ordinary reviewed contract revisions can follow or sit
-between declarations. Keep each ordinary contract-only revision and all candidate commits
-in the integrated ancestry. Handoff replays the issue histories, checks the paths of each
-reviewed revision, and rejects changes to protected files or the fixture between builds.
-Parallel patches on a common base need reassessment on the cumulative base.
+### Ordinary work after a declaration
+
+Keep each approved contract-only revision and each implementation candidate in the
+integrated ancestry. A normal contract build starts at its reviewed revision. An issue
+with no contract change starts at its assessed base. Each retry descends from the last
+candidate. Work that leaves protected files alone can run in parallel. Serialize changes
+to protected files, including the fixture, on a clean base containing the previous
+candidate. Parallel protected changes need reassessment on the cumulative base.
+Handoff checks for drift across gaps and through the integrated head.
+
+For an ordinary implementation, `factory.py next` at the clean build returns
+`protectedDiff` when protected files changed. The digest covers the exact
+`contractBase`, candidate, paths, modes and Git object IDs. Inspect the complete
+`git diff --no-renames <contractBase> <candidate>` and verify the authentication,
+registration and fixture checks above. Record the returned digest in `protectedDiff`
+and link the inspection in `fixtureReview` on the independent passing `review` for
+that SHA. Repeat on retries. The digest identifies the diff. The lead still verifies
+the evidence and reviewer in Linear.
+
+In mixed milestone replay, the only ordinary implementation edits allowed to protected
+files are the exact generated registrations for a new contract in the reviewed revision
+and additional single-line `live` routes inside the existing signed-in CRM session.
+Use a literal path, a module ending in `Live` and an optional atom action. Preserve
+existing routes in order. Review route conflicts and access manually. Pipelines,
+helper logic, fixture edits, other route forms and contract test changes cannot use
+this exception. Keep contract tests in the reviewed contract revision. Changes outside
+these limits need separate assessment before proceeding. Declaration builds still require
+their exact patch and generated registration. Milestones without a declaration retain
+their ordinary checks.
 
 Each isolated report covers the complete compiled domain and contracts. Handoff recompiles
 ordinary reviewed revisions and preserves earlier declaration additions, including scenario
@@ -113,7 +136,9 @@ After the ordinary base checks, run `python3 -B scripts/prove_declaration.py` to
 the failures and exercise isolated validation, schema refusal and real handler/API checks
 in disposable source archives. The proof checks two successive additions to the same
 aggregate and inventory, a new administrator-only contract, and ordinary query revisions
-between and after declarations. It also omits a review and changes a domain actor,
-scenario input and API helper to demonstrate refusal.
+between and after declarations. It submits complete synthetic histories to
+`factory.py next` through milestone handoff, including a normal registration, signed-in
+pages and unrelated work. Missing reviews, unreviewed route and helper edits, wrong
+credentials and scenario drift exercise refusal paths.
 Its synthetic records exercise integration locally and provide no live approval.
 Expected refusals appear in the log. Require exit zero.

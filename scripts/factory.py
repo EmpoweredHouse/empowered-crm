@@ -214,6 +214,9 @@ def main():
                 # Check the submitted build against the same checkpoint before review.
                 start = next_stage(spec, {**history, "events": history["events"][:-1]})
                 authorize({**start, "candidate": result["candidate"]})
+                evidence = declarations.protected_diff(start["contractBase"], result["candidate"])
+                if evidence:
+                    result["protectedDiff"] = evidence
             elif history["flow"] == "milestone" and result["stage"] == "gate":
                 records = history["events"][-1]["records"]
                 declarations.integrated(records, result["candidate"])

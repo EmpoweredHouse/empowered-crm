@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 
 import declarations as d
 import factory
@@ -184,6 +185,9 @@ end
     check("test", api, "--warnings-as-errors")
     (root / "passed").unlink()
     good = fixture.read_text()
+    fixture.write_text(good.replace("active = create(token,", 'active = create(EhosContract.Auth.Testing.credential("reader", []),'))
+    check("test", api, "--warnings-as-errors", failure="403")
+    d.require(not (root / "passed").exists(), "wrong credentials passed")
     fixture.write_text(good.replace('"owner_required" => %{company_id: active}', '"owner_required" => %{}'))
     check("test", api, "--warnings-as-errors", failure="invalid")
     d.require(not (root / "passed").exists(), "malformed refusal passed")
@@ -206,9 +210,21 @@ def normal_query(records, title):
     start = source.index('  query :find_company,')
     source = source[:start] + source[start:].replace(source[start:].split('"')[1], title, 1)
     Path(COMPANIES).write_text(source)
+    extra = Path("lib/crm/contracts/directory_views.ex")
+    if not extra.exists():
+        extra.write_text("""defmodule Crm.Contracts.DirectoryViews do
+  use EhosContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.directory_views"
+
+  consumes(Crm.Contracts.Companies, [:added], as: [added: :company_added])
+end
+""")
     revision = snapshot()
+    for path, content in d.registrations(base, [str(extra)]).items():
+        Path(path).write_text(content)
+    candidate = page_route(title.lower().replace(" ", "-"))
     records.append(history(base, ["query"], dict(commands=[], invariants=[]),
-                           dict(sha=revision, success={}, rejected={}), "normal", revision, len(records)))
+                           dict(sha=revision, success={}, rejected={}), "normal", candidate, len(records)))
+    bind_review(records[-1])
     print("Reviewed normal query:", title, flush=True)
 
 
@@ -238,6 +254,64 @@ def history(base, changes, spec, cases, model, candidate, index):
         event("playtest", session="tester", results="fixture", sha=candidate)])
     d.require(factory.next_stage(factory.load(), record)["stage"] == "handoff", "invalid fixture history")
     return record
+
+
+def page_route(slug):
+    router = Path(d.ROUTER)
+    marker = '      live "/companies", CompaniesLive'
+    router.write_text(router.read_text().replace(marker, f'      live "/{slug}", CompaniesLive\n' + marker))
+    return snapshot()
+
+
+def bind_review(record):
+    build, review = record["events"][-3:-1]
+    review["protectedDiff"] = d.protected_diff(build["contractBase"], build["sha"])
+
+
+def ordinary(records, candidate):
+    base = d.git("rev-parse", candidate + "^")
+    record = dict(flow="issue", milestone="B1", branch="milestone/b1", issue=f"GRO-{len(records)+1}",
+                  events=[
+                      dict(stage="prepare", outcome="pass", claims=["fixture"], blockers=[], brief="fixture"),
+                      dict(stage="impact", outcome="pass", base=base, assessment="fixture", changes=[]),
+                      dict(stage="build", outcome="pass", session="builder", tests="fixture",
+                           sha=candidate, contractBase=base),
+                      dict(stage="review", outcome="pass", session="review", findings="fixture",
+                           fixtureReview="fixture", sha=candidate),
+                      dict(stage="playtest", outcome="pass", session="tester", results="fixture", sha=candidate)])
+    bind_review(record)
+    records.append(record)
+
+
+def milestone(records, head):
+    card = dict.fromkeys(["acceptance", "checks", "review", "recovery", "contract", "docs", "integration"], "proof")
+    card.update(integratedSha=head, claims=[], unresolved=[], evidence=dict(ui=False, reason="synthetic", log="log"),
+                ratings=dict.fromkeys(factory.load()["weights"], 4))
+    completed = []
+    for record in records:
+        handoff = dict(stage="handoff", outcome="pass", sha=record["events"][-1]["sha"],
+                       card=card, summary="fixture")
+        completed.append({**record, "events": record["events"] + [handoff]})
+    issues = [r["issue"] for r in completed]
+    return dict(flow="milestone", milestone="B1", branch="milestone/b1", events=[
+        dict(stage="prepare", outcome="pass", coordination="GRO-99", base=d.assessment(records[0])),
+        dict(stage="brief", outcome="pass", brief="fixture", scenarios="examples", issues=issues),
+        dict(stage="approval", outcome="pass", human="fixture"),
+        dict(stage="dispatch", outcome="pass", issues=issues),
+        dict(stage="integrate", outcome="pass", sha=head, checks="fixture"),
+        dict(stage="handoff", outcome="pass", sha=head, summary="fixture", records=completed[::-1])])
+
+
+def replay(records, head, refusal=None):
+    result = subprocess.run([sys.executable, "-B", d.ROOT / "factory.py", "next"],
+                            input=json.dumps(milestone(records, head)), text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if refusal and result.returncode and "Dispatch refused: " + refusal in result.stderr:
+        print("Refused:", refusal, flush=True)
+        return
+    print(result.stderr, file=sys.stderr)
+    result.check_returncode()
+    d.require(not refusal and json.loads(result.stdout)["stage"] == "gate", "unexpected replay result")
 
 
 def successive(root, source, implementation, handler, fixture):
@@ -313,33 +387,37 @@ def successive(root, source, implementation, handler, fixture):
             records.append(history(base, changes, spec, cases, model, candidate, len(records)))
             print("Synthetic addition:", name, model, flush=True)
             normal_query(records, "Company details" if name == "probe_owner" else "Company by ID")
+        ordinary(records, page_route("directory"))
         Path("integration.txt").write_text("Unrelated synthetic work\n")
         head = snapshot()
-        try:
-            d.review_chain(records[:1], head)
-        except ValueError as exc:
-            d.require("unreviewed" in str(exc), "unexpected chain failure")
-        else:
-            raise ValueError("unreviewed declaration extension accepted")
-        try:
-            d.integrated(records[:-1], head)
-        except ValueError as exc:
-            d.require("unreviewed" in str(exc), "unexpected chain failure")
-        else:
-            raise ValueError("unreviewed normal revision accepted")
-        print("Refused: missing normal review", flush=True)
-        d.integrated(records[::-1], head)
-        print("Verified both additions, administrator denial, new unit and both normal queries on combined head", flush=True)
+        ordinary(records, head)
+        replay(records[:1], head, "unreviewed")
+        replay(records[:3], head, "unreviewed")
+        replay(records[:-2], head, "unreviewed")
+        review = records[-2]["events"][-2]
+        saved = review.pop("protectedDiff")
+        replay(records, head, "missing or stale protected diff")
+        review["protectedDiff"] = saved
+        replay(records, head)
+        print("Verified factory gate with both declarations, administrator denial, normal builds and ordinary page", flush=True)
         reject_drift()
-        with Path("test/support/api_case.ex").open("a") as helper:
-            helper.write("\n# unreviewed helper edit\n")
-        try:
-            d.integrated(records, snapshot())
-        except ValueError as exc:
-            d.require("unreviewed" in str(exc), "unexpected helper failure")
-            print("Refused: API helper drift", flush=True)
-        else:
-            raise ValueError("unreviewed helper accepted")
+        router = Path(d.ROUTER)
+        original = router.read_text()
+        replay(records, page_route("unreviewed"), "unreviewed")
+        router.write_text(original)
+        helper = Path(d.API)
+        original = helper.read_text()
+        helper.write_text(original.replace("credential(subject, capabilities)", "credential(subject, [])"))
+        wrong = snapshot()
+        replay(records, wrong, "unreviewed")
+        ordinary(records, wrong)
+        replay(records, wrong, "unreviewed protected implementation paths")
+        records.pop()
+        helper.write_text(original)
+        contract = Path(COMPANIES)
+        contract.write_text(contract.read_text().replace('command(:probe_owner, %{account_owner_id: "member-tim"})',
+                                                        'command(:probe_owner, %{account_owner_id: "other"})'))
+        replay(records, snapshot(), "unreviewed")
 
 
 def reject_drift():

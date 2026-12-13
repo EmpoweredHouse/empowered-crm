@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from contract_gate import CONTRACT_PATHS, contract_files, require, run_checks
+from contract_gate import CONTRACT_PATHS, contract_files, filled, require, run_checks
 
 ROOT = Path(__file__).resolve().parent
 CACHE = Path("_build/declarations")
@@ -382,23 +382,74 @@ def review_chain(records, head):
     return ordered
 
 
-def normal_revision(record, retained):
+def protected_diff(revision, candidate):
+    raw = git("diff", "--raw", "--no-abbrev", "--no-renames", revision, candidate, "--", *PROTECTED, FIXTURE)
+    return digest([revision, candidate, raw]) if raw else None
+
+
+def page_additions(before, after):
+    marker = "    live_session :crm, on_mount: CrmWeb.Live.SignedIn do\n"
+    require(before.count(marker) == 1, "unexpected CRM session layout")
+    prefix, routes = before.split(marker)
+    existing, end, suffix = routes.partition("    end\n")
+    require(end and after.startswith(prefix + marker) and after.endswith(end + suffix),
+            "only signed-in page additions allowed")
+    remaining = iter(existing.splitlines(keepends=True))
+    expected = next(remaining, None)
+    for line in after[len(prefix + marker):-len(end + suffix)].splitlines(keepends=True):
+        if line == expected:
+            expected = next(remaining, None)
+        else:
+            require(re.fullmatch(r'      live "/[a-zA-Z0-9_:/-]+", [A-Z][a-zA-Z0-9.]*Live(?:, :[a-z_]+)?\n', line),
+                    "only signed-in page additions allowed")
+    require(expected is None, "existing page changed")
+
+
+def implementation_changes(revision, candidate, registration):
+    paths = set(git("diff", "--no-renames", "--name-only", revision, candidate,
+                    "--", *PROTECTED, FIXTURE).splitlines())
+    require(registration.keys() <= paths <= registration.keys() | {ROUTER},
+            "unreviewed protected implementation paths")
+    for path in paths:
+        require(git("ls-tree", candidate, "--", path).startswith("100644 blob "), "invalid implementation file")
+        actual = subprocess.check_output(["git", "show", f"{candidate}:{path}"]).decode()
+        expected = registration.get(path)
+        if path == ROUTER and actual != expected:
+            original = expected or subprocess.check_output(["git", "show", f"{revision}:{path}"]).decode()
+            page_additions(original, actual)
+        else:
+            require(actual == expected, "registration drift")
+
+
+def normal_revision(record):
     base = assessment(record)
-    revision = next(e["sha"] for e in reversed(record["events"]) if e["stage"] == "contract_review"
-                    and e["outcome"] == "pass")
-    require(git("merge-base", base, revision) == base, "unrelated reviewed revision")
-    files = git("diff", "--no-renames", "--name-only", base, revision).splitlines()
-    contract_files(files)
+    events = record["events"]
+    revision = next((e["sha"] for e in reversed(events) if e["stage"] == "contract_review"
+                     and e["outcome"] == "pass"), base)
+    registration = {}
+    if revision != base:
+        require(git("merge-base", base, revision) == base, "unrelated reviewed revision")
+        files = git("diff", "--no-renames", "--name-only", base, revision).splitlines()
+        contract_files(files)
+        registration = registrations(base, files)
     parent = revision
-    for event in record["events"]:
+    for index, event in enumerate(events):
         if event["stage"] == "build":
             candidate = event["sha"]
-            require(event["contractBase"] == revision and git("merge-base", parent, candidate) == parent
-                    and not git("diff", "--name-only", revision, candidate, "--", *PROTECTED, FIXTURE),
-                    "unreviewed change after normal contract review")
+            require(event["contractBase"] == revision and git("merge-base", parent, candidate) == parent,
+                    "unrelated implementation build")
+            implementation_changes(revision, candidate, registration)
             parent = candidate
-    require(parent == record["events"][-1]["sha"], "wrong normal candidate")
-    return isolated(revision, retained=retained)
+            last_build = index
+    require(parent == events[-1]["sha"], "wrong normal candidate")
+    evidence = protected_diff(revision, parent)
+    if evidence:
+        review = events[last_build + 1]
+        require(review["stage"] == "review" and review["outcome"] == "pass" and review["sha"] == parent
+                and review["session"] != events[last_build]["session"]
+                and review.get("protectedDiff") == evidence and filled(review.get("fixtureReview")),
+                "missing or stale protected diff or fixture review")
+    return revision if revision != base else None
 
 
 def report_digest(prefix, model):
@@ -439,16 +490,26 @@ def integrated(records, head):
     clean(head)
     # Earlier normal changes already belong to the first assessed declaration base.
     first = min((assessment(r) for r in patches), key=lambda sha: int(git("rev-list", "--count", sha)))
-    changes = patches + [r for r in records if not opted_in(r)
-               and any(e["stage"] == "contract_review" for e in r["events"])
-               and git("merge-base", r["events"][-1]["sha"], first) != r["events"][-1]["sha"]]
+    changes = patches.copy()
+    revisions = {}
+    for record in records:
+        if opted_in(record) or record["events"][-1]["stage"] == "decision":
+            continue
+        candidate = record["events"][-1]["sha"]
+        if git("merge-base", candidate, first) == candidate:
+            continue
+        require(git("merge-base", candidate, head) == candidate, "unrelated implementation candidate")
+        revision = normal_revision(record)
+        if revision or protected_diff(assessment(record), candidate):
+            changes.append(record)
+            revisions[record["issue"]] = revision
     ordered = review_chain(changes, head)
     previous = None
     retained = Counter()
     for record in ordered:
         if opted_in(record):
             previous = reviewed(record, previous, retained)
-        else:
-            previous = normal_revision(record, retained)
+        elif revision := revisions[record["issue"]]:
+            previous = isolated(revision, retained=retained)
     executable(patches, committed=True, expected=previous)
     clean(head)

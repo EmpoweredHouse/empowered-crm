@@ -221,7 +221,7 @@ class DeclarationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unreviewed"):
                 d.review_chain([first], "d")
 
-    def test_normal_review_requires_contract_only_and_unchanged_build(self):
+    def test_normal_review_rejects_mixed_revision_and_protected_drift(self):
         from unittest.mock import patch
 
         record = {"events": [
@@ -232,8 +232,8 @@ class DeclarationTest(unittest.TestCase):
         for review, build in [(source + "\n" + d.API, ""), (source, d.FIXTURE),
                               (source, d.ROUTER), (source, source)]:
             with self.subTest(review=review, build=build), patch.object(
-                    d, "git", side_effect=["a", review, "b", build]), self.assertRaises(ValueError):
-                d.normal_revision(record, {})
+                    d, "git", side_effect=["a", review, "existing", "b", build, ""]), self.assertRaises(ValueError):
+                d.normal_revision(record)
 
     def test_no_registration_can_be_supplied_by_the_patch_author(self):
         for path in (d.API, d.ROUTER):
@@ -262,7 +262,7 @@ class DeclarationTest(unittest.TestCase):
         import io
         from unittest.mock import patch
         import factory
-        from prove_declaration import history
+        from prove_declaration import history, milestone
 
         base, revision, head = ("a" * 40, "b" * 40, "c" * 40)
         with patch.object(d, "patch", return_value={}):
@@ -271,21 +271,9 @@ class DeclarationTest(unittest.TestCase):
                                   "model", revision, 0)
         normal = history(revision, ["query"], dict(commands=[], invariants=[]),
                          dict(sha=head, success={}, rejected={}), "checks", head, 1)
-        records = [normal, declaration]
-        card = dict.fromkeys(["acceptance", "checks", "review", "recovery", "contract", "docs", "integration"], "proof")
-        card.update(integratedSha=head, claims=[], unresolved=[], evidence=dict(ui=False, reason="API", log="log"),
-                    ratings=dict.fromkeys(factory.load()["weights"], 4))
-        for record in records:
-            record["events"].append(dict(stage="handoff", outcome="pass", sha=record["events"][-1]["sha"],
-                                         card=card, summary="fixture"))
-        issues = [r["issue"] for r in records]
-        run = dict(flow="milestone", milestone="B1", branch="milestone/b1", events=[
-            dict(stage="prepare", outcome="pass", coordination="GRO-3", base=base),
-            dict(stage="brief", outcome="pass", brief="fixture", scenarios="examples", issues=issues),
-            dict(stage="approval", outcome="pass", human="fixture"),
-            dict(stage="dispatch", outcome="pass", issues=issues),
-            dict(stage="integrate", outcome="pass", sha=head, checks="fixture"),
-            dict(stage="handoff", outcome="pass", sha=head, summary="fixture", records=records)])
+        run = milestone([declaration, normal], head)
+        records = run["events"][-1]["records"]
+        normal = records[0]
         with patch("sys.argv", ["factory.py", "next"]), patch("sys.stdout", io.StringIO()), \
                 patch.object(d, "integrated") as integrate:
             with patch("sys.stdin", io.StringIO(json.dumps(run))):
@@ -295,3 +283,72 @@ class DeclarationTest(unittest.TestCase):
             with patch("sys.stdin", io.StringIO(json.dumps(run))), self.assertRaisesRegex(SystemExit, "contract_review"):
                 factory.main()
             self.assertEqual(integrate.call_count, 1)
+
+    def test_reviewed_implementation_after_declaration(self):
+        from contextlib import chdir
+        import subprocess
+        import sys
+        import tempfile
+        from prove_declaration import ordinary, snapshot
+
+        sources = {p: Path(p).read_text() for p in (d.API, d.ROUTER)}
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+            d.git("init", "-q")
+            for path, content in sources.items():
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_text(content)
+            base = snapshot()
+            contract = Path("lib/crm/contracts/sample.ex")
+            contract.parent.mkdir(parents=True)
+            contract.write_text("contract")
+            revision = snapshot()
+            for path, content in d.registrations(base, [str(contract)]).items():
+                Path(path).write_text(content)
+            build = snapshot()
+            router = Path(d.ROUTER)
+            marker = '      live "/people", PeopleLive'
+            router.write_text(router.read_text().replace(marker, '      live "/directory", PeopleLive\n' + marker))
+            page = snapshot()
+
+            records = []
+            ordinary(records, page)
+            run = records[0]
+            evidence = run["events"][-2]["protectedDiff"]
+            run["events"] = run["events"][:-2]
+            response = subprocess.check_output([sys.executable, "-B", d.ROOT / "factory.py", "next"],
+                                               input=json.dumps(run), text=True)
+            self.assertEqual(json.loads(response)["protectedDiff"], evidence)
+
+            for start, checkpoint, candidate in [(base, revision, build), (build, build, page)]:
+                with self.subTest(candidate=candidate):
+                    events = [dict(stage="impact", base=start)]
+                    if start != checkpoint:
+                        events.append(dict(stage="contract_review", sha=checkpoint, outcome="pass"))
+                    events.append(dict(stage="build", contractBase=checkpoint, sha=candidate, session="builder"))
+                    review = dict(stage="review", outcome="pass", sha=candidate, session="reviewer",
+                                  fixtureReview="inspection", protectedDiff=d.protected_diff(checkpoint, candidate))
+                    record = dict(events=events + [review])
+                    d.normal_revision(record)
+                    for change in [dict(protectedDiff="0" * 64), dict(fixtureReview=""), dict(sha=start),
+                                   dict(session="builder"), dict(outcome="fail")]:
+                        with self.assertRaises(ValueError):
+                            d.normal_revision(dict(events=events + [{**review, **change}]))
+
+            original = router.read_text()
+            forbidden = {
+                "auth removal": original.replace("plug EhosContract.Auth.Plug", ""),
+                "route deletion": original.replace(marker, ""),
+                "extra code": original.replace(marker, '      live "/extra", PeopleLive; unsafe()\n' + marker),
+            }
+            for edit, forbidden_router in forbidden.items():
+                with self.subTest(edit=edit):
+                    router.write_text(forbidden_router)
+                    drift = snapshot()
+                    events[-1]["sha"] = drift
+                    review.update(sha=drift, protectedDiff=d.protected_diff(build, drift))
+                    with self.assertRaisesRegex(ValueError, "page"):
+                        d.normal_revision(record)
+
+            events[-1]["sha"] = base
+            with self.assertRaisesRegex(ValueError, "unrelated implementation"):
+                d.normal_revision(record)
