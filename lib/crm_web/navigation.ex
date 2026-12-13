@@ -46,7 +46,7 @@ defmodule CrmWeb.Navigation do
         label: "New " <> name,
         form: name <> "-form",
         view: hd(entry.views),
-        path: entry.path <> "?create=1"
+        path: entry.path
       }
     end
   end

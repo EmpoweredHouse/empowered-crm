@@ -332,7 +332,6 @@ defmodule CrmWeb.Layouts do
         aria-haspopup="dialog"
         aria-controls="search-palette"
         aria-keyshortcuts="Control+k Meta+k"
-        phx-click="palette:open"
         class="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
       >
         <.icon name="hero-magnifying-glass" class="size-4" /> Search

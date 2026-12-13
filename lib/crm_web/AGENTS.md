@@ -136,9 +136,13 @@ rewrites it. Write this application's own rules below it.
   activation. Destinations come from [Navigation](navigation.ex). Create access is independent
   of listing. Offer only existing forms, since adding a note or dashboard immediately writes
   a record. Focus an open form without clearing its draft. A new page checks create access
-  again before honoring `?create=1`. Push a history entry so Back restores the exact preview.
+  again before honoring `?create=1`. Replace that flag on the connected page so reload
+  does not reopen a cancelled form and Back restores the exact preview.
 - **Search stays in the dialog.** Ctrl or Command K works outside editors and overlays even
   with character shortcuts disabled. Send only `term` and the input revision for a search.
+  The [palette hook](../../assets/js/palette.js) sends open, input and close in order.
+  Keep open off `phx-click` because LiveView can lock the trigger until its reply.
+  Use a fresh revision across openings so delayed results cannot become active.
   Never store the term in a URL, browser storage or a diagnostic. Hide earlier choices on
   input and discard state on close. Follow the [grouped search rules](../../docs/data-model.md#grouped-results-for-the-command-palette)
   and run [PaletteLiveTest](../../test/crm_web/live/palette_live_test.exs). After building assets,

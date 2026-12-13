@@ -4,7 +4,7 @@ defmodule CrmWeb.PaletteLiveTest do
   test "search opens the authorized record without copying the term to its URL", %{conn: conn} do
     id = given("crm.create_task", %{title: "Pilot renewal"}, :task_id)
     {:ok, view, _} = live(signed_in(conn), "/companies?q=pilot")
-    view |> element("#search-open") |> render_click()
+    render_hook(view, "palette:open", %{"revision" => 1})
     render_hook(view, "palette:input", %{"term" => "renewal"})
     render_async(view, 2000)
     view |> element("#search-options [data-kind=task]", "Pilot renewal") |> render_click()
@@ -17,7 +17,7 @@ defmodule CrmWeb.PaletteLiveTest do
     {:ok, view, _} =
       live(signed_in(conn, "creator", ["crm.add_company", "crm.list_tasks"]), "/tasks")
 
-    view |> element("#search-open") |> render_click()
+    render_hook(view, "palette:open", %{"revision" => 1})
     assert has_element?(view, "#search-options", "New company")
     refute has_element?(view, "#search-options", "Companies")
     refute has_element?(view, "#search-options", "New task")
@@ -35,7 +35,7 @@ defmodule CrmWeb.PaletteLiveTest do
           workflows: "workflow"
         ] do
       {:ok, view, _} = live(signed_in(conn), "/settings/accounts")
-      view |> element("#search-open") |> render_click()
+      render_hook(view, "palette:open", %{"revision" => 1})
       refute has_element?(view, "#palette-create-notes")
       refute has_element?(view, "#palette-create-dashboards")
       assert has_element?(view, "#palette-go-notes")
@@ -53,7 +53,7 @@ defmodule CrmWeb.PaletteLiveTest do
   test "a superseded or closed search cannot leave an actionable hit", %{conn: conn} do
     given("crm.create_task", %{title: "Earlier"})
     {:ok, view, _} = live(signed_in(conn), "/workflows")
-    view |> element("#search-open") |> render_click()
+    render_hook(view, "palette:open", %{"revision" => 1})
     render_hook(view, "palette:input", %{"term" => "Earlier"})
     render_hook(view, "palette:input", %{"term" => "Later"})
     assert has_element?(view, "#palette-results", "Searching")
@@ -62,13 +62,16 @@ defmodule CrmWeb.PaletteLiveTest do
     render_hook(view, "palette:input", %{"term" => "Earlier"})
     render_hook(view, "palette:close", %{})
     render_async(view, 2000)
+    render_hook(view, "palette:input", %{"term" => "Earlier"})
+    render_async(view, 2000)
+    refute has_element?(view, "#palette-results[data-revision]")
     refute has_element?(view, "#search-options [role=option]")
   end
 
   test "malformed terms, foreign selections and submitted routes are inert", %{conn: conn} do
     id = given("crm.create_task", %{title: "Renewal"}, :task_id)
     {:ok, view, _} = live(signed_in(conn), "/workflows")
-    view |> element("#search-open") |> render_click()
+    render_hook(view, "palette:open", %{"revision" => 1})
 
     for term <- [String.duplicate("é", 65), ["a"], %{"term" => "a"}] do
       render_hook(view, "palette:input", %{"term" => term})
@@ -106,7 +109,7 @@ defmodule CrmWeb.PaletteLiveTest do
       actor, name, params -> CrmWeb.RecordQueryImpl.read(actor, name, params)
     end)
 
-    view |> element("#search-open") |> render_click()
+    render_hook(view, "palette:open", %{"revision" => 1})
     render_hook(view, "palette:input", %{"term" => "Renewal"})
     render_async(view, 2000)
     refute has_element?(view, "#search-options", "Companies")
@@ -125,7 +128,7 @@ defmodule CrmWeb.PaletteLiveTest do
     given("crm.add_company", %{name: "Renewal"})
     given("crm.create_task", %{title: "Renewal"})
     {:ok, view, _} = live(signed_in(conn), "/workflows")
-    view |> element("#search-open") |> render_click()
+    render_hook(view, "palette:open", %{"revision" => 1})
     render_hook(view, "palette:input", %{"term" => "Renewal"})
     render_async(view, 2000)
 
@@ -155,7 +158,7 @@ defmodule CrmWeb.PaletteLiveTest do
     conn = signed_in(conn)
     given("crm.create_task", %{title: "Renewal"})
     {:ok, view, _} = live(conn, "/workflows")
-    view |> element("#search-open") |> render_click()
+    render_hook(view, "palette:open", %{"revision" => 1})
     render_hook(view, "palette:input", %{"term" => "Renewal"})
     render_async(view, 2000)
 
@@ -167,13 +170,13 @@ defmodule CrmWeb.PaletteLiveTest do
     view |> element("#palette-hit-task-0") |> render_click()
     assert has_element?(view, "#palette-results", "Session ended")
     refute has_element?(view, "#search-options [role=option]")
-    render_hook(view, "palette:open", %{})
+    render_hook(view, "palette:open", %{"revision" => 2})
     refute has_element?(view, "#search-options [role=option]")
   end
 
   test "LiveView event logs filter the term even for rejected input", %{conn: conn} do
     {:ok, view, _} = live(signed_in(conn), "/workflows")
-    view |> element("#search-open") |> render_click()
+    render_hook(view, "palette:open", %{"revision" => 1})
     marker = Base.url_encode64(:crypto.strong_rand_bytes(16))
     previous = Logger.get_module_level(Phoenix.LiveView.Logger)
 

@@ -19,13 +19,35 @@ defmodule CrmWeb.Live.Palette do
     |> assign(:open_create?, create?)
     |> attach_hook(:palette, :handle_event, &event/3)
     |> attach_hook(:palette, :handle_async, &complete/3)
-    |> focus(if(create?, do: form))
+    |> open_form(if(create?, do: form))
+  end
+
+  defp open_form(socket, nil), do: socket
+
+  # Consume the one-shot intent on the connected mount. Replacing only the new
+  # entry preserves the referring preview and keeps the mounted form intact.
+  defp open_form(socket, form) do
+    socket = focus(socket, form)
+
+    if connected?(socket) do
+      attach_hook(socket, :consume_create, :handle_params, fn
+        %{"create" => "1"} = params, _uri, socket ->
+          query = Plug.Conn.Query.encode(Map.delete(params, "create"))
+          path = if query == "", do: form.path, else: form.path <> "?" <> query
+          {:halt, push_patch(socket, to: path, replace: true)}
+
+        _, _, socket ->
+          {:cont, detach_hook(socket, :consume_create, :handle_params)}
+      end)
+    else
+      socket
+    end
   end
 
   defp event("palette:close", _, socket), do: {:halt, close(socket)}
 
-  defp event("palette:open", _, socket) do
-    {:halt, socket |> close() |> refresh(%__MODULE__{}, :open)}
+  defp event("palette:open", %{"revision" => revision}, socket) when is_integer(revision) do
+    {:halt, socket |> close() |> refresh(%__MODULE__{revision: revision}, :open)}
   end
 
   defp event("palette:" <> action, params, socket) do
@@ -210,10 +232,9 @@ defmodule CrmWeb.Live.Palette do
          !socket.assigns[:trash] and socket.assigns.navigation.can_create? do
       socket |> close() |> assign(:adding, true) |> focus(entry)
     else
-      push_navigate(socket, to: entry.path)
+      push_navigate(socket, to: entry.path <> "?create=1")
     end
   end
 
-  defp focus(socket, nil), do: socket
   defp focus(socket, entry), do: push_event(socket, "palette-focus", %{form: entry.form})
 end

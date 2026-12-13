@@ -20,19 +20,21 @@ export default {
     }
     const hide = () => {
       select(null)
+      input.setAttribute("aria-expanded", "false")
       results.hidden = true
     }
     this.refresh = () => {
       if (composing || !dialog.open || results.dataset.revision !== String(revision)) return hide()
       results.hidden = false
-      select(choices()[0], true)
+      const first = choices()[0]
+      input.setAttribute("aria-expanded", String(Boolean(first)))
+      select(first, true)
     }
     const dismiss = (restore = true) => {
       if (!dialog.open) return
       hide()
       input.value = ""
       composing = false
-      input.setAttribute("aria-expanded", "false")
       dialog.close()
       if (restore) {
         this.pushEvent("palette:close", {})
@@ -45,9 +47,10 @@ export default {
     trigger.addEventListener("click", event => {
       if (dialog.open) return
       opener = event.detail ? trigger : document.activeElement
-      revision = 0
+      // LiveView suppresses phx-click on a locked trigger. Send all three
+      // lifecycle events through this hook and never reuse an old revision.
       hide()
-      input.setAttribute("aria-expanded", "true")
+      this.pushEvent("palette:open", {revision: ++revision})
       dialog.showModal()
       input.focus()
     }, options)
@@ -62,6 +65,7 @@ export default {
       if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dismiss()
     }, options)
     const search = () => {
+      if (!dialog.open) return
       hide()
       this.pushEvent("palette:input", {term: input.value, revision: ++revision})
     }

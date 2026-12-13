@@ -56,6 +56,11 @@ defmodule CrmWeb.PaletteComponents do
           <div
             id="search-options"
             role="listbox"
+            hidden={
+              @state == nil or
+                (@state.status != :unavailable and @state.forms == [] and @state.links == [] and
+                   @groups == [])
+            }
             aria-label="Workspace choices"
             class="max-h-[min(55dvh,calc(85dvh-10rem))] scroll-py-2 overflow-y-auto overscroll-contain px-2"
           >
@@ -75,7 +80,9 @@ defmodule CrmWeb.PaletteComponents do
               aria-label={title}
               class="py-2"
             >
-              <h3 class="px-3 py-1 text-xs font-medium text-fg-secondary">{title}</h3>
+              <div aria-hidden="true" class="px-3 py-1 text-xs font-medium text-fg-secondary">
+                {title}
+              </div>
               <.choice
                 :if={result == :unavailable}
                 id={"retry-#{kind}"}
@@ -94,7 +101,9 @@ defmodule CrmWeb.PaletteComponents do
               />
             </div>
             <div :if={@state && @state.forms != []} role="group" aria-label="Create" class="py-2">
-              <h3 class="px-3 py-1 text-xs font-medium text-fg-secondary">Create</h3>
+              <div aria-hidden="true" class="px-3 py-1 text-xs font-medium text-fg-secondary">
+                Create
+              </div>
               <.choice
                 :for={item <- @state.forms}
                 id={"create-#{item.key}"}
@@ -105,7 +114,9 @@ defmodule CrmWeb.PaletteComponents do
               />
             </div>
             <div :if={@state && @state.links != []} role="group" aria-label="Go to" class="py-2">
-              <h3 class="px-3 py-1 text-xs font-medium text-fg-secondary">Go to</h3>
+              <div aria-hidden="true" class="px-3 py-1 text-xs font-medium text-fg-secondary">
+                Go to
+              </div>
               <.choice
                 :for={link <- @state.links}
                 id={"go-#{link.key}"}
