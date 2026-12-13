@@ -252,7 +252,10 @@ defmodule CrmWeb.AccountsSettingsLiveTest do
     render_click(view, "sync", %{"id" => "unknown"})
     assert has_element?(view, "#flash-error")
     view |> element("#sync-#{id}") |> render_click()
-    assert has_element?(view, "#flash-info", "Sync queued")
+    assert has_element?(view, "#flash-info", "Sync requested")
+    view |> element("#sync-#{id}") |> render_click()
+    assert has_element?(view, "#flash-info", "Recent requests may be combined")
+    assert length(all_enqueued(worker: Crm.Import.Job)) == 2
     refute has_element?(view, "#flash-error")
     assert has_element?(view, "#account-#{id}", "Last mail sync")
     assert has_element?(view, "#account-#{id}", "provider down")

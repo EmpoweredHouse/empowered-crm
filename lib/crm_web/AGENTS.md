@@ -153,7 +153,8 @@ rewrites it. Write this application's own rules below it.
 - **Settings keeps account and blocklist access independent.** Show only readable personal
   destinations and omit empty groups. A cancellation or connection failure while reading accounts,
   sync status, credential status or the blocklist leaves the other section usable.
-  Retry refreshes reads without repeating a command. **Sync now** queues work.
+  Retry refreshes reads without repeating a command. **Sync now** confirms the request.
+  Oban can combine it with a recent request, even when the previous job has finished.
   The displayed result is from the last completed
   attempt until a refresh reads a newer one. The return link
   restores a permitted referring list and its filters or preview. A direct visit falls back

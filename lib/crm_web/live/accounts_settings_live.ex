@@ -108,7 +108,12 @@ defmodule CrmWeb.AccountsSettingsLive do
   def handle_event("sync", %{"id" => id}, socket) do
     case CrmWeb.AccountConnection.sync(socket, id) do
       {:ok, :queued} ->
-        {:noreply, feedback(socket, :info, "Sync queued. Reload to see the latest results.")}
+        {:noreply,
+         feedback(
+           socket,
+           :info,
+           "Sync requested. Recent requests may be combined. Reload for results."
+         )}
 
       {:error, _} ->
         {:noreply, socket |> feedback(:error, "Couldn’t queue sync. Try again.") |> load()}
