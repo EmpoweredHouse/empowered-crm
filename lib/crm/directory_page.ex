@@ -40,7 +40,7 @@ defmodule Crm.DirectoryPage do
   defp decode(nil, _, _), do: {:ok, nil}
 
   defp decode(json, kind, catalogue) when byte_size(json) <= 4096 do
-    with {:ok, object} <- Jason.decode(json, maps: :ordered_objects) do
+    with {:ok, object} <- Jason.decode(json, objects: :ordered_objects) do
       DirectoryFilters.validate(kind, unique_keys(object), catalogue)
     end
   end

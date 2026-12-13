@@ -64,6 +64,32 @@ defmodule CrmWeb.PageCompaniesApiTest do
     assert row(query(legacy, "crm.find_company", %{company_id: id}))["company_id"] == id
   end
 
+  test "duplicate keys invalidate the entire filter before record SQL", %{token: token} do
+    id = add(token, %{name: "Lead", annual_revenue: money("EUR", 0)})
+    reader = Testing.credential("ben", @companies)
+    matching = Jason.encode!(leaf("name", "eq", "Lead"))
+    unavailable = Jason.encode!(leaf("industry_id", "eq", "other"))
+    valid = ~s({"and":[#{matching}]})
+    assert ids(reader, %{filter: valid}) == [id]
+    ref = observe()
+
+    for filter <- [
+          ~s({"and":[#{matching}],"and":[#{unavailable}]}),
+          ~s({"and":[#{unavailable}],"and":[#{matching}]}),
+          ~S({"field":"name","field":"industry_id","op":"eq","value":"Lead"}),
+          ~S({"field":"industry_id","field":"name","op":"eq","value":"Lead"}),
+          ~S({"field":"name","field":"name","op":"eq","value":"Lead"}),
+          ~S({"field":"name","fi\u0065ld":"name","op":"eq","value":"Lead"}),
+          ~S({"or":[{"and":[{"field":"name","op":"eq","value":"Lead","value":"Other"}]}]}),
+          ~S({"field":"annual_revenue","op":"eq","value":{"currency_code":"EUR","amount_micros":0,"amount_micros":1}})
+        ] do
+      assert ids(reader, %{filter: filter}) == []
+    end
+
+    refute_received {^ref, _, _}
+    assert ids(reader, %{filter: valid}) == [id]
+  end
+
   test "typed errors and invalid semantics never read records", %{token: token} do
     add(token, %{name: "Lead"})
     ref = observe()
