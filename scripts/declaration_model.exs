@@ -34,7 +34,7 @@ defmodule DeclarationModel do
   defp allowed({_, _, _}), do: raise("non-declaration expression")
   defp allowed(node), do: node
 
-  def export(destination, isolated) do
+  def export(destination, isolated, inputs \\ %{}) do
     models =
       for mod <- Mix.Tasks.Compile.EhosContract.modules(Mix.Project.compile_path()),
           Code.ensure_loaded!(mod),
@@ -46,6 +46,15 @@ defmodule DeclarationModel do
     contracts = Enum.filter(models, &(&1.kind == :contract))
     true = length(contracts) == length(Path.wildcard("lib/crm/contracts/*.ex"))
     domain = EhosContract.Model.fetch(Crm.Domain)
+
+    for model <- contracts,
+        query <- model.queries,
+        params = inputs[Atom.to_string(query.name)],
+        params do
+      values = EhosContract.Codec.values(model.domain)
+      {:ok, _} = EhosContract.Codec.decode(query.params, params, values, strings: true)
+    end
+
     commands = for m <- contracts, c <- m.commands, do: [m.id, c.unit, c.name, digest(c)]
 
     invariants =
@@ -58,6 +67,12 @@ defmodule DeclarationModel do
           do: [m.id, s.target.name, s.trigger.name, s.description, s.rejected, s.expect != []]
 
     Jason.encode!(%{
+      queries:
+        Enum.sort(
+          for m <- contracts, q <- m.queries do
+            [q.name, Enum.sort(for p <- q.params, not p.optional, do: p.name)]
+          end
+        ),
       compiled: Enum.sort(for m <- models, do: [m.module, digest(m)]),
       facts: models |> Enum.flat_map(&facts/1) |> Enum.sort(),
       versions: Enum.sort(for m <- models, do: [m.module, m.version]),
@@ -96,5 +111,6 @@ end
 case System.argv() do
   ["guard" | files] -> Enum.each(files, &DeclarationModel.guard_source/1)
   ["export"] -> DeclarationModel.export("model.json", true)
+  ["export", inputs] -> DeclarationModel.export("model.json", true, Jason.decode!(inputs))
   ["candidate", file] -> DeclarationModel.export(file, false)
 end

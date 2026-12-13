@@ -71,6 +71,109 @@ end
 """
 
 
+QUERIES = dict(queries=["probe_company", "probe_companies"],
+               queryInputs={"probe_company": {"company_id": "company-1"}})
+QUERY_SOURCE = """
+  query :probe_company, "Probe one", reads: :companies, by: :member, returns: :one do
+    param(:company_id, {:id, :company})
+    param(:candidate_id, :string, optional: true)
+  end
+
+  query(:probe_companies, "Probe all", reads: :companies, by: :member)
+"""
+QUERY_REQUESTS = '''
+  def requests("probe_company", token) do
+    id = create(token, "crm.add_company", %{name: "Query probe"}, "company_id")
+    %{
+      success: %{company_id: id},
+      expected: %{"company_id" => id, "name" => "Query probe"},
+      read_grants: ~w(crm.list_companies crm.find_company crm.list_people crm.find_person)
+    }
+  end
+
+  def requests("probe_companies", token) do
+    create(token, "crm.add_company", %{name: "Outside selection"}, "company_id")
+    rows =
+      for name <- ["Selected B", "Selected A"] do
+        id = create(token, "crm.add_company", %{name: name}, "company_id")
+        %{"company_id" => id, "name" => name}
+      end
+
+    %{success: %{}, expected: rows}
+  end
+'''
+
+
+def query_handlers():
+    path = Path("lib/crm/authorizer.ex")
+    marker = '  def authorize(actor, %{kind: :query, capability: "crm.last_contacts"}'
+    path.write_text(path.read_text().replace(marker, '''  def authorize(actor, %{kind: :query, capability: "crm.probe_company"} = request) do
+    if companies?(actor) and people?(actor),
+      do: Auth.authorize(actor, request),
+      else: {:error, :forbidden}
+  end
+
+''' + marker))
+    folder = Path("lib/crm/companies")
+    for source, target in [("find_company", "probe_company"), ("list_companies", "probe_companies")]:
+        body = (folder / (source + ".ex")).read_text()
+        body = body.replace(source, target).replace(source.title().replace("_", ""), target.title().replace("_", ""))
+        body = body.replace("%ProbeCompanies{in_trash: in_trash}", "%ProbeCompanies{}").replace(
+            "deleted = in_trash == true", "deleted = false")
+        body = body.replace("r.deleted == ^deleted", 'r.deleted == ^deleted and like(r.name, "Selected %")')
+        (folder / (target + ".ex")).write_text(body)
+
+
+def prove_queries(base, spec):
+    inventory = Path(d.CAPABILITIES)
+    inventory.write_text(d.capabilities(base, dict(commands=spec["commands"])))
+    env = dict(os.environ, MIX_ENV="test", DECLARATION_COMMANDS="[]", DECLARATION_REFUSALS="{}",
+               DECLARATION_QUERIES=json.dumps(spec["queryInputs"] | {"probe_companies": {}}),
+               DECLARATION_RECEIPT=str(Path("_build/query-passed").resolve()))
+
+    def refused(test, reason):
+        result = subprocess.run(["mise", "exec", "--", "mix", "test", test], env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if not result.returncode or reason not in result.stdout:
+            raise ValueError(result.stdout[-2000:])
+        print("Refused:", reason, flush=True)
+
+    refused(d.CAPABILITIES, "no entry for: crm.probe_companies, crm.probe_company")
+    inventory.write_text(d.capabilities(base, spec))
+    api = "scripts/declaration_api_test.exs"
+
+    def reject_change(path, old, new, reason):
+        original = path.read_text()
+        d.require(old in original, "missing mutation target " + old)
+        path.write_text(original.replace(old, new))
+        refused(api, reason)
+        d.require(not Path(env["DECLARATION_RECEIPT"]).exists(), "broken query passed")
+        path.write_text(original)
+
+    authorizer = Path("lib/crm/authorizer.ex")
+    combined = "companies?(actor) and people?(actor)"
+    reject_change(authorizer, combined, "people?(actor)", "allowed without crm.list_companies")
+    reject_change(authorizer, combined, "companies?(actor)", "allowed without crm.list_people")
+
+    many = Path("lib/crm/companies/probe_companies.ex")
+    reject_change(many, ' and like(r.name, "Selected %")', "", "unexpected query rows")
+    print("Rejected extra unselected row", flush=True)
+    reject_change(many, 'like(r.name, "Selected %")', 'r.name == "Selected A"', "unexpected query rows")
+    print("Rejected missing selected row", flush=True)
+    reject_change(many, "    )\n  end", "    ) |> then(fn [a, _b] -> [a, a] end)\n  end",
+                  "unexpected query rows")
+    print("Rejected duplicate result row", flush=True)
+    reject_change(Path(d.FIXTURE), "expected: rows", "expected: rows ++ rows", "Enum.uniq(expected)")
+    reject_change(Path("lib/crm/companies/probe_company.ex"), "r.company_id == ^id",
+                  "r.company_id != ^id", "unexpected query rows")
+    print("Rejected wrong result for probe_company", flush=True)
+    reject_change(many, "deleted = false", "deleted = true", "unexpected query rows")
+    print("Rejected wrong result for probe_companies", flush=True)
+    d.mix(".", "test", api, "--warnings-as-errors", env=env)
+    d.require(Path(env["DECLARATION_RECEIPT"]).is_file(), "missing query proof")
+    print("Verified combined member grants, each grant denial, required 422 and exact one/many 200 without writes", flush=True)
+
+
 def existing(source, name="probe_owner"):
     start = source.index("    command :assign_account_owner")
     end = source.index("    command(:delete_company")
@@ -346,6 +449,10 @@ def successive(root, source, implementation, handler, fixture):
                 cases["success"][name] = "a member verifies"
             files = {COMPANIES: contract}
             if not records:
+                spec.update(QUERIES)
+                files[COMPANIES] = contract.rsplit("end", 1)[0] + QUERY_SOURCE + "end\n"
+                query_handlers()
+                fixture = fixture.rsplit("end", 1)[0] + QUERY_REQUESTS + "end\n"
                 spec["commands"].append("add_probe")
                 spec["invariants"].append("valid_probe")
                 cases["success"]["add_probe"] = "an administrator adds a probe"
@@ -372,6 +479,8 @@ def successive(root, source, implementation, handler, fixture):
                 files[d.LOCK] = Path(d.LOCK).read_text()
                 files[PROBE] = Path(PROBE).read_text()
                 files[DOMAIN] = Path(DOMAIN).read_text()
+                prove_queries(base, spec)
+                d.mix(".", "format", "lib/crm/authorizer.ex", "lib/crm/companies/probe_companies.ex")
                 d.mix(".", "test", TEST, d.CAPABILITIES, "--warnings-as-errors")
                 d.mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
                       env=dict(os.environ, DECLARATION_COMMANDS='["add_probe"]',
@@ -384,7 +493,7 @@ def successive(root, source, implementation, handler, fixture):
             d.CACHE.mkdir(parents=True, exist_ok=True)
             (d.CACHE / (cases["patch"] + ".json")).write_text(json.dumps(files))
             model = d.isolated(base, files, spec, cases)
-            changes = ["command"] if records else ["command", "actor", "event", "invariant"]
+            changes = ["command"] if records else ["command", "actor", "event", "invariant", "query"]
             candidate = snapshot()
             d.compare(base, candidate, files)
             records.append(history(base, changes, spec, cases, model, candidate, len(records)))
@@ -404,6 +513,11 @@ def successive(root, source, implementation, handler, fixture):
         replay(records, head)
         print("Verified factory gate with both declarations, administrator denial, normal builds and ordinary page", flush=True)
         reject_drift()
+        inventory = Path(d.CAPABILITIES)
+        approved = inventory.read_text()
+        inventory.write_text(approved.replace('"crm.probe_company", :query', '"crm.probe_company", :command'))
+        replay(records, snapshot(), "unreviewed")
+        inventory.write_text(approved)
         router = Path(d.ROUTER)
         original = router.read_text()
         replay(records, page_route("unreviewed"), "unreviewed")
@@ -431,6 +545,7 @@ def reject_drift():
 
     reviewed = compiled()
     for path, old, new in [
+        (COMPANIES, 'query :probe_company, "Probe one"', 'query :probe_company, "Changed query"'),
         ("lib/crm/domain.ex", 'actor(:member, :human, "Workspace member")',
          'actor(:member, :human, "Another role")'),
         (COMPANIES, 'command(:probe_owner, %{account_owner_id: "member-tim"})',

@@ -12,6 +12,12 @@ export `MISE_ACTIVATE_AGGRESSIVE=1` and check again.
 ## Review a declaration
 
 1. Set `mode` to `declaration` in `specify`. Name every added command and unit invariant.
+   Under [GRO-249](https://linear.app/empoweredhouse/issue/GRO-249), include `query` in
+   impact changes when adding queries alongside commands. List their distinct bare names
+   in `specify.queries`, disjoint from commands. In `specify.queryInputs` map each query
+   needing input to exactly its required parameters and synthetic query-string values.
+   Omit optional parameters. A query without required parameters needs only its name.
+   Command-only histories omit both fields. Query-only changes use the ordinary route.
    Get the process owner's explicit approval of that proposal and its stored-event plan.
 2. On the clean assessed base prepare an ignored JSON object mapping relative paths to full
    replacement UTF-8 strings. Include changed domain and contract sources, the complete
@@ -38,6 +44,22 @@ export `MISE_ACTIVATE_AGGRESSIVE=1` and check again.
    the actual decision and identities in Linear. Local hashes alone cannot establish human approval. Reports
    from the earlier model format need fresh validation and review.
 
+For example, the query portion of a mixed proposal can be
+
+```json
+{
+  "queries": ["find_company_main_contact"],
+  "queryInputs": {"find_company_main_contact": {"company_id": "company-1"}}
+}
+```
+
+Use simple synthetic text values such as IDs, integer strings or enum names.
+The isolated compiler checks the new names and kinds, required keys and decoded types.
+The generated inventory preserves the assessed entries and helpers byte for byte.
+The compiled facts already bind query definitions, so the extra input index does
+not change historical model hashes. Keep command scenarios in `success` and
+invariant scenarios in `rejected`.
+
 ## Build and integrate
 
 Run `python3 -B scripts/factory.py authorize` on the clean base. Only after a successful
@@ -53,6 +75,37 @@ string name and supply a well-formed request to the command in the reviewed refu
 scenario. The authenticated 422 body must name that invariant under `rejected`, and the
 event count must stay unchanged. Malformed input alone cannot cover an invariant.
 Keep the business refusal in the normal API tests as well.
+
+For every new query, `requests/2` returns the valid input and all expected rows.
+Use the IDs returned by authenticated setup. A single row can use
+`%{success: params, expected: %{"company_id" => id, "name" => "Example"}}`.
+For a member query that also needs both directory reads, a fixture can return
+
+```elixir
+%{
+  success: %{company_id: company_id},
+  read_grants: ~w(crm.list_companies crm.find_company crm.list_people crm.find_person),
+  expected: [
+    %{"person_id" => first_id, "name" => first_name},
+    %{"person_id" => second_id, "name" => second_name}
+  ]
+}
+```
+
+Include every additional required member read in `read_grants`. Omit it for a standalone
+query. The checker uses the compiled member grants for success and removes the action
+and each listed grant in turn, requiring 403 each time. It checks 401 without a credential
+and 403 with no grants. For administrator-only queries it requires member denial and
+uses just the action for success. Each missing required key must give a 422 naming that
+key. Valid input must give 200. Every query request leaves the event count unchanged.
+
+Use one or more distinct expected rows with the same nonempty set of string keys.
+Include identity and business values. The checker compares those fields across the
+entire result in any order and rejects missing, extra, duplicate or wrong rows.
+Reviewers verify that the fixture lists all required reads and selects meaningful
+fields and records independently of the response. Check restricted scopes, field
+visibility, ordering, pagination and empty results separately where applicable.
+Seed an out-of-scope record to exercise exclusion.
 
 The independent implementation reviewer inspects the full fixture, its prerequisites,
 the protected API helper and credential assertions on each candidate. Record the evidence
@@ -135,10 +188,11 @@ syntax stop this route. Never add a placeholder handler or waive an executable c
 After the ordinary base checks, run `python3 -B scripts/prove_declaration.py` to reproduce
 the failures and exercise isolated validation, schema refusal and real handler/API checks
 in disposable source archives. The proof checks two successive additions to the same
-aggregate and inventory, a new administrator-only contract, and ordinary query revisions
+aggregate and inventory, a new administrator-only contract, required and parameterless
+queries in a mixed declaration, combined company and person access, and ordinary query revisions
 between and after declarations. It submits complete synthetic histories to
 `factory.py next` through milestone handoff, including a normal registration, signed-in
 pages and unrelated work. Missing reviews, unreviewed route and helper edits, wrong
-credentials and scenario drift exercise refusal paths.
+credentials, missing inventory entries, broken queries and compiled drift exercise refusal paths.
 Its synthetic records exercise integration locally and provide no live approval.
 Expected refusals appear in the log. Require exit zero.

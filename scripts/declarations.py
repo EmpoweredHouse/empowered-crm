@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from contract_gate import CONTRACT_PATHS, contract_files, filled, require, run_checks
+from contract_gate import CONTRACT_PATHS, contract_files, filled, query_inputs, require, run_checks
 
 ROOT = Path(__file__).resolve().parent
 CACHE = Path("_build/declarations")
@@ -51,9 +51,23 @@ def paths(files):
                     "only declarations, schema lock and ScenarioCase wrappers allowed")
 
 
+def model_digest(model):
+    # Query definitions are already bound by facts and compiled module hashes.
+    return digest({key: value for key, value in model.items() if key != "queries"})
+
+
 def coverage(before, after, spec, cases):
     require(Counter(before["facts"]) <= Counter(after["facts"]), "changed existing declaration")
     require(before["values"] == after["values"], "domain invariant change needs separate review")
+    inputs = query_inputs(spec)
+    old = {name: params for name, params in before.get("queries", [])}
+    new = {name: params for name, params in after.get("queries", [])}
+    require(old.items() <= new.items(), "changed existing queries")
+    require({name: new[name] for name in new.keys() - old.keys()} ==
+            {name: sorted(params) for name, params in inputs.items()}, "unexpected compiled queries or inputs")
+    for model in (before, after):
+        names = [row[2] for row in model["commands"]] + [row[0] for row in model.get("queries", [])]
+        require(len(names) == len(set(names)), "duplicate compiled capability")
     for kind, mapping in (("commands", "success"), ("invariants", "rejected")):
         old, new = (set(map(tuple, m[kind])) for m in (before, after))
         require(old <= new, "changed or removed existing " + kind)
@@ -108,18 +122,18 @@ def isolated(base, files=None, spec=None, cases=None, previous=None, retained=No
         def run(*args):
             mix(root, *args, env=env)
 
-        def model():
+        def model(*inputs):
             run("compile", "--warnings-as-errors")
             run("ehos_contract.check")
-            run("run", "--no-start", ROOT / "declaration_model.exs", "export")
+            run("run", "--no-start", ROOT / "declaration_model.exs", "export", *inputs)
             return json.loads((root / "model.json").read_text())
 
         before = model()
-        require(previous is None or digest(before) == previous, "compiled declaration base drift")
+        require(previous is None or model_digest(before) == previous, "compiled declaration base drift")
         run("ehos_contract.schema", "--check")
         if files is None:
             require(retained <= identities(before), "normal revision changed a reviewed addition")
-            return digest(before)
+            return model_digest(before)
         sources = [path for path in files if path.endswith(".ex")]
         require(sources, "missing declaration source")
         for path in sources:
@@ -130,7 +144,7 @@ def isolated(base, files=None, spec=None, cases=None, previous=None, retained=No
             *["patch/" + p for p in sources])
         for path in sources:
             (root / "patch" / path).replace(root / path)
-        after = model()
+        after = model(json.dumps(query_inputs(spec)))
         original = (root / LOCK).read_bytes()
         run("ehos_contract.schema")
         require((root / LOCK).read_bytes() == (files[LOCK].encode() if LOCK in files else original),
@@ -139,7 +153,7 @@ def isolated(base, files=None, spec=None, cases=None, previous=None, retained=No
         coverage(before, after, spec, cases)
         if retained is not None:
             retained.update(identities(after) - identities(before))
-        return digest(after)
+        return model_digest(after)
 
 
 def identities(model):
@@ -164,6 +178,15 @@ def capabilities(base, spec):
     for name in sorted(spec["commands"]):
         require(re.fullmatch("[a-z][a-z0-9_]*", name), "invalid command name")
         entries += f'        entry("crm.{name}", :command, %{{}}),\n'
+    for name, params in query_inputs(spec).items():
+        fields = [f'{key}: "{value}"' for key, value in sorted(params.items())]
+        prefix = f'        entry("crm.{name}", :query, %{{'
+        line = prefix + ", ".join(fields) + "}),"
+        if fields and len(line) > 99:
+            line = prefix + "\n          " + ",\n          ".join(fields) + "\n        }),"
+        entries += line + "\n"
+    for name in spec["commands"] + spec.get("queries", []):
+        require(f'"crm.{name}"' not in source, "existing capability collision")
     return source.replace(marker, marker + entries)
 
 
@@ -300,9 +323,9 @@ def executable(histories, *, committed=False, expected=None):
         mix(".", "run", "--no-start", ROOT / "declaration_model.exs", "candidate", model)
         compiled = json.loads(model.read_text())
         if expected is None:
-            verify_report(histories[-1], digest(compiled))
+            verify_report(histories[-1], model_digest(compiled))
         else:
-            require(digest(compiled) == expected, "compiled candidate differs from reviewed revisions")
+            require(model_digest(compiled) == expected, "compiled candidate differs from reviewed revisions")
         for record in histories:
             check_requests(record, compiled, Path(folder).resolve())
 
@@ -315,9 +338,14 @@ def check_requests(record, compiled, folder):
                     if (description, rejected) == (title, invariant) and cmd in spec["commands"]]
         require(len(commands) == 1, "ambiguous invariant refusal " + invariant)
         refusals.setdefault(commands[0], []).append(invariant)
+    queries = query_inputs(spec)
+    compiled_inputs = dict(compiled.get("queries", []))
+    require(all(compiled_inputs.get(name) == sorted(params) for name, params in queries.items()),
+            "candidate query input drift")
     receipt = folder / digest(record)
     mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
         env=dict(os.environ, DECLARATION_COMMANDS=json.dumps(spec["commands"]),
+                 DECLARATION_QUERIES=json.dumps(queries),
                  DECLARATION_REFUSALS=json.dumps(refusals),
                  DECLARATION_RECEIPT=str(receipt)))
     require(receipt.is_file(), "credentialed tests did not finish")

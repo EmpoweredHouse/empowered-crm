@@ -34,6 +34,22 @@ def names(event, key):
     return set(values)
 
 
+def query_inputs(spec):
+    commands = names(spec, "commands")
+    queries = names({"queries": spec.get("queries", [])}, "queries")
+    require(commands.isdisjoint(queries), "command/query collision")
+    inputs = spec.get("queryInputs", {})
+    require(isinstance(inputs, dict) and inputs.keys() <= queries, "unexpected query inputs")
+    for name in commands | queries:
+        require(re.fullmatch("[a-z][a-z0-9_]*", name), "invalid capability name")
+    for params in inputs.values():
+        require(isinstance(params, dict) and all(
+            re.fullmatch("[a-z][a-z0-9_]*", key) and filled(value)
+            and re.fullmatch("[a-zA-Z0-9_.: +@-]+", value)
+            for key, value in params.items()), "expected synthetic query inputs")
+    return {name: inputs.get(name, {}) for name in sorted(queries)}
+
+
 def verify_graph(stages):
     # A worker assignment itself grants access, even before an event is submitted.
     for name, rule in stages.items():
@@ -80,6 +96,9 @@ class ContractGate:
             self.invariants = names(event, "invariants")
             require(bool(self.commands) == ("command" in self.changes), "name every new command")
             require(bool(self.invariants) == ("invariant" in self.changes), "name every new invariant")
+            if self.mode == "declaration":
+                require(self.commands and bool(query_inputs(event)) == ("query" in self.changes),
+                        "name every new query alongside new commands")
             if outcome == "internal":
                 require(not self.changes & OWNER, "process-owner approval required")
         elif stage == "owner":
