@@ -38,6 +38,8 @@ defmodule CrmWeb.DirectoryComponents do
             type="search"
             class="input input-sm w-full pl-8"
             name="q"
+            aria-invalid={to_string(@search_error)}
+            aria-describedby={@search_error && @id <> "-limit"}
             value={@controls.q}
             maxlength="128"
             aria-label="Search directory"
@@ -48,6 +50,9 @@ defmodule CrmWeb.DirectoryComponents do
                 else: "Name, email or job title"
             }
           />
+          <p :if={@search_error} id={@id <> "-limit"} role="alert" class="text-xs text-error">
+            Shorten the search to 128 bytes. Results are unchanged.
+          </p>
         </form>
         <button
           id="directory-filter"
@@ -188,6 +193,7 @@ defmodule CrmWeb.DirectoryComponents do
           }
           id="directory-lookup"
           term={@lookup}
+          error={@lookup_error}
           choices={@choices}
           page={@lookup_page}
         />
@@ -370,9 +376,15 @@ defmodule CrmWeb.DirectoryComponents do
           placeholder="Find companies by name"
           class="input input-sm"
           name="term"
+          aria-invalid={to_string(@error)}
+          aria-describedby={@error && @id <> "-limit"}
+          maxlength="128"
           value={@term}
           phx-debounce="250"
         />
+        <p :if={@error} id={@id <> "-limit"} role="alert" class="text-xs text-error">
+          Shorten the search to 128 bytes. Results are unchanged.
+        </p>
       </form>
       <span class="text-xs">Company options · page {@page} · {length(@choices)} shown</span>
       <button

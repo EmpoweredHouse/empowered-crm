@@ -150,4 +150,49 @@ defmodule CrmWeb.DirectoryListLiveTest do
     {:ok, view, _} = live(member, "/people?view=" <> ref)
     assert has_element?(view, "#directory-paused")
   end
+
+  test "an oversized search keeps the applied results until corrected", %{conn: conn} do
+    given("crm.add_company", %{name: "West"})
+    given("crm.add_company", %{name: "East"})
+    {:ok, view, _} = live(signed_in(conn), "/companies")
+    search = "#companies-toolbar-search"
+    view |> form(search, q: "West") |> render_change()
+    view |> form(search, q: String.duplicate("ż", 65)) |> render_change()
+    assert has_element?(view, search <> " [role=alert]", "128 bytes")
+    assert has_element?(view, "#companies", "West")
+    refute has_element?(view, "#companies", "East")
+    view |> form(search, q: String.duplicate("ż", 64)) |> render_change()
+    refute has_element?(view, search <> " [role=alert]")
+    view |> form(search, q: "East") |> render_change()
+    assert has_element?(view, "#companies", "East")
+    assert has_element?(view, "th[aria-sort=ascending] #sort-name")
+    view |> element("#sort-name") |> render_click()
+    assert has_element?(view, "th[aria-sort=descending] #sort-name")
+  end
+
+  test "a long company lookup can be corrected without resetting People", %{conn: conn} do
+    given("crm.add_company", %{name: "East"})
+    given("crm.add_person", %{name: %{first_name: "Mara"}})
+    {:ok, view, _} = live(signed_in(conn), "/people")
+    view |> element("#company-browse") |> render_click()
+
+    for term <- [String.duplicate("a", 129), String.duplicate("ż", 65)] do
+      render_change(view, "directory:lookup", %{"term" => term})
+      assert has_element?(view, "#directory-lookup [role=alert]", "128 bytes")
+      assert has_element?(view, "#people", "Mara")
+      view |> form("#directory-lookup", term: "East") |> render_change()
+      refute has_element?(view, "#directory-lookup [role=alert]")
+      assert has_element?(view, "#people-filter", "East")
+    end
+  end
+
+  test "one busy member cannot evict another member's view", %{conn: conn} do
+    session = get_session(signed_in(conn))
+    controls = DirectoryControls.default(:company, DirectoryControls.options(:company, true))
+    ref = DirectorySnapshots.put(session, "reader", controls)
+    first = DirectorySnapshots.put(session, "writer", controls)
+    for _ <- 1..2049, do: DirectorySnapshots.put(session, "writer", controls)
+    assert DirectorySnapshots.fetch(session, "reader", :company, ref) == {:ok, controls}
+    assert DirectorySnapshots.fetch(session, "writer", :company, first) == :invalid
+  end
 end

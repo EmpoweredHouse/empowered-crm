@@ -41,6 +41,8 @@ defmodule CrmWeb.Live.DirectoryList do
       |> assign(
         params: Map.take(params, ~w(view trash)),
         paused: false,
+        search_error: false,
+        lookup_error: false,
         trash: c.trash,
         adding: a.adding and not c.trash and Navigation.for_view(actor, socket.view).can_create?,
         panel: if(a.panel == "fields" and a.controls.columns != c.columns, do: "fields"),
@@ -91,6 +93,8 @@ defmodule CrmWeb.Live.DirectoryList do
     socket
     |> assign(
       paused: true,
+      search_error: false,
+      lookup_error: false,
       rows: [],
       more: false,
       opts: opts,
@@ -170,6 +174,9 @@ defmodule CrmWeb.Live.DirectoryList do
   defp change("search", %{"q" => q}, socket, c) when byte_size(q) <= 128,
     do: patch(socket, %{c | q: q, page: 1})
 
+  defp change("search", %{"q" => q}, socket, _) when is_binary(q),
+    do: assign(socket, search_error: true)
+
   defp change("trash", _, socket, c), do: patch(socket, %{c | trash: !c.trash, page: 1})
 
   defp change("sort", %{"sort" => sort, "dir" => dir}, socket, c),
@@ -201,6 +208,9 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp change("company", %{"company" => id}, socket, c) when is_binary(id),
     do: patch(socket, %{c | company: if(id != "", do: id), page: 1})
+
+  defp change("lookup", %{"term" => term}, socket, _) when byte_size(term) > 128,
+    do: assign(socket, lookup_error: true)
 
   defp change("lookup", %{"term" => term}, socket, _) when is_binary(term),
     do: lookup(socket, term, 1)
@@ -250,7 +260,14 @@ defmodule CrmWeb.Live.DirectoryList do
         )
 
       labels = Map.merge(retained, Map.new(choices, fn {label, id} -> {id, label} end))
-      assign(socket, choices: choices, lookup: term, lookup_page: page, companies: labels)
+
+      assign(socket,
+        lookup_error: false,
+        choices: choices,
+        lookup: term,
+        lookup_page: page,
+        companies: labels
+      )
     else
       _ -> pause(socket)
     end

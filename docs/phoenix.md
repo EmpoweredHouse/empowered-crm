@@ -517,7 +517,10 @@ access, the list pauses. Retry reads the same selection with current permissions
 Reset deliberately returns to the default list. Neither action repeats a command.
 
 [DirectorySnapshots](../lib/crm_web/directory_snapshots.ex) keeps immutable
-controls in memory for up to 30 minutes and evicts the oldest entry at capacity.
+controls in memory for up to 30 minutes. Each session keeps at most 128 references
+per directory so one busy list cannot consume the entire 2,048-entry store.
+The oldest reference expires first at either limit. Oversized searches and company
+lookups show a field error and preserve the last applied results until corrected.
 Only an opaque reference travels in navigation, including Settings return links.
 The binding covers the signed-in member, browser session, directory and format
 version. Snapshots contain no credentials, grants or result rows. A restart,

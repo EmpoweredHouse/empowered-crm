@@ -377,7 +377,14 @@ defmodule CrmWeb.CoreComponents do
       <table class="w-full border-separate border-spacing-0 text-[13px] [&_tbody_tr:last-child>td]:border-b-0">
         <thead>
           <tr>
-            <th :for={col <- @col} class={[th_class(), col[:num] && "text-right"]}>
+            <th
+              :for={col <- @col}
+              aria-sort={
+                if @sorting && col[:sort] && @sorting.sort == col[:sort],
+                  do: if(@sorting.dir == "desc", do: "descending", else: "ascending")
+              }
+              class={[th_class(), col[:num] && "text-right"]}
+            >
               <button
                 :if={@sorting && @sorting[:event] && col[:sort]}
                 type="button"

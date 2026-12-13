@@ -178,6 +178,8 @@ defmodule CrmWeb.PeopleLive do
           draft={@draft}
           paused={@paused}
           issue={@issue}
+          search_error={@search_error}
+          lookup_error={@lookup_error}
           choices={@choices}
           companies={@companies}
           lookup={@lookup}
@@ -208,6 +210,7 @@ defmodule CrmWeb.PeopleLive do
           :if={@opts.picker}
           id="create-company-lookup"
           term={@lookup}
+          error={@lookup_error}
           page={@lookup_page}
           choices={@choices}
         />

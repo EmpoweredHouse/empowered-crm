@@ -149,6 +149,8 @@ defmodule CrmWeb.CompaniesLive do
           draft={@draft}
           paused={@paused}
           issue={@issue}
+          search_error={@search_error}
+          lookup_error={@lookup_error}
           choices={@choices}
           companies={@companies}
           lookup={@lookup}
