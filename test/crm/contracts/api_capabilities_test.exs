@@ -18,6 +18,7 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.restore_company", :command, %{company_id: "company-1"}),
         entry("crm.destroy_company", :command, %{company_id: "company-1"}),
         entry("crm.list_companies", :query, %{}),
+        entry("crm.page_companies", :query, %{}),
         entry("crm.search_companies", :query, %{term: "Air"}),
         entry("crm.find_company", :query, %{company_id: "company-1"}),
         entry("crm.add_person", :command, %{}),
