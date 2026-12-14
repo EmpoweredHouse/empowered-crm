@@ -342,13 +342,18 @@ def check_requests(record, compiled, folder):
     compiled_inputs = dict(compiled.get("queries", []))
     require(all(compiled_inputs.get(name) == sorted(params) for name, params in queries.items()),
             "candidate query input drift")
-    receipt = folder / digest(record)
-    mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
-        env=dict(os.environ, DECLARATION_COMMANDS=json.dumps(spec["commands"]),
-                 DECLARATION_QUERIES=json.dumps(queries),
-                 DECLARATION_REFUSALS=json.dumps(refusals),
-                 DECLARATION_RECEIPT=str(receipt)))
-    require(receipt.is_file(), "credentialed tests did not finish")
+    expected = [["success", spec["commands"], sorted(queries)]]
+    expected.extend([name, rule] for name, rules in refusals.items() for rule in rules)
+    with tempfile.TemporaryDirectory(dir=folder) as attempt:
+        receipt = Path(attempt).resolve() / "cases"
+        mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
+            env=dict(os.environ, DECLARATION_COMMANDS=json.dumps(spec["commands"]),
+                     DECLARATION_QUERIES=json.dumps(queries),
+                     DECLARATION_REFUSALS=json.dumps(refusals),
+                     DECLARATION_RECEIPT=str(receipt)))
+        require(receipt.is_file(), "credentialed tests did not finish")
+        actual = [json.loads(line) for line in receipt.read_text().splitlines()]
+        require(Counter(map(digest, actual)) == Counter(map(digest, expected)), "missing or duplicate credentialed case")
 
 
 def staged():
@@ -449,7 +454,91 @@ def implementation_changes(revision, candidate, registration):
             require(actual == expected, "registration drift")
 
 
+TOOLING_BASE = "f2ee9cc3c5a9f6885104e12d49703123f4f145da"
+TOOLING_CHECKS = {"trustedNext", "unittest", "proof", "precommit", "fixtures"}
+TOOLING = {
+    ".agents/skills/dispatch-milestone/SKILL.md": "M",
+    ".agents/skills/dispatch-milestone/commands.md": "A",
+    ".claude/skills/dispatch-milestone/SKILL.md": "M",
+    "docs/milestone-dispatch.md": "M",
+    "docs/milestone-dispatch/declarations.md": "M",
+    "scripts/declaration_api_test.exs": "M",
+    "scripts/declarations.py": "M",
+    "scripts/dispatchctl.py": "A",
+    "scripts/factory.py": "M",
+    "scripts/prove_declaration.py": "M",
+    "scripts/test_declarations.py": "M",
+    "scripts/test_dispatchctl.py": "A",
+}
+
+
+def tooling_changes(parent, candidate):
+    raw = subprocess.check_output(["git", "diff", "--raw", "--no-abbrev", "--no-renames",
+                                   "-z", parent, candidate, "--"]).decode().split("\0")
+    require(raw.pop() == "" and raw and len(raw) % 2 == 0, "missing tooling changes")
+    changes = {}
+    for header, path in zip(raw[::2], raw[1::2]):
+        old, new, before, after, status = header.removeprefix(":").split()
+        expected = TOOLING.get(path) if parent == TOOLING_BASE else "M"
+        require(path in TOOLING and status == expected and new == "100644"
+                and old == ("000000" if status == "A" else "100644"), "unexpected tooling change")
+        changes[path] = [old, new, before, after, status]
+    return changes
+
+
+def tooling_manifest(record):
+    base = assessment(record)
+    require(record["issue"] == "GRO-251" and record["milestone"] == "B1" and base == TOOLING_BASE
+            and record["events"][1]["changes"] == [], "wrong tooling assessment")
+    parent = base
+    ancestry = []
+    for build in record["events"]:
+        if build["stage"] != "build":
+            continue
+        sha = build["sha"]
+        require(build["contractBase"] == base and git("show", "-s", "--format=%P", sha) == parent,
+                "missing tooling build or wrong parent")
+        ancestry.append(dict(parent=parent, sha=sha, tree=git("rev-parse", sha + "^{tree}"),
+                             changes=tooling_changes(parent, sha)))
+        parent = sha
+    require(ancestry and parent == record["events"][-1]["sha"], "wrong tooling candidate")
+    changes = tooling_changes(base, parent)
+    require(changes.keys() == TOOLING.keys(), "incomplete tooling transition")
+    diff = subprocess.check_output(["git", "diff", "--binary", "--full-index", "--no-renames",
+                                    "--no-ext-diff", "--no-textconv", base, parent, "--"])
+    return dict(issue="GRO-251", milestone="B1", base=base, baseTree=git("rev-parse", base + "^{tree}"),
+                candidate=parent, ancestry=ancestry, allowlist=TOOLING, changes=changes,
+                diff=hashlib.sha256(diff).hexdigest(), protectedDiff=protected_diff(base, parent))
+
+
+def verify_tooling(record):
+    manifest = tooling_manifest(record)
+    path = Path(os.environ.get("GRO_251_MANIFEST", ""))
+    require(path.is_absolute() and path.is_file() and not path.resolve().is_relative_to(Path.cwd()),
+            "missing external tooling manifest")
+    proof = json.loads(path.read_text())
+    require(proof["authorized"] is True and proof["manifest"] == manifest
+            and proof["checks"].keys() == TOOLING_CHECKS
+            and all(type(v) is int and v == 0 for v in proof["checks"].values()),
+            "stale or unsuccessful tooling verification")
+    events = record["events"]
+    index = max(i for i, e in enumerate(events) if e["stage"] == "build")
+    sessions = {e["session"] for e in events[:index + 1] if "session" in e}
+    for offset, stage in enumerate(("review", "playtest"), 1):
+        require(index + offset < len(events), "missing independent tooling check")
+        event = events[index + offset]
+        require(event == proof[stage] and event["stage"] == stage and event["outcome"] == "pass"
+                and event["sha"] == manifest["candidate"] and filled(event["session"])
+                and event["session"] not in sessions and event.get("manifest") == digest(manifest)
+                and event.get("protectedDiff") == manifest["protectedDiff"]
+                and filled(event.get("fixtureReview")), "missing or stale independent tooling check")
+        sessions.add(event["session"])
+
+
 def normal_revision(record):
+    if record.get("issue") == "GRO-251":
+        verify_tooling(record)
+        return None
     base = assessment(record)
     events = record["events"]
     revision = next((e["sha"] for e in reversed(events) if e["stage"] == "contract_review"
@@ -513,6 +602,11 @@ def reviewed(record, previous, retained):
 
 def integrated(records, head):
     patches = [r for r in records if opted_in(r)]
+    tooling = [r for r in records if r.get("issue") == "GRO-251"]
+    if tooling:
+        require(len(tooling) == 1 and patches and not opted_in(tooling[0])
+                and tooling[0]["events"][-1]["stage"] != "decision",
+                "expected tooling transition after declarations")
     if not patches:
         return
     clean(head)
@@ -525,9 +619,13 @@ def integrated(records, head):
             continue
         candidate = record["events"][-1]["sha"]
         if git("merge-base", candidate, first) == candidate:
+            require(record["issue"] != "GRO-251", "missing earlier declaration evidence")
             continue
         require(git("merge-base", candidate, head) == candidate, "unrelated implementation candidate")
         revision = normal_revision(record)
+        if record["issue"] == "GRO-251":
+            require(not git("diff", "--name-only", candidate, head, "--", *TOOLING),
+                    "tooling changed after independent verification")
         if revision or protected_diff(assessment(record), candidate):
             changes.append(record)
             revisions[record["issue"]] = revision

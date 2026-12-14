@@ -59,6 +59,11 @@ and retry allocation if busy. Never share a writable dependency tree, build or d
 between workers. Serialize work on a reused checkout. Record a failed prerequisite once
 and assign one owner to restore it. Worker setup never replaces factory authorization.
 
+Use the [compact dispatch commands](../.agents/skills/dispatch-milestone/commands.md)
+for combined preflight and regression checks, scheduling, replay and resume. Evidence
+references only locate verified reports. Keep both independent checks, use a focused
+brief for each and record sanitized startup measurements when available.
+
 ### One integration worktree per milestone
 
 Use the resolved milestone code in lowercase for the branch, for example `milestone/a1`.

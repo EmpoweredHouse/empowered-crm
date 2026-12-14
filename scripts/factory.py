@@ -169,6 +169,36 @@ def check_records(spec, run, issues, candidate, records):
     require(seen == issues, "issue list differs from dispatch")
 
 
+def replay(spec, history, *, release=False):
+    result = next_stage(spec, history)
+    if release:
+        if result.get("patch"):
+            declarations.authorize_patch(history, result)
+        else:
+            authorize(result)
+            if result["base"] != result["contractBase"]:
+                run_checks()
+                authorize(result)
+        result["authorized"] = True
+    elif result["stage"] == "build":
+        result = {"stage": "build", "authorized": False, "base": result["base"],
+                  "contractBase": result["contractBase"], "candidate": result["candidate"],
+                  "action": "Run authorize in the clean worker checkout before dispatch."}
+    elif result["stage"] in ("review", "handoff") and declarations.opted_in(history):
+        declarations.verify_build(history, result["candidate"])
+    elif result["stage"] == "review":
+        # Check the submitted build against the same checkpoint before review.
+        start = next_stage(spec, {**history, "events": history["events"][:-1]})
+        authorize({**start, "candidate": result["candidate"]})
+        evidence = declarations.protected_diff(start["contractBase"], result["candidate"])
+        if evidence:
+            result["protectedDiff"] = evidence
+    elif history["flow"] == "milestone" and result["stage"] == "gate":
+        records = history["events"][-1]["records"]
+        declarations.integrated(records, result["candidate"])
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["validate", "next", "score", "authorize", "package", "declare", "apply", "seal"])
@@ -179,7 +209,10 @@ def main():
         result = {"valid": True}
         if args.command in ("next", "authorize", "package", "declare", "apply", "seal"):
             history = json.load(sys.stdin)
-            result = next_stage(spec, history)
+            if args.command in ("next", "authorize"):
+                result = replay(spec, history, release=args.command == "authorize")
+            else:
+                result = next_stage(spec, history)
             if args.command == "package":
                 require(result["stage"] == "scenarios" and args.files, "expected approved scope and --files")
                 result = declarations.package(history, args.files)
@@ -195,31 +228,6 @@ def main():
                     result = {"applied": result["patch"]}
                 else:
                     result = {"checkedTree": declarations.seal(history, result)}
-            elif args.command == "authorize":
-                if result.get("patch"):
-                    declarations.authorize_patch(history, result)
-                else:
-                    authorize(result)
-                    if result["base"] != result["contractBase"]:
-                        run_checks()
-                        authorize(result)
-                result["authorized"] = True
-            elif result["stage"] == "build":
-                result = {"stage": "build", "authorized": False, "base": result["base"],
-                          "contractBase": result["contractBase"], "candidate": result["candidate"],
-                          "action": "Run authorize in the clean worker checkout before dispatch."}
-            elif result["stage"] in ("review", "handoff") and declarations.opted_in(history):
-                declarations.verify_build(history, result["candidate"])
-            elif result["stage"] == "review":
-                # Check the submitted build against the same checkpoint before review.
-                start = next_stage(spec, {**history, "events": history["events"][:-1]})
-                authorize({**start, "candidate": result["candidate"]})
-                evidence = declarations.protected_diff(start["contractBase"], result["candidate"])
-                if evidence:
-                    result["protectedDiff"] = evidence
-            elif history["flow"] == "milestone" and result["stage"] == "gate":
-                records = history["events"][-1]["records"]
-                declarations.integrated(records, result["candidate"])
         elif args.command == "score":
             result = {"quality": score(spec, json.load(sys.stdin))}
         print(json.dumps(result, indent=2))
