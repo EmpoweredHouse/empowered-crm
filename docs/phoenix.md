@@ -934,3 +934,33 @@ takes precedence over an unknown value. Never entered and cleared values
 give unknown when needed. Confirmed zero remains zero. Refusals include no
 amount, source identity or breakdown. The [examples](../test/crm/metrics/formula_test.exs)
 exercise these rules against signed synthetic credentials.
+
+## Accepted orders
+
+On the destination company, use **Accepted orders** to look up the permanent
+register number. Choose the linked opportunity and enter the actual confirmation
+date. Add a row for each project or full-time position. Give each a stable,
+unique line ID, start date, rate, currency and duration. Projects use monthly
+rates and fixed months. Positions also allow daily rates or indefinite duration.
+Use spaces for thousands and a comma or point for up to six decimal places.
+Four months at EUR `20 000,50` yield EUR `80 002`. With one to three digits
+before a separator and exactly three after it, the rate could mean two things.
+For twenty thousand enter `20 000` or `20000`. For one and a half enter `1.50`
+or `1.5000`. Add a trailing zero to keep an exact fraction such as `1.2340`.
+Review the normalized amounts and annual plan revisions. Back preserves the
+draft, and each invalid field shows its own error. Check every line before
+attesting. Corrections replace every line and can transfer the order. Withdrawal
+is final. After a refusal or a change to the order, choose **Refresh order and
+keep draft**. Compare the latest revision and attribution with your draft,
+reconcile any intervening corrections, then review and confirm again. Refresh
+alone saves nothing. Drafts live only in the open panel and clear on loss of
+access or removal of the source.
+
+In **Settings → Organization metrics**, look up the start year before saving
+approved annual billable days. Source codes use `plan-YYYY` with an optional
+hyphen and one to eight revision digits. Keep names and free text out. There
+are no default days. To display the result, explicitly activate and enable a
+manual company money metric with key `abv` and the desired surfaces. Select
+its column in a shared company table. A formula reservation blocks manual
+display. Never convert that reservation or activate a rehearsal. See
+[reporting and recovery](reporting.md#accepted-orders-and-annualized-booking-value).

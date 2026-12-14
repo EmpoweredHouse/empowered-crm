@@ -4,6 +4,143 @@ defmodule Crm.DeclarationFixtures do
 
   @formula_reads ~w(crm.list_metrics crm.find_metric crm.list_companies crm.find_company crm.find_custom_field crm.list_company_custom_values)
   @spec requests(String.t(), String.t()) :: map()
+  def requests("confirm_booking", token) do
+    p = booking_order(token)
+    used = booking_confirmed(token)
+    other = account(token)
+    l = hd(Jason.decode!(p.lines_json)["lines"])
+
+    daily =
+      Map.merge(l, %{"basis" => "daily", "kind" => "ta_position", "benchmark_revision" => 2})
+
+    %{
+      success: p,
+      rejection: %{},
+      read_grants: booking_reads(),
+      refusals: %{
+        "booking_confirmation_required" => %{p | confirmed: false},
+        "booking_identity_available" => %{p | booking_id: used.booking_id},
+        "booking_source_valid" => %{p | company_id: other.company_id},
+        "booking_terms_valid" => %{p | lines_json: Jason.encode!(%{format: 1, lines: [l, l]})},
+        "booking_benchmark_current" => %{
+          p
+          | lines_json: Jason.encode!(%{format: 1, lines: [daily]})
+        }
+      }
+    }
+  end
+
+  def requests("correct_booking", token) do
+    p = booking_correction(booking_confirmed(token))
+    stale = booking_correction(booking_confirmed(token))
+
+    for action <- ["crm.delete_company", "crm.restore_company"] do
+      accepted(command(token, action, %{company_id: stale.company_id}, Ecto.UUID.generate()))
+    end
+
+    %{
+      success: p,
+      rejection: %{},
+      read_grants: booking_reads(),
+      refusals: %{
+        "booking_revision_current" => %{p | expected_revision: 0},
+        "booking_versions_current" => %{stale | expected_company_version: 3}
+      }
+    }
+  end
+
+  def requests("withdraw_booking", token) do
+    p = booking_withdrawal(booking_confirmed(token))
+    prior = booking_withdrawal(booking_confirmed(token))
+    accepted(command(token, "crm.withdraw_booking", prior, Ecto.UUID.generate()))
+
+    %{
+      success: p,
+      rejection: %{},
+      read_grants: booking_reads() -- ["crm.find_booking_day_benchmark"],
+      refusals: %{"booking_is_confirmed" => %{prior | expected_revision: 2}}
+    }
+  end
+
+  def requests("set_booking_day_benchmark", _) do
+    p = %{
+      benchmark_id: "2026",
+      expected_revision: 0,
+      annual_days: 227,
+      source_code: "plan-2026",
+      confirmed: true
+    }
+
+    seed = %{p | benchmark_id: "2025", source_code: "plan-2025"}
+
+    token =
+      EhosContract.Auth.Testing.credential(
+        "planner",
+        ~w(crm.set_booking_day_benchmark crm.find_booking_day_benchmark)
+      )
+
+    accepted(command(token, "crm.set_booking_day_benchmark", seed, Ecto.UUID.generate()))
+
+    %{
+      success: p,
+      rejection: %{},
+      read_grants: ["crm.find_booking_day_benchmark"],
+      refusals: %{
+        "booking_benchmark_valid" => %{p | annual_days: 366},
+        "booking_benchmark_revision_current" => seed
+      }
+    }
+  end
+
+  def requests("find_booking_day_benchmark", _),
+    do: %{
+      success: %{benchmark_id: "2026"},
+      expected: %{"benchmark_id" => "2026", "annual_days" => 227, "revision" => 1}
+    }
+
+  def requests("find_booking", token) do
+    p = booking_confirmed(token)
+
+    %{
+      success: %{booking_id: p.booking_id},
+      read_grants: booking_directory(),
+      expected: %{
+        "booking_id" => p.booking_id,
+        "revision" => 1,
+        "lines_json" => p.lines_json,
+        "status" => "confirmed"
+      }
+    }
+  end
+
+  def requests("find_company_abv", token) do
+    a = enabled_metric(%{key: "abv"})
+    manager = EhosContract.Auth.Testing.credential("manager", ["crm.set_reporting_currency"])
+
+    accepted(
+      command(
+        manager,
+        "crm.set_reporting_currency",
+        %{reporting_id: "organization", expected_revision: 0, currency_code: "PLN"},
+        Ecto.UUID.generate()
+      )
+    )
+
+    p = booking_confirmed(token)
+
+    %{
+      success: %{company_id: p.company_id, surface: "detail"},
+      read_grants:
+        booking_reads() ++ ~w(crm.find_reporting_currency crm.list_metrics crm.find_metric),
+      expected: %{
+        "company_id" => p.company_id,
+        "metric_id" => a.metric_id,
+        "state" => "known",
+        "total_micros" => 80_000_000_000
+      }
+    }
+  end
+
   def requests("set_reporting_currency", _) do
     choice = %{reporting_id: "organization", expected_revision: 0, currency_code: "PLN"}
 
@@ -979,4 +1116,59 @@ defmodule Crm.DeclarationFixtures do
 
   defp revision(token, params),
     do: row(query(token, "crm.find_company_main_contact", params))["revision"]
+
+  defp booking_directory,
+    do: ~w(crm.list_companies crm.find_company crm.list_opportunities crm.find_opportunity)
+
+  defp booking_reads,
+    do: booking_directory() ++ ~w(crm.find_booking crm.find_booking_day_benchmark)
+
+  defp booking_order(token) do
+    id = account(token).company_id
+    opportunity = create(token, "crm.create_opportunity", %{company_id: id}, "opportunity_id")
+
+    line = %{
+      line_id: "p",
+      kind: "fixed_project",
+      basis: "monthly",
+      term: "fixed",
+      months: 4,
+      amount_micros: 20_000_000_000,
+      currency_code: "PLN",
+      starts_on: "2026-11-01"
+    }
+
+    %{
+      booking_id: Ecto.UUID.generate(),
+      company_id: id,
+      opportunity_id: opportunity,
+      expected_revision: 0,
+      expected_company_version: 1,
+      expected_opportunity_version: 1,
+      confirmed: true,
+      effective_date: "2026-10-28",
+      lines_json: Jason.encode!(%{format: 1, lines: [line]})
+    }
+  end
+
+  defp booking_confirmed(token) do
+    p = booking_order(token)
+    accepted(command(token, "crm.confirm_booking", p, Ecto.UUID.generate()))
+    p
+  end
+
+  defp booking_correction(p),
+    do:
+      Map.merge(p, %{
+        expected_revision: 1,
+        expected_prior_company_version: 1,
+        expected_prior_opportunity_version: 1,
+        reason: "terms"
+      })
+
+  defp booking_withdrawal(p),
+    do:
+      p
+      |> Map.drop([:effective_date, :lines_json])
+      |> Map.merge(%{expected_revision: 1, reason: "cancelled"})
 end

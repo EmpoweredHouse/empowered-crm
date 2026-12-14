@@ -213,18 +213,14 @@ defmodule Crm.CustomValues.Store do
 
     if CustomValues.allowed?(actor, kind, mode) and CustomValues.valid_input?(kind, mode, input) and
          CustomFields.Rules.id?(p.field_id) do
-      {:ok, result} =
-        repo().transaction(fn ->
-          :ok = EhosContract.Store.lock(repo())
-          field = CustomFields.definition(p.field_id)
+      Crm.ReadModels.consistent(fn ->
+        field = CustomFields.definition(p.field_id)
 
-          if ready?(kind) and field != nil and field["record_kind"] == to_string(kind) and
-               (mode == :history or field["status"] == "active"),
-             do: fetch(kind, mode, p, module, field),
-             else: []
-        end)
-
-      result
+        if ready?(kind) and field != nil and field["record_kind"] == to_string(kind) and
+             (mode == :history or field["status"] == "active"),
+           do: fetch(kind, mode, p, module, field),
+           else: []
+      end)
     else
       []
     end

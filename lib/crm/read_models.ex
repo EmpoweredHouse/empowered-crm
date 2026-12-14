@@ -30,6 +30,30 @@ defmodule Crm.ReadModels do
   @doc "The repo the engine and the read models write through."
   def repo, do: EhosContract.Config.fetch!(:repo)
 
+  @doc "Keep nested queries on one database snapshot without blocking appenders."
+  @spec consistent((-> result)) :: result when result: term()
+  def consistent(read) do
+    if repo().in_transaction?() or sandbox_transaction?() do
+      read.()
+    else
+      {:ok, result} =
+        repo().transaction(fn ->
+          repo().query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+          read.()
+        end)
+
+      result
+    end
+  end
+
+  # Sandbox rollback tests already own a transaction. Committed race tests use
+  # the same pool with sandbox: false and need the production isolation level.
+  defp sandbox_transaction? do
+    repo().config()[:pool] == Ecto.Adapters.SQL.Sandbox and
+      DBConnection.status(Ecto.Adapter.lookup_meta(repo()).pid, pool: DBConnection.Ownership) ==
+        :transaction
+  end
+
   @doc "Writes `row`, a map of the read model's fields, over whatever its key held."
   @spec put(t(), map()) :: :ok
   def put(%__MODULE__{} = t, row) do

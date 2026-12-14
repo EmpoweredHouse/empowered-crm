@@ -21,15 +21,33 @@ defmodule CrmWeb.RecordValues do
            ),
          true <- Crm.WorkspaceViews.Definition.directory?(actor, a.kind),
          true <- a.kind != :person or Crm.WorkspaceViews.Definition.directory?(actor, :company) do
-      for f <- fields,
-          not String.starts_with?(f.field_id, "metric:"),
-          row <- current(actor, a.kind, ids, f.field_id),
-          into: %{},
-          do: {{f.field_id, Map.fetch!(row, key)}, display(row, f)}
+      custom =
+        for f <- fields,
+            not String.starts_with?(f.field_id, "metric:"),
+            row <- current(actor, a.kind, ids, f.field_id),
+            into: %{},
+            do: {{f.field_id, Map.fetch!(row, key)}, display(row, f)}
+
+      Map.merge(custom, booking_cells(actor, a.kind, fields, rows))
     else
       _ -> %{}
     end
   end
+
+  defp booking_cells(actor, :company, fields, rows) do
+    for %{abv: true, field_id: "metric:" <> id = key} <- fields,
+        company <- rows,
+        %{metric_id: ^id} = r <- [
+          Call.row(actor, "crm.find_company_abv", %{
+            company_id: company.company_id,
+            surface: "table"
+          })
+        ],
+        into: %{},
+        do: {{key, company.company_id}, CrmWeb.BookingPanel.label(r)}
+  end
+
+  defp booking_cells(_, _, _, _), do: %{}
 
   @spec load(map(), map()) :: map() | nil
   def load(a, opts) do

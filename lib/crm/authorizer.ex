@@ -11,6 +11,16 @@ defmodule Crm.Authorizer do
   @values Crm.CustomValues.actions()
   @impl true
   @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
+  def authorize(actor, %{contract: Crm.Contracts.Bookings} = r) do
+    if Crm.Bookings.allowed?(actor, r.capability),
+      do: Auth.authorize(actor, r),
+      else:
+        Auth.authorize(
+          %{actor | capabilities: MapSet.delete(actor.capabilities, r.capability)},
+          r
+        )
+  end
+
   def authorize(actor, %{capability: name}) when name in @values do
     {kind, op} = Crm.CustomValues.action(name)
     if Crm.CustomValues.allowed?(actor, kind, op), do: :ok, else: {:error, :missing_capability}

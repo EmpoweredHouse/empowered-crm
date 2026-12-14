@@ -4,6 +4,8 @@ defmodule CrmWeb.Live.DirectoryList do
   import Phoenix.Component
   import Phoenix.LiveView
 
+  alias Crm.Bookings.Abv
+
   alias CrmWeb.{
     ContractCall,
     Directory,
@@ -28,6 +30,7 @@ defmodule CrmWeb.Live.DirectoryList do
       base: path,
       custom_columns: [],
       value_cells: %{},
+      booking_cut: nil,
       shared: nil,
       submission: nil,
       shared_error: false,
@@ -86,8 +89,7 @@ defmodule CrmWeb.Live.DirectoryList do
          {:ok, c} <- SavedDirectory.resolve(a, data, params),
          true <- WorkspaceDirectory.current?(a, c),
          {:ok, custom} <- WorkspaceDirectory.columns(a, c),
-         {:ok, page} <- Directory.load(a.session, actor, c),
-         cells = CrmWeb.RecordValues.cells(a, custom, page.rows),
+         {:ok, page, cells, cut} <- page_with_cells(a, c, custom),
          {:ok, ^custom} <- WorkspaceDirectory.columns(a, c),
          true <- WorkspaceDirectory.current?(a, c),
          true <- SavedDirectory.current?(a) do
@@ -97,6 +99,7 @@ defmodule CrmWeb.Live.DirectoryList do
       |> assign(
         custom_columns: custom,
         value_cells: cells,
+        booking_cut: cut,
         shared: if(c.workspace, do: WorkspaceDirectory.menu(%{a | custom_columns: custom}, 1)),
         submission: nil,
         shared_error: false,
@@ -112,11 +115,38 @@ defmodule CrmWeb.Live.DirectoryList do
       )
       |> socket.view.preview(params["preview"])
       |> confirm_viewer(actor)
+      |> restart_url(c.page)
     else
       :repair -> paused_menu(socket, data.selected)
       _ -> paused_menu(socket, nil)
     end
   end
+
+  defp page_with_cells(a, c, custom) do
+    if Enum.any?(custom, &Map.get(&1, :abv, false)) and
+         Crm.Bookings.allowed?(a.actor, "crm.find_company_abv") do
+      {result, cut} =
+        Abv.page(a.actor, a.booking_cut, fn changed ->
+          read_cells(a, if(changed, do: %{c | page: 1}, else: c), custom)
+        end)
+
+      with {:ok, page, cells} <- result, do: {:ok, page, cells, cut}
+    else
+      with {:ok, page, cells} <- read_cells(a, c, custom), do: {:ok, page, cells, nil}
+    end
+  end
+
+  defp read_cells(a, c, custom) do
+    with {:ok, page} <- Directory.load(a.session, a.actor, c) do
+      {:ok, page, CrmWeb.RecordValues.cells(a, custom, page.rows)}
+    end
+  end
+
+  defp restart_url(%{assigns: %{paused: false, controls: %{page: 1} = c}} = socket, page)
+       when page > 1,
+       do: patch(socket, c)
+
+  defp restart_url(socket, _), do: socket
 
   defp confirm_viewer(socket, actor) do
     if fresh(socket) == {:ok, actor}, do: socket, else: pause(socket)
@@ -177,6 +207,7 @@ defmodule CrmWeb.Live.DirectoryList do
       lookup_error: false,
       custom_columns: [],
       value_cells: %{},
+      booking_cut: nil,
       rows: [],
       calendar: nil,
       more: false,
@@ -198,12 +229,20 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp schedule_check, do: Process.send_after(self(), :directory_access, :timer.seconds(30))
 
+  defp check(:directory_access, %{assigns: %{booking_cut: cut}} = socket) when not is_nil(cut) do
+    schedule_check()
+    {:halt, reload(socket)}
+  end
+
   defp check(:directory_access, socket) do
     schedule_check()
     {:halt, if(valid?(socket), do: refresh_shared(socket), else: invalidate(socket))}
   end
 
   defp check(_, socket), do: {:cont, socket}
+
+  defp refresh_shared(%{assigns: %{booking_cut: cut}} = socket) when not is_nil(cut),
+    do: reload(socket)
 
   defp refresh_shared(%{assigns: %{shared: nil}} = socket), do: socket
 
@@ -223,7 +262,19 @@ defmodule CrmWeb.Live.DirectoryList do
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
   end
 
-  defp event(
+  defp event(event, params, socket) do
+    a = socket.assigns
+
+    cond do
+      a.booking_cut != nil and fresh(socket) != {:ok, a.actor} -> {:halt, pause(socket)}
+      a.booking_cut != nil and Abv.stale?(a.actor, a.booking_cut) -> {:halt, reload(socket)}
+      true -> route(event, params, socket)
+    end
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> {:halt, pause(socket)}
+  end
+
+  defp route(
          "directory-default",
          _,
          %{assigns: %{paused: true, saved: %{temporary: false} = saved}} = socket
@@ -232,32 +283,32 @@ defmodule CrmWeb.Live.DirectoryList do
      socket |> assign(saved: %{saved | temporary: true}) |> push_patch(to: socket.assigns.base)}
   end
 
-  defp event("directory-default", _, socket), do: {:halt, socket}
+  defp route("directory-default", _, socket), do: {:halt, socket}
 
-  defp event("directory-retry", _, %{assigns: %{saved: %{temporary: true}}} = socket) do
+  defp route("directory-retry", _, %{assigns: %{saved: %{temporary: true}}} = socket) do
     {:halt, socket |> assign(saved: nil) |> push_patch(to: socket.assigns.base)}
   end
 
-  defp event(
+  defp route(
          "directory-reset",
          _,
          %{assigns: %{paused: true, request: {:ok, %{"view" => _}}}} = socket
        ),
        do: {:halt, push_patch(socket, to: socket.assigns.base)}
 
-  defp event("directory-reset", _, %{assigns: %{controls: %{workspace: %{}}}} = socket),
+  defp route("directory-reset", _, %{assigns: %{controls: %{workspace: %{}}}} = socket),
     do: {:halt, push_patch(socket, to: socket.assigns.base)}
 
-  defp event("directory-reset", _, %{assigns: %{saved: %{selected: id}}} = socket)
+  defp route("directory-reset", _, %{assigns: %{saved: %{selected: id}}} = socket)
        when is_binary(id),
        do: event("views:all", %{}, socket)
 
-  defp event("directory-reset", _, socket),
+  defp route("directory-reset", _, socket),
     do: {:halt, push_patch(socket, to: socket.assigns.base)}
 
-  defp event("directory-retry", _, socket), do: {:halt, reload(socket)}
+  defp route("directory-retry", _, socket), do: {:halt, reload(socket)}
 
-  defp event(event, params, socket) do
+  defp route(event, params, socket) do
     if valid?(socket), do: dispatch(event, params, socket), else: {:halt, invalidate(socket)}
   end
 
