@@ -934,3 +934,24 @@ takes precedence over an unknown value. Never entered and cleared values
 give unknown when needed. Confirmed zero remains zero. Refusals include no
 amount, source identity or breakdown. The [examples](../test/crm/metrics/formula_test.exs)
 exercise these rules against signed synthetic credentials.
+
+## Accepted orders
+
+On the destination company, use **Accepted orders** to look up the permanent
+register number. Choose the linked opportunity and enter the actual confirmation
+date. Each space-separated line has a stable line ID, type, ISO start date,
+rate basis, amount, currency and contracted months. For a synthetic project,
+`p1 fixed_project 2026-11-01 monthly 20000 EUR 4` yields EUR 80,000.
+A full-time position can use `ta_position`, a daily rate and `indefinite`
+in place of months. Review all positions and benchmark revisions before
+attesting. Corrections replace every line and can transfer the order. Withdrawal
+is final. After a stale submission look up the number again.
+
+In **Settings → Organization metrics**, look up the start year before saving
+approved annual billable days. Source codes use `plan-YYYY` with an optional
+hyphen and one to eight revision digits. Keep names and free text out. There
+are no default days. To display the result, explicitly activate and enable a
+manual company money metric with key `abv` and the desired surfaces. Select
+its column in a shared company table. A formula reservation blocks manual
+display. Never convert that reservation or activate a rehearsal. See
+[reporting and recovery](reporting.md#accepted-orders-and-annualized-booking-value).

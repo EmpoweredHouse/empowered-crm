@@ -222,6 +222,7 @@ defmodule Crm.Domain do
   subject(:company_account_context, "Company account context")
   subject(:company_custom_values, "Company custom values")
   subject(:opportunity_custom_values, "Opportunity custom values")
+  subject(:booking_evidence, "Booking revision evidence")
   subject(:workspace_member, "Workspace member")
   subject(:correspondent, "Correspondent")
 

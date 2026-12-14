@@ -230,6 +230,12 @@ defmodule CrmWeb.MetricsPanel do
     <section id={@id} class="mx-auto w-full max-w-5xl min-w-0 overflow-y-auto p-4 md:p-8">
       <.link href="/settings/accounts" class="text-fg-secondary">Settings</.link>
       <h1 class="mt-2 text-xl font-semibold">Organization metrics</h1>
+      <.live_component
+        module={CrmWeb.BookingPanel}
+        id="annual-plans"
+        session={@session}
+        company={nil}
+      />
       <p :if={!@s}>
         To open metrics, request formula lookup or a metric administration action, both metric reads, and list and lookup access to companies or opportunities.
       </p>

@@ -280,6 +280,13 @@ defmodule CrmWeb.CompanyLive do
             </:field>
           </.fields>
 
+          <.live_component
+            :if={!@deleted}
+            module={CrmWeb.BookingPanel}
+            id="company-orders"
+            session={@session}
+            company={@company_id}
+          />
           <AccountContext.panel :if={!@deleted} account={@account} message={@account_message} />
 
           <.related id="company-people-section" label="People" count={length(@people)}>

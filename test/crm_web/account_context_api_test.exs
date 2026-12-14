@@ -286,7 +286,15 @@ defmodule CrmWeb.AccountContextApiTest do
 
     assert job.args["effect"] == "crm.companies:effect:erase_destroyed_account_context"
     assert job.args["event_id"] == List.last(events(id)).id
-    assert %{success: 2} = Oban.drain_queue(queue: :events)
+
+    assert Repo.exists?(
+             from j in Oban.Job,
+               where:
+                 j.args["effect"] == "crm.bookings:effect:erase_destroyed_booking_evidence" and
+                   j.args["event_id"] == ^job.args["event_id"]
+           )
+
+    assert %{success: 3, failure: 0} = Oban.drain_queue(queue: :events)
     refute key?(id)
     before = count()
     assert EffectJob.perform(job) == :ok

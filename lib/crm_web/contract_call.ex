@@ -51,6 +51,10 @@ defmodule CrmWeb.ContractCall do
   # EHOS checks the actor and command but returns the first receipt regardless of new fields.
   defp same_target?(%{duplicate: false}, _name, _params), do: true
 
+  @booking_writes Crm.Bookings.writes()
+  defp same_target?(receipt, name, params) when name in @booking_writes,
+    do: Crm.Bookings.matches?(receipt.command_id, name, params)
+
   defp same_target?(receipt, name, params) do
     Enum.all?(receipt.identity, fn {field, id} -> Map.get(params, to_string(field), id) == id end) and
       same_record?(name, receipt.events, params)

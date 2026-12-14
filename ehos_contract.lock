@@ -118,6 +118,59 @@
         attachment_id: [type: :id]
       ]
     },
+    "crm.bookings.booking_confirmed" => %{
+      1 => [
+        booking_id: [type: :id],
+        company_id: [type: :id],
+        company_version: [type: :integer],
+        evidence_json: [type: :string, personal: :subject_id],
+        opportunity_id: [type: :id],
+        opportunity_version: [type: :integer],
+        revision: [type: :integer],
+        rule_version: [type: :integer],
+        subject_id: [type: :id, subject: :booking_evidence]
+      ]
+    },
+    "crm.bookings.booking_corrected" => %{
+      1 => [
+        booking_id: [type: :id],
+        company_id: [type: :id],
+        company_version: [type: :integer],
+        evidence_json: [type: :string, personal: :subject_id],
+        opportunity_id: [type: :id],
+        opportunity_version: [type: :integer],
+        previous_revision: [type: :integer],
+        prior_company_version: [type: :integer],
+        prior_opportunity_version: [type: :integer],
+        reason: [type: {:enum, [:attribution, :benchmark, :terms]}],
+        revision: [type: :integer],
+        rule_version: [type: :integer],
+        subject_id: [type: :id, subject: :booking_evidence]
+      ]
+    },
+    "crm.bookings.booking_day_benchmark_set" => %{
+      1 => [
+        annual_days: [type: :integer],
+        benchmark_id: [type: :id],
+        from: [type: :date],
+        revision: [type: :integer],
+        source_code: [type: :string],
+        through: [type: :date],
+        unit: [type: {:enum, [:day]}]
+      ]
+    },
+    "crm.bookings.booking_withdrawn" => %{
+      1 => [
+        booking_id: [type: :id],
+        company_id: [type: :id],
+        company_version: [type: :integer],
+        opportunity_id: [type: :id],
+        opportunity_version: [type: :integer],
+        previous_revision: [type: :integer],
+        reason: [type: {:enum, [:cancelled, :duplicate, :error]}],
+        revision: [type: :integer]
+      ]
+    },
     "crm.calendar.linked" => %{
       1 => [
         calendar_event_id: [type: :id],

@@ -28,6 +28,7 @@ defmodule CrmWeb.Live.DirectoryList do
       base: path,
       custom_columns: [],
       value_cells: %{},
+      booking_cut: nil,
       shared: nil,
       submission: nil,
       shared_error: false,
@@ -86,8 +87,7 @@ defmodule CrmWeb.Live.DirectoryList do
          {:ok, c} <- SavedDirectory.resolve(a, data, params),
          true <- WorkspaceDirectory.current?(a, c),
          {:ok, custom} <- WorkspaceDirectory.columns(a, c),
-         {:ok, page} <- Directory.load(a.session, actor, c),
-         cells = CrmWeb.RecordValues.cells(a, custom, page.rows),
+         {:ok, page, cells, cut} <- page_with_cells(a, c, custom),
          {:ok, ^custom} <- WorkspaceDirectory.columns(a, c),
          true <- WorkspaceDirectory.current?(a, c),
          true <- SavedDirectory.current?(a) do
@@ -97,6 +97,7 @@ defmodule CrmWeb.Live.DirectoryList do
       |> assign(
         custom_columns: custom,
         value_cells: cells,
+        booking_cut: cut,
         shared: if(c.workspace, do: WorkspaceDirectory.menu(%{a | custom_columns: custom}, 1)),
         submission: nil,
         shared_error: false,
@@ -115,6 +116,29 @@ defmodule CrmWeb.Live.DirectoryList do
     else
       :repair -> paused_menu(socket, data.selected)
       _ -> paused_menu(socket, nil)
+    end
+  end
+
+  # Hold the append lock across membership, policy and the entire visible ABV column.
+  defp page_with_cells(a, c, custom) do
+    if Enum.any?(custom, &Map.get(&1, :abv, false)) and
+         Crm.Bookings.allowed?(a.actor, "crm.find_company_abv") do
+      Crm.Bookings.locked(fn ->
+        cut = Crm.Bookings.cut()
+
+        cond do
+          c.page > 1 and a.booking_cut != nil and cut != a.booking_cut -> :invalid
+          true -> read_cells(a, c, custom, cut)
+        end
+      end)
+    else
+      read_cells(a, c, custom, nil)
+    end
+  end
+
+  defp read_cells(a, c, custom, cut) do
+    with {:ok, page} <- Directory.load(a.session, a.actor, c) do
+      {:ok, page, CrmWeb.RecordValues.cells(a, custom, page.rows), cut}
     end
   end
 
@@ -177,6 +201,7 @@ defmodule CrmWeb.Live.DirectoryList do
       lookup_error: false,
       custom_columns: [],
       value_cells: %{},
+      booking_cut: nil,
       rows: [],
       calendar: nil,
       more: false,
@@ -206,6 +231,9 @@ defmodule CrmWeb.Live.DirectoryList do
   defp check(_, socket), do: {:cont, socket}
 
   defp refresh_shared(%{assigns: %{shared: nil}} = socket), do: socket
+
+  defp refresh_shared(%{assigns: %{booking_cut: cut}} = socket) when not is_nil(cut),
+    do: reload(socket)
 
   defp refresh_shared(socket) do
     a = socket.assigns
@@ -272,7 +300,8 @@ defmodule CrmWeb.Live.DirectoryList do
   defp valid?(socket) do
     a = socket.assigns
 
-    fresh(socket) == {:ok, a.actor} and
+    (is_nil(a.booking_cut) or Crm.Bookings.cut() == a.booking_cut) and
+      fresh(socket) == {:ok, a.actor} and
       (is_nil(a.saved) or SavedDirectory.current?(a)) and (a.paused or current?(a, a.actor))
   rescue
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> false

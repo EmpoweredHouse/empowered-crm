@@ -65,3 +65,56 @@ uses the previous observation ID and the new digest for idempotency. The
 [migration](../priv/repo/migrations/20261214160000_order_ecb_fetches.exs)
 preserves existing observations and removes digest uniqueness. Once a digest
 recurs, restoring that constraint fails safely. Roll forward in that case.
+
+## Accepted orders and annualized booking value
+
+[The booking contract](../lib/crm/contracts/bookings.ex) defines the permanent
+source number, exact terms, access and arithmetic. Confirm an order only when the
+organization has agreed on a register and can supply its unique nonpersonal
+number. There is no import, generated order number or historical backfill.
+Existing opportunities start with no orders. The open forecast and annual
+revenue stay independent. A confirmation remains eligible after delivery ends.
+
+[Company entry and plan review](phoenix.md#accepted-orders) use separate
+permissions. A missing annual plan is recorded as revision zero. Adding a plan
+later leaves that order incomplete until a reviewed correction. A local quote
+correction can change the current reporting result. A new annual plan alone
+cannot change an existing order. The server pins the observation, policy,
+metric and source versions at the calculation cut. A changed cut invalidates
+the open ABV page. Reopen it before comparing pages.
+
+Unknown means no eligible orders. A confirmed zero is known. Incomplete means
+an input or exact arithmetic is missing. Unavailable means the reader, source,
+link or evidence cannot be verified. Only a known result includes a total.
+Trash hides the order. Restore both sources and review the link again. Editing
+a link leaves attribution in place until an explicit correction or withdrawal.
+Permanent destruction of a current opportunity can leave the company result
+unavailable permanently. Neither an earlier revision nor a new number repairs it.
+
+### Booking recovery
+
+Pause writes, readers and workers before recovery. Apply the additive migration
+before starting the new release. Preserve the event log, vault keys and erasure
+records together. Recover subsequent erasures before serving restored backups.
+Rebuild the booking register and annual benchmark subscriptions through EHOS in
+event order, after the source and reporting projections are current. No rebuild
+contacts a register or fetches exchange rates. Verify both subscriptions are
+running, compare the highest revision and source ownership with each stream,
+and verify each benchmark against its recorded year and revision.
+
+Check failed and discarded effect jobs against every destruction event. Requeue
+failed deliveries through Oban. For each affected original revision require an
+erasure marker, no subject key and no sealed projection payload. A missing key
+alone is insufficient. Verify unaffected replacements still open and erased heads
+stay reserved. Keep reads closed on discrepancies. Never regenerate a key or
+edit projected rows. [Committed race and replay checks](../integration/bookings_race_test.exs)
+require a fresh disposable test partition beginning with `gro72race`.
+
+### Decisions
+
+Each accepted replacement owns a separate evidence key. Sharing the original
+key would erase a valid transfer when its first company is destroyed. Looking
+up only the latest attribution would leave old evidence readable. The register
+retains immutable ownership metadata for each revision and resolves the highest
+revision against the event stream even when its payload is gone. Encrypted
+superseded and withdrawn evidence can persist indefinitely until erasure.
