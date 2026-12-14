@@ -2,6 +2,110 @@ defmodule CrmWeb.FormulaPanel do
   @moduledoc "Rule editing and review for synthetic examples."
   use CrmWeb, :html
   alias CrmWeb.Live.FormulaEditor, as: Editor
+  @spec advice(map()) :: Phoenix.LiveView.Rendered.t()
+  def advice(assigns) do
+    ~H"""
+    <section
+      aria-labelledby="advice-title"
+      class="min-w-0 space-y-3 rounded-md border border-border p-3"
+    >
+      <h4 id="advice-title" class="font-semibold">Optional draft assistance · EUR monthly rules</h4>
+      <p class="text-sm">
+        OpenRouter · Azure GPT-6.1 Terra. Off unless provisioned. Only the displayed request leaves CRM. Manual tests stay local.
+      </p>
+      <form
+        :if={!@a}
+        id="ask-advice"
+        phx-submit="ask_advice"
+        phx-target={@target}
+        class="min-w-0 space-y-3"
+      >
+        <input type="hidden" name="submission" value={@s.key} />
+        <fieldset class="min-w-0 space-y-2">
+          <legend>Describe the rule</legend>
+          <label
+            :for={{_, label} <- Crm.Metrics.Proposal.rules(@s.selected.definition.key)}
+            class="flex items-start gap-2"
+          >
+            <input type="radio" name="description" value={label} required />{label}
+          </label>
+        </fieldset>
+        <div
+          :if={@s.selected.definition.key not in ~w(abv arr)}
+          class="grid min-w-0 gap-2 sm:grid-cols-2"
+        >
+          <label :for={{name, unit} <- [{"rate", "EUR/month"}, {"months", "month"}]} class="min-w-0">
+            Approve {name} · {unit}
+            <select name={name} class="select block w-full min-w-0">
+              <option value="">Synthetic constant</option>
+              <option
+                :for={{token, source} <- @choices}
+                :if={source.binding["unit"] == unit}
+                value={token}
+              >
+                {source.name}
+              </option>
+            </select>
+          </label>
+          <p class="text-sm">For annual rules leave months as a synthetic constant.</p>
+        </div>
+        <button class="btn btn-sm">Preview request</button>
+      </form>
+      <div :if={@a} class="min-w-0 space-y-2" aria-live="polite">
+        <div :if={@a.phase == :preview}>
+          <p>Exact request body · confirm once to send</p>
+          <pre
+            id="outbound"
+            class="my-2 max-h-64 overflow-auto text-xs break-all whitespace-pre-wrap"
+            tabindex="0"
+          >{@a.body}</pre>
+          <button
+            class="btn btn-primary"
+            id="confirm-advice"
+            phx-click="confirm_advice"
+            phx-value-token={@a.token}
+            phx-target={@target}
+          >Confirm and send</button>
+        </div>
+        <p :if={@a.phase == :waiting} role="status">Waiting for a suggestion…</p>
+        <.proposal :if={@a.phase == :proposal} a={@a} f={@a.fields} target={@target} />
+        <button class="btn btn-sm" phx-click="cancel_advice" phx-target={@target}>Cancel</button>
+      </div>
+    </section>
+    """
+  end
+
+  defp proposal(assigns) do
+    ~H"""
+    <form id="proposal" phx-submit="copy_advice" phx-target={@target} class="min-w-0 space-y-3">
+      <input type="hidden" name="token" value={@a.token} />
+      <h5 class="font-semibold">Suggested rule · unsaved</h5>
+      <p class="break-words">{rule(@f, "r")}</p>
+      <p>{@a.question}</p>
+      <.entry
+        :for={
+          {path, %{"choice" => "constant"} = node} <-
+            Enum.filter(@f.nodes, fn {_, n} -> n["choice"] == "constant" end)
+        }
+        label={"#{position(path)} · #{node["unit"]}"}
+        name={"proposal[nodes][#{path}][value]"}
+        value={node["value"]}
+      />
+      <fieldset :for={{c, i} <- Enum.with_index(@f.cases)} class="min-w-0">
+        <legend>Synthetic case {i + 1}</legend>
+        <.example
+          f={@f}
+          c={c}
+          prefix={"proposal[cases][#{i}]"}
+          bindings={Editor.bindings(@f)}
+          expected
+        />
+      </fieldset>
+      <p>Copy replaces unsaved edits and clears previous tests. It does not save or activate.</p>
+      <button class="btn btn-primary">Copy to draft</button>
+    </form>
+    """
+  end
 
   def editor(assigns) do
     formula = assigns.s.formula

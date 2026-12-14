@@ -863,6 +863,25 @@ The [policy tests](../test/crm_web/formula_policy_test.exs) cover both archive
 orderings, replacement and replay. Record lifecycle revision zero corresponds
 to evaluator generation one, with each transition advancing the generation.
 
+### Optional formula suggestions
+
+In a current unsaved money formula, select a monthly EUR rule and optionally
+approve fields for the rate and contract months. Annual rules use a fixed year.
+ABV and ARR use synthetic inputs only. Preview shows the exact JSON body.
+Only fixed phrases and typed aliases enter the prompt. Field names and IDs,
+manual edits, values, records, history and existing examples stay local.
+
+Confirm once to request a suggestion. Cancel or edit to discard it. A request
+already sent may finish. After 15 seconds the editor ignores late results.
+A changed session, source or revision invalidates the suggestion. Retry with
+a new preview. The [proposal](../lib/crm/metrics/proposal.ex) accepts one
+bounded multiplication, a synthetic case and a question from a fixed list.
+Review the separate suggestion and edit its constants and expected results
+together. Copy checks the manual review rules again, replaces unsaved edits
+and clears prior trials and tests. Run tests again before saving. Activation
+and enablement retain their own controls. See [provisioning](../ARCHITECTURE.md#optional-formula-drafting)
+for rollout and the controlled browser test.
+
 ### Internal formula checks
 
 [Formula](../lib/crm/metrics/formula.ex) accepts the same JSON for human and

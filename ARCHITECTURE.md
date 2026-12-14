@@ -330,7 +330,43 @@ Oban runs the application's own work, each on its queue (`config/config.exs`): t
 job of its own scheduled later. A run's context is kept in `workflow_run_contexts`, outside the
 log, and emptied when the run ends.
 
+### Optional formula drafting
+
+Live use requires separate approval. Releases default to off and need no extra secret.
+Before enabling an environment, register HTTPS egress to `openrouter.ai` in the EHOS
+manifest and provision a dedicated inference key as the EHOS secret
+`formula_drafting_key` (`FORMULA_DRAFTING_KEY`). Set its provider limit to USD 10,
+reset monthly, including BYOK. Keep Safety Retention disabled at account and guardrail
+level. Restrict the key to Azure and `openai/gpt-6.1-terra`. Confirm those restrictions
+with the owner before setting `FORMULA_DRAFTING_ENABLED=true` in the release.
+Remove the flag to turn assistance off. No inference is needed to test the editor.
+
+The [adapter](lib/crm/metrics/drafting.ex) uses EHOS egress. Each confirmation
+checks the [OpenRouter API](https://openrouter.ai/openapi.json) ZDR catalogue for
+an active Azure route with structured output and explicit `safety_retention=false`,
+then checks the current key's monthly limit and remaining balance. Unknown policy,
+ambiguous retention, exhausted budget or failed checks stop the call. The provider
+enforces the cap across concurrent requests. Routing requires ZDR and denies data
+collection, redirects, retries and fallback. Log only technical status and a local
+request ID. Never log credentials, request bodies, replies or exception details.
+
+For a controlled playtest, build assets with `MIX_ENV=test mix assets.setup` and
+`MIX_ENV=test mix assets.build`. With Playwright and its Chromium installed and
+`playwright` resolvable by Node, run
+`mix test integration/formula_advice_browser_test.exs`. The sandbox signs in a
+test administrator and serves Settings on loopback. Hammox returns a synthetic
+EUR 20,000 monthly rate for three months. The browser checks the EUR 60,000
+proposal, changes the term to four months, copies and verifies EUR 80,000 at
+1280 and 390 pixels. No provider key, live account or saved formula is involved.
+
 ### Decisions
+
+- **Formula drafting is advisory.** The directory translates an external reply
+  into an unsaved [local proposal](docs/phoenix.md#optional-formula-suggestions).
+  The permanent `orphan-context-mapping` warning for `formula_drafting` is
+  expected. No contract crosses this relation. Making the suggestion an effect
+  would couple manual editing to provider availability and record a transient
+  interaction in business history.
 
 The decisions about the model are in [docs/data-model.md](docs/data-model.md), "Decisions".
 
