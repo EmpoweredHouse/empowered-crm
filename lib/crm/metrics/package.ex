@@ -7,6 +7,10 @@ defmodule Crm.Metrics.Package do
 
   def ids(bytes) do
     {:ok, p} = decode(bytes)
+    field_ids(p)
+  end
+
+  defp field_ids(p) do
     for({_, %{"field_id" => id}} <- p["bindings"], do: id) |> Enum.sort()
   end
 
@@ -58,9 +62,11 @@ defmodule Crm.Metrics.Package do
     with {:ok, p} <- decode(bytes),
          true <- output?(p["unit"], to_string(output)),
          true <- Enum.all?(p["bindings"], fn {_, b} -> binding?(b, key) end),
-         true <- Enum.uniq(ids(bytes)) == ids(bytes),
+         ids = field_ids(p),
+         true <- Enum.uniq(ids) == ids,
          true <- valid_parameters?(p["parameters"]) do
-      results = Enum.map(p["cases"], &example(&1, p))
+      series = series(p)
+      results = Enum.map(p["cases"], &example(&1, p, series))
 
       passed =
         Enum.all?(results, & &1.pass) and Enum.any?(results, &(&1.actual != "unknown")) and
@@ -125,7 +131,38 @@ defmodule Crm.Metrics.Package do
 
   defp date(_), do: throw(:invalid)
 
-  defp example(%{"date" => s, "inputs" => values, "expected" => expected} = c, p)
+  # A v1 reference names one row. Other years share its source, never its value.
+  defp series(%{"parameters" => params}) when map_size(params) == 0, do: %{}
+
+  defp series(p) do
+    refs = Formula.references(p["expression"])
+
+    p["parameters"]
+    |> Enum.group_by(fn {_, row} -> row["source"] end)
+    |> Map.new(fn {source, entries} ->
+      keys = Enum.map(entries, &elem(&1, 0))
+      aliases = Enum.uniq([source | keys]) |> Enum.filter(&MapSet.member?(refs, &1))
+      rows = Enum.map(entries, &elem(&1, 1))
+
+      with [name] <- aliases,
+           false <- Map.has_key?(p["bindings"], name),
+           [_] <- Enum.uniq_by(rows, & &1["unit"]) do
+        {name, Map.new(rows, &{&1["year"], &1})}
+      else
+        _ -> throw(:invalid)
+      end
+    end)
+    |> unique_series(p["parameters"])
+  end
+
+  defp unique_series(groups, params) do
+    if Enum.sum_by(groups, fn {_, years} -> map_size(years) end) != map_size(params),
+      do: throw(:invalid)
+
+    groups
+  end
+
+  defp example(%{"date" => s, "inputs" => values, "expected" => expected} = c, p, series)
        when map_size(c) == 3 and is_map(values) do
     d = date(s)
     u = p["unit"]
@@ -139,8 +176,10 @@ defmodule Crm.Metrics.Package do
       end)
 
     params =
-      Map.new(p["parameters"], fn {k, b} ->
-        if d.year != b["year"] or Date.compare(d, date(b["from"])) == :lt or
+      Map.new(series, fn {k, years} ->
+        b = years[d.year] || throw(:invalid)
+
+        if Date.compare(d, date(b["from"])) == :lt or
              Date.compare(d, date(b["through"])) == :gt,
            do: throw(:invalid)
 
@@ -156,34 +195,49 @@ defmodule Crm.Metrics.Package do
       date: s,
       expected: expected,
       actual: actual,
-      display: display(u, actual),
+      display: Quantity.display(u, actual),
       pass: actual == expected
     }
   end
 
-  defp example(_, _), do: throw(:invalid)
+  defp example(_, _, _), do: throw(:invalid)
 
-  defp display("EUR", amount) when amount not in ~w(error unknown) do
-    n = String.to_integer(amount)
-
-    if rem(n, 1_000_000) == 0,
-      do:
-        "EUR " <>
-          (div(n, 1_000_000)
-           |> Integer.to_string()
-           |> String.replace(~r/\B(?=(\d{3})+(?!\d))/, ","))
-  end
-
-  defp display(_, _), do: nil
   defp answer({:ok, _, v}), do: to_string(v)
   defp answer(:unknown), do: "unknown"
   defp answer(:calculation_error), do: "error"
   defp answer(_), do: throw(:invalid)
 
+  defp mandatory?("abv", %{"bindings" => %{"rate" => %{"unit" => "EUR/day"}}} = p),
+    do: p["unit"] == "EUR" and required_daily?(p)
+
   defp mandatory?(k, p) when k in ~w(abv arr),
     do: p["unit"] == "EUR" and Enum.all?(cases(k), &(&1 in p["cases"]))
 
   defp mandatory?(_, _), do: true
+
+  defp required_daily?(p) do
+    # The required scenarios stay fixed. A revised calendar changes their correct amounts.
+    with [{_, years}] <- Map.to_list(series(p)) do
+      Enum.all?(daily_cases(), fn c ->
+        row = years[date(c["date"]).year]
+
+        row && row["unit"] == "day" &&
+          Map.put(c, "expected", daily_expected(c, row)) in p["cases"]
+      end)
+    else
+      _ -> false
+    end
+  end
+
+  defp daily_expected(%{"inputs" => %{"months" => nil, "indefinite" => false}}, _), do: "unknown"
+
+  defp daily_expected(c, row) do
+    months = c["inputs"]["months"]
+    days = Quantity.parse(Quantity.unit("day"), row["value"])
+    term = if months, do: min(String.to_integer(months), 12), else: 12
+    annual = Quantity.calculate("*", days, {850_000_000, 1})
+    Quantity.finish("EUR", Quantity.calculate("*", annual, {term, 12})) |> answer()
+  end
 
   def template(key, :money), do: template(key)
 
@@ -236,6 +290,50 @@ defmodule Crm.Metrics.Package do
       },
       pretty: true
     )
+  end
+
+  def day_template do
+    p = Jason.decode!(template("abv"))
+    term = Jason.decode!(p["expression"])["root"]["args"] |> List.last()
+    annual = %{op: "*", args: [%{ref: "rate"}, %{ref: "fte"}]}
+    monthly = %{op: "/", args: [annual, %{unit: "month", value: "12"}]}
+    expression = Jason.encode!(%{format: "v1", root: %{op: "*", args: [monthly, term]}})
+
+    rows =
+      for {year, value} <- [{2026, "227"}, {2027, "228"}], into: %{} do
+        {"fte_#{year}",
+         %{
+           source: "fte",
+           year: year,
+           value: value,
+           unit: "day",
+           version: 1,
+           from: "#{year}-01-01",
+           through: "#{year}-12-31"
+         }}
+      end
+
+    p
+    |> put_in(["bindings", "rate", "unit"], "EUR/day")
+    |> Map.merge(%{"expression" => expression, "parameters" => rows, "cases" => daily_cases()})
+    |> Jason.encode!()
+  end
+
+  defp daily_cases do
+    for {date, months, indefinite, expected} <- [
+          {"2026-12-01", nil, true, "192950000000"},
+          {"2026-12-01", "15", false, "192950000000"},
+          {"2026-12-01", "0", false, "0"},
+          {"2026-12-01", nil, false, "unknown"},
+          {"2026-12-31", "3", false, "48237500000"},
+          {"2027-01-01", "3", false, "48450000000"}
+        ] do
+      %{
+        "date" => date,
+        "inputs" => %{"rate" => "850000000", "months" => months, "indefinite" => indefinite},
+        "expected" => expected
+      }
+    end
   end
 
   defp synthetic(u), do: %{synthetic: true, unit: u}

@@ -796,12 +796,20 @@ or erasure releases it. Metric administration grants no override. See the
 
 ### Review and recover a formula
 
-Create a formula definition and open its draft. In **Formula**, edit the
-expression, bindings, parameters and required cases as JSON. Preview uses the
+Create a formula definition and open its draft. In **Rule and field bindings**,
+choose an operation and give each input a fixed value, a permitted field with its
+unit and version, or a yearly benchmark. A different operation replaces its inputs.
+Field choices require field list, lookup and current value access. Enter money as
+`20000` or `20,000.50`. The editor converts up to six decimal places exactly.
+Leave a missing input blank and enter `unknown` as its expectation.
+
+**Try an example** calculates one synthetic case. **Add as test case** copies
+the inputs and result into the editable suite. Check the expectation independently
+before choosing **Run tests**. Each edit clears the review. Preview uses the
 same [compiler](../lib/crm/metrics/formula.ex) as the internal evaluator without
 creating a record, calling a provider or storing an answer. Saving freezes the
 reviewed bytes for that definition version, including failed examples. History
-can persist indefinitely. Use only synthetic quantities, opaque field IDs and
+can persist indefinitely. Use only synthetic quantities and
 business configuration. Exclude customer identifiers and real observations.
 
 [Packages](../lib/crm/metrics/package.ex) pin format v1, evaluator 1, a positive
@@ -815,13 +823,20 @@ are mandatory. At least one must return a known correct result.
 A yearly parameter such as `days` has its own immutable identity within the
 metric. For example, use
 `{"source":"calendar","year":2026,"version":1,"unit":"day","value":"227","from":"2026-01-01","through":"2026-12-31"}`.
-Every case must fall inside the inclusive period. Change the version for a new
-benchmark. A restored definition opens a new draft with the accessible source
+Reference the source once by name or by one legacy row key. Each source uses a
+single unit and one row per year. The contract start date selects the row for
+the entire term, including months after December. Both bounds are inclusive.
+Missing years, ambiguous references and dates outside the period fail review.
+Increase the version before changing a saved value or validity period. A restored definition opens a new draft with the accessible source
 package for review. Review and save again before confirming its digest and date.
 
 For an ABV rehearsal use the company money key `abv`. EUR 20,000/month starting
 in December for three actual months yields EUR 60,000. Indefinite TA and a
-15-month term each count 12 months and yield EUR 240,000. The `arr` rehearsal
+15-month term each count 12 months and yield EUR 240,000. **Load day-rate
+example** replaces unsaved edits with EUR 850/day times yearly working days,
+divided by 12 and multiplied by the applicable months. Three months starting
+on 31 December 2026 use 227 days and yield EUR 48,237.50. Starting on
+1 January 2027 uses 228 days and yields EUR 48,450. The `arr` rehearsal
 proposes monthly recurring revenue times 12. Both templates accept synthetic
 bindings and retain mandatory cases. Neither can activate for live use. Existing
 manual keys cannot change mode. No standalone value store is implied.
@@ -831,11 +846,15 @@ grants for the action, both metric reads, and record list and find. Each field,
 even in an unselected branch, also requires field lookup and current value
 access. A saved preview requires package lookup. Editing and unsaved preview
 require save. Reopen after restoring grants. A stale source needs a successor
-draft with a current binding. Refresh, compare the revision and SHA-256 digest,
-then explicitly confirm an effective date. Failures preserve the prior policy.
+draft with a current binding. Refresh, compare the active and proposed versions, then confirm the
+revision and effective date. Settings binds confirmation to the saved digest.
+The dependency status appears only with permission to query it. Failures preserve the prior policy.
 
 [History](../lib/crm/metrics/timeline.ex) combines definition and formula
-revisions against the event stream before visibility and paging. The latest
+revisions, dependencies and stream evidence in one database statement per
+batch. Settings reads the selected kind in key order and stops after the page.
+A single lookup uses the indexed metric stream. Field retirement still checks
+all histories because a missing dependency projection cannot establish safety. The latest
 activation reserves its complete field set even while disabled. Disable
 immediately if a source changes. To retire a field, activate a reviewed
 successor without that field. Drafts alone reserve nothing. When projections

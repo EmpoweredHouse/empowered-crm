@@ -46,20 +46,35 @@ defmodule CrmWeb.MetricsPanel do
 
   defp dispatch(
          "invalidate_preview",
-         %{"submission" => key},
-         %{key: key, formula: %{fields: %{} = fields}} = s,
+         %{"submission" => key, "formula" => attrs},
+         %{key: key, formula: %{fields: %{}}} = s,
          socket
        ) do
-    put(socket, %{s | formula: %{s.formula | preview: nil, fields: fields}})
+    put(socket, MetricSettings.edit(s, "change", attrs))
   end
 
   defp dispatch(
-         "preview_formula",
-         %{"submission" => key, "formula" => attrs},
-         %{key: key} = s,
+         "edit_rule",
+         %{"submission" => key, "action" => action},
+         %{key: key, formula: %{fields: %{}}} = s,
          socket
        ) do
-    case MetricSettings.preview(socket.assigns.session, s, attrs) do
+    put(socket, MetricSettings.edit(s, action, %{}))
+  end
+
+  defp dispatch(
+         event,
+         %{"submission" => key} = params,
+         %{key: key, formula: %{fields: %{}}} = s,
+         socket
+       )
+       when event in ~w(preview_formula try_formula) do
+    draft = MetricSettings.edit(s, "change", params["formula"] || %{})
+
+    case if(draft.formula.preview == :invalid,
+           do: draft,
+           else: MetricSettings.preview(draft, event == "try_formula")
+         ) do
       :refresh ->
         load(socket, %{kind: s.kind, page: s.page, id: s.id})
         |> assign(
@@ -90,7 +105,9 @@ defmodule CrmWeb.MetricsPanel do
     <section id={@id} class="mx-auto w-full max-w-5xl min-w-0 overflow-y-auto p-4 md:p-8">
       <.link href="/settings/accounts" class="text-fg-secondary">Settings</.link>
       <h1 class="mt-2 text-xl font-semibold">Organization metrics</h1>
-      <p :if={!@s}>Metric administration and independent metric and record reads are required.</p>
+      <p :if={!@s}>
+        To open metrics, request formula lookup or a metric administration action, both metric reads, and list and lookup access to companies or opportunities.
+      </p>
       <div :if={@s}>
         <p class="my-3 max-w-prose text-fg-secondary">
           Versions are permanent business configuration. Exclude personal data, secrets and customer evidence. Only explicit grants allow access. ABV and ARR are independent of customer annual revenue.
@@ -227,103 +244,10 @@ defmodule CrmWeb.MetricsPanel do
                   Template only. Live activation is unavailable. ABV caps actual months at 12 across December. ARR proposes monthly recurring revenue × 12.
                 </p>
                 <p :if={!@s.formula}>
-                  This version has no accessible package. Check formula and source permissions.
+                  No formula is available to review here. Editing requires the latest unsaved draft and save access. Saved rules require formula lookup and access to their sources.
                 </p>
                 <div :if={@s.formula} class="min-w-0 space-y-3">
-                  <form
-                    :if={@s.formula.fields}
-                    id={"formula-editor-#{@s.key}"}
-                    phx-change="invalidate_preview"
-                    phx-submit="preview_formula"
-                    phx-target={@myself}
-                    class="grid min-w-0 gap-3 sm:grid-cols-2"
-                  >
-                    <input type="hidden" name="submission" value={@s.key} />
-                    <p class="sm:col-span-2">
-                      Use only synthetic values. History can persist indefinitely. Money uses millionths (€20,000 = 20000000000). Use null for missing input and “unknown” for its expected result.
-                    </p>
-                    <label>Output unit<input
-                      class="input block w-full"
-                      required
-                      name="formula[unit]"
-                      value={@s.formula.fields["unit"]}
-                    /></label>
-                    <label>Expression version<input
-                      class="input block w-full"
-                      type="number"
-                      min="1"
-                      required
-                      name="formula[expression_version]"
-                      value={@s.formula.fields["expression_version"]}
-                    /></label>
-                    <label
-                      :for={
-                        {k, label, n} <- [
-                          {"expression", "Expression", 4},
-                          {"bindings", "Field bindings", 4},
-                          {"parameters", "Yearly benchmarks", 3},
-                          {"cases", "Required examples · 1–20", 9}
-                        ]
-                      }
-                      class="min-w-0 sm:col-span-2"
-                    >
-                      {label}
-                      <textarea
-                        class="textarea block h-auto w-full font-mono text-sm"
-                        required
-                        spellcheck="false"
-                        name={"formula[#{k}]"}
-                        rows={n}
-                      >{@s.formula.fields[k]}</textarea>
-                    </label>
-                    <button class="btn btn-primary" phx-disable-with="Checking…">Preview examples</button>
-                  </form>
-                  <div :if={@s.formula.saved} class="space-y-2">
-                    <p>Saved v{@v.version} · {@s.formula.saved.validation_status}</p>
-                    <p class="break-all font-mono text-xs">
-                      SHA-256 {@s.formula.saved.review_digest}
-                    </p>
-                    <details>
-                      <summary class="cursor-pointer">Inspect saved package</summary><pre class="whitespace-pre-wrap break-all text-xs">{@s.formula.saved.formula_json}</pre>
-                    </details>
-                  </div>
-                  <div aria-live="polite">
-                    <p :if={@s.formula.preview == :invalid}>
-                      Check JSON, types, units, dates and input names. Include every binding in each example.
-                    </p>
-                    <p :if={@s.formula.preview == :unavailable}>
-                      A source is unavailable. Refresh access or save a successor with current bindings.
-                    </p>
-                    <div :if={match?({:ok, _}, @s.formula.preview)}>
-                      <p class="font-medium">
-                        {if elem(@s.formula.preview, 1).passed,
-                          do: "Examples passed",
-                          else:
-                            "Review required. All mandatory examples and a known result must pass."}
-                      </p>
-                      <ol class="divide-y">
-                        <li
-                          :for={{r, i} <- Enum.with_index(elem(@s.formula.preview, 1).results, 1)}
-                          class="flex flex-wrap gap-x-4 py-2 text-sm"
-                        >
-                          <strong>#{i} · {r.date}</strong><span>Expected {r.expected}</span><span>Actual {r.actual}</span><strong :if={
-                            r.display
-                          }>{r.display}</strong><span>{if r.pass, do: "Pass", else: "Fail"}</span>
-                        </li>
-                      </ol>
-                      <div :if={@s.formula.fields}>
-                        <p>
-                          Save freezes this preview. Run preview again after edits. To change a saved rule, create a successor draft.
-                        </p>
-                        <button
-                          class="btn btn-primary"
-                          phx-click="save_metric_formula"
-                          phx-value-submission={@s.key}
-                          phx-target={@myself}
-                        >Save reviewed draft</button>
-                      </div>
-                    </div>
-                  </div>
+                  <CrmWeb.FormulaPanel.editor s={@s} target={@myself} />
                   <form
                     :if={@s.formula.activate}
                     id="activate-formula"

@@ -1,6 +1,7 @@
 defmodule CrmWeb.Live.MetricSettings do
   @moduledoc "Recheck the signed-in actor, record access and editor revision on each submission."
   alias Crm.Metrics
+  alias CrmWeb.Live.FormulaEditor
   alias Crm.Metrics.{Package, Review}
   alias CrmWeb.ContractCall, as: Call
   alias Crm.Contracts.OrganizationMetrics.ReadModels.Metrics.Row
@@ -67,10 +68,18 @@ defmodule CrmWeb.Live.MetricSettings do
 
     cond do
       saved ->
+        previous = if draft && m.active_version, do: lookup(actor, m.metric_id, m.active_version)
+
         %{
           saved: saved,
           preview: Review.saved_preview(actor, m.metric_id, v.version),
           fields: nil,
+          review: FormulaEditor.open(saved.formula_json, actor, v.definition.record_kind),
+          previous:
+            if(previous,
+              do: FormulaEditor.open(previous.formula_json, actor, v.definition.record_kind)
+            ),
+          trial: nil,
           activate:
             draft and saved.validation_status == "passing" and v.definition.key not in ~w(abv arr) and
               "activate_metric_formula" in actions
@@ -85,7 +94,13 @@ defmodule CrmWeb.Live.MetricSettings do
             do: prior.formula_json,
             else: Package.template(v.definition.key, v.definition.output_type)
 
-        %{saved: nil, preview: nil, fields: fields(bytes), activate: false}
+        %{
+          saved: nil,
+          preview: nil,
+          fields: FormulaEditor.open(bytes, actor, v.definition.record_kind),
+          trial: nil,
+          activate: false
+        }
 
       true ->
         nil
@@ -99,57 +114,59 @@ defmodule CrmWeb.Live.MetricSettings do
       do: Call.row(actor, "crm.find_metric_formula", %{metric_id: id, version: v})
   end
 
-  defp fields(bytes) do
-    p = Jason.decode!(bytes)
+  def edit(%{formula: %{fields: %{} = fields}} = s, action, attrs) do
+    updated =
+      case action do
+        "change" ->
+          FormulaEditor.change(fields, attrs)
 
-    %{
-      "expression" => p["expression"],
-      "unit" => p["unit"],
-      "expression_version" => to_string(p["expression_version"])
-    }
-    |> Map.merge(
-      Map.new(~w(bindings parameters cases), &{&1, Jason.encode!(p[&1], pretty: true)})
-    )
+        "daily" when s.selected.definition.key == "abv" ->
+          FormulaEditor.open(Package.day_template(), s.actor, s.kind)
+
+        "monthly" when s.selected.definition.key == "abv" ->
+          FormulaEditor.open(Package.template("abv"), s.actor, s.kind)
+
+        _ ->
+          FormulaEditor.edit(fields, action)
+      end
+
+    draft(s, updated, nil)
+  rescue
+    _ in [ArgumentError, BadMapError, FunctionClauseError] -> draft(s, fields, :invalid)
+  catch
+    :invalid -> draft(s, fields, :invalid)
   end
 
-  def preview(session, s, attrs) do
-    with {:ok, actor} when actor == s.actor <- Call.actor(session),
-         %{formula: %{fields: %{}}, current: m} <- s,
-         %{
-           "unit" => u,
-           "expression" => x,
-           "expression_version" => v,
-           "bindings" => b,
-           "parameters" => p,
-           "cases" => cases
-         } <- attrs,
-         true <- Enum.all?([u, x, v, b, p, cases], &is_binary/1),
-         true <- byte_size(v) <= 19,
-         {version, ""} <- Integer.parse(v) do
-      header =
-        Jason.encode!(%{
-          format: "v1",
-          evaluator: 1,
-          expression: x,
-          unit: u,
-          expression_version: version
-        })
+  defp draft(s, fields, result) do
+    %{
+      s
+      | formula: %{s.formula | preview: result, fields: fields, trial: nil} |> Map.delete(:bytes)
+    }
+  end
 
-      bytes =
-        String.trim_trailing(header, "}") <>
-          ~s(,"bindings":#{b},"parameters":#{p},"cases":#{cases}})
+  def preview(s, trial?) do
+    bytes = FormulaEditor.encode(s.formula.fields, trial?)
+    result = Review.preview(s.actor, s.id, s.current.version, s.current.revision, bytes)
 
-      result = Review.preview(actor, s.id, m.version, m.revision, bytes)
+    case result do
+      :unavailable ->
+        :refresh
 
-      if result == :unavailable,
-        do: :refresh,
-        else: %{
-          s
-          | formula: %{s.formula | fields: attrs, preview: result} |> Map.put(:bytes, bytes)
-        }
-    else
-      _ -> :refresh
+      {:ok, %{results: [r]}} when trial? ->
+        fields =
+          put_in(
+            s.formula.fields,
+            [:trial, "expected"],
+            FormulaEditor.decimal(s.formula.fields.unit, r.actual)
+          )
+
+        %{s | formula: %{s.formula | fields: fields, trial: r.actual, preview: nil}}
+
+      _ ->
+        %{s | formula: %{s.formula | preview: result} |> Map.put(:bytes, bytes)}
     end
+  catch
+    :invalid -> draft(s, s.formula.fields, :invalid)
   end
 
   def submit(session, s, action, attrs) do

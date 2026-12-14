@@ -41,6 +41,18 @@ defmodule Crm.Metrics.Formula do
     end
   end
 
+  @doc "Bounded reference discovery for yearly synthetic inputs. Full compilation still checks every case."
+  def references(json) when byte_size(json) <= 16_384 do
+    with {:ok, %{"root" => root}} <- Jason.decode(json),
+         {_, refs, _} <- walk(root, 1, {@max_nodes, MapSet.new(), []}) do
+      refs
+    else
+      _ -> throw(:invalid)
+    end
+  end
+
+  def references(_), do: throw(:invalid)
+
   defp compile_expression(%{expression: json, inputs: inputs, unit: unit})
        when byte_size(json) <= 16_384 do
     options = [object_finish: &unique/2, integer: &reject_number/1, float: &reject_number/1]

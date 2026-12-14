@@ -12,35 +12,70 @@ defmodule Crm.Metrics.Timeline do
     if Crm.CustomFields.Rules.id?(id) and Metrics.ready?(), do: Map.get(load(id), id)
   end
 
+  def catalogue(kind) do
+    Stream.unfold("", fn cursor ->
+      ids =
+        repo().all(
+          from(m in "metrics",
+            where: m.record_kind == ^to_string(kind) and m.metric_id > ^cursor,
+            order_by: m.metric_id,
+            limit: 32,
+            select: m.metric_id
+          ),
+          @opts
+        )
+
+      if ids != [] do
+        timelines = load(ids)
+        {Enum.map(ids, &timelines[&1]), List.last(ids)}
+      end
+    end)
+    |> Stream.concat()
+  end
+
   def load(id \\ nil) do
-    old = rows("metric_history", id)
-    new = rows("metric_formula_history", id)
-    deps = rows("metric_formula_dependencies", id)
+    ids = if id, do: List.wrap(id)
+    streams = if ids, do: Enum.map(ids, &EhosContract.Key.stream(:metric, [&1]))
 
     events =
       from e in EhosContract.Event,
         where: e.contract == "crm.organization_metrics",
-        order_by: e.position,
-        select: {e.stream_version, e.payload}
+        select: {type(^"event", :string), e.position, e.stream_version, e.payload, e.stream_id}
 
-    query =
-      if id,
-        do: from(e in events, where: fragment("?->>'metric_id'", e.payload) == ^id),
-        else: events
+    query = if streams, do: from(e in events, where: e.stream_id in ^streams), else: events
 
-    streams = repo().all(query, @opts) |> Enum.group_by(fn {_, d} -> d["metric_id"] end)
+    # UNION ALL preserves duplicate evidence and gives every arm the same MVCC snapshot.
+    ~w(metric_history metric_formula_history metric_formula_dependencies)
+    |> Enum.reduce(query, fn table, acc ->
+      rows =
+        from r in table,
+          select: {type(^table, :string), r.revision, r.revision, r.data, r.metric_id}
 
-    for k <- Enum.uniq(Map.keys(streams) ++ Map.keys(old) ++ Map.keys(new) ++ Map.keys(deps)),
-        into: %{} do
-      history = Enum.sort_by(Map.get(old, k, []) ++ Map.get(new, k, []), &elem(&1, 0))
-      {k, verify(history, streams[k], Map.get(deps, k, []))}
-    end
+      scoped = if ids, do: from(r in rows, where: r.metric_id in ^ids), else: rows
+      union_all(acc, ^scoped)
+    end)
+    |> repo().all(@opts)
+    |> Enum.group_by(&identity/1)
+    |> Map.new(fn {k, rows} -> {k, reconcile(k, rows)} end)
   end
 
-  defp rows(table, id) do
-    q = from r in table, order_by: r.revision, select: {r.metric_id, r.revision, r.data}
-    query = if id, do: from(r in q, where: r.metric_id == ^id), else: q
-    repo().all(query, @opts) |> Enum.group_by(&elem(&1, 0), fn {_, r, d} -> {r, d} end)
+  defp identity({"event", _, _, _, "metric:" <> id}), do: id
+  defp identity({"event", _, _, _, _}), do: nil
+  defp identity({_, _, _, _, id}), do: id
+
+  defp reconcile(nil, _), do: nil
+
+  defp reconcile(id, rows) do
+    ordered = Enum.sort_by(rows, &elem(&1, 1))
+    events = for {"event", _, n, d, _} <- ordered, do: {n, d}
+    deps = for {"metric_formula_dependencies", _, n, d, _} <- ordered, do: {n, d}
+
+    history =
+      for {tag, _, n, d, _} <- ordered,
+          tag in ~w(metric_history metric_formula_history),
+          do: {n, d}
+
+    if Enum.all?(events, fn {_, d} -> d["metric_id"] == id end), do: verify(history, events, deps)
   end
 
   defp verify([_ | _] = rows, events, deps) when length(rows) == length(events) do

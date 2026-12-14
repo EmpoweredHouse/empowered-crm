@@ -147,10 +147,9 @@ defmodule Crm.Metrics do
     if permits?(actor, "crm.list_metrics") and Crm.CustomFields.reads?(actor, kind) and ready?() do
       drafts = settings and admin?(actor)
 
-      Timeline.load()
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.flat_map(fn {_, t} -> List.wrap(visible(t, drafts)) end)
-      |> Enum.filter(&(&1["definition"]["record_kind"] == to_string(kind)))
+      Timeline.catalogue(kind)
+      |> Stream.flat_map(fn t -> List.wrap(visible(t, drafts)) end)
+      |> Stream.filter(&(&1["definition"]["record_kind"] == to_string(kind)))
       |> Enum.slice((page - 1) * n, n)
       |> Enum.map(&Crm.ReadModels.snapshot(table(:metrics), row, &1))
     else

@@ -83,7 +83,7 @@ defmodule Crm.Metrics.Review do
          true <-
            t.latest["active_version"] != v and is_nil(Timeline.package(t, v)) and
              allowed?(actor, t, bytes) do
-      check(bytes, t)
+      check(bytes, t, :preview)
     else
       _ -> :unavailable
     end
@@ -150,12 +150,16 @@ defmodule Crm.Metrics.Review do
     end
   end
 
-  defp check(bytes, t) do
+  defp check(bytes, t, mode \\ :saved) do
     d = t.latest["definition"]
 
     with {:ok, r} <- Package.review(bytes, d["key"], d["output_type"]) do
-      if Enum.all?(r.bindings, fn {_, b} -> current?(b, d["record_kind"]) end) and
-           consistent?(r, t), do: {:ok, r}, else: :unavailable
+      cond do
+        !Enum.all?(r.bindings, fn {_, b} -> current?(b, d["record_kind"]) end) -> :unavailable
+        consistent?(r, t) -> {:ok, r}
+        mode == :preview -> :benchmark_conflict
+        true -> :unavailable
+      end
     end
   end
 

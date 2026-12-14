@@ -142,4 +142,33 @@ defmodule Crm.Metrics.Formula.Quantity do
       :calculation_error
     end
   end
+
+  def money?(unit), do: match?({code, _} when is_binary(code), unit(unit))
+  def editable(_, nil), do: ""
+  def editable(_, v) when v in ["unknown", "error"], do: v
+
+  def editable(unit, v) do
+    if money?(unit) do
+      n = String.to_integer(v)
+
+      fraction =
+        rem(abs(n), 1_000_000)
+        |> to_string()
+        |> String.pad_leading(6, "0")
+        |> String.trim_trailing("0")
+
+      suffix = if fraction == "", do: "", else: "." <> String.pad_trailing(fraction, 2, "0")
+      if(n < 0, do: "-", else: "") <> to_string(div(abs(n), 1_000_000)) <> suffix
+    else
+      to_string(v)
+    end
+  end
+
+  def display(_, v) when v in ["unknown", "error"], do: String.capitalize(v)
+
+  def display(unit, v) do
+    [whole | tail] = String.split(editable(unit, v), ".")
+    number = String.replace(whole, ~r/\B(?=(\d{3})+(?!\d))/, ",")
+    unit <> " " <> Enum.join([number | tail], ".")
+  end
 end
