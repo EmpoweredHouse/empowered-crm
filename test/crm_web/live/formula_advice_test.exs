@@ -112,6 +112,39 @@ defmodule CrmWeb.FormulaAdviceTest do
     assert has_element?(v, "#formula-results", "80,000")
   end
 
+  test "a bound sample rate retains invalid edits and can be corrected before copying", %{
+    conn: conn
+  } do
+    {v, _} = bound_rate_proposal(conn)
+
+    recover_rate(v, "proposal[cases][0][inputs][rate]", fn rate ->
+      %{cases: %{"0" => %{inputs: %{rate: rate}}}}
+    end)
+  end
+
+  test "a constant rate retains invalid edits and can be corrected before copying", %{conn: conn} do
+    {v, _} = open(conn)
+    answer(v)
+
+    recover_rate(v, "proposal[nodes][r1][value]", fn rate ->
+      %{nodes: %{r1: %{value: rate}}}
+    end)
+  end
+
+  test "a constant-only proposal rejects an unexpected sample rate", %{conn: conn} do
+    {v, _} = open(conn)
+    answer(v)
+    assert has_element?(v, "#proposal input[name='proposal[nodes][r1][value]']")
+    refute has_element?(v, "#proposal input[name='proposal[cases][0][inputs][rate]']")
+
+    v
+    |> form("#proposal", proposal: %{cases: %{"0" => %{expected: "60000"}}})
+    |> render_submit(proposal: %{cases: %{"0" => %{inputs: %{rate: "20000"}}}})
+
+    refute has_element?(v, "#proposal")
+    assert has_element?(v, "[role=status]", "Suggestion unavailable")
+  end
+
   test "revoked access after mismatch prevents a corrected check", %{conn: conn} do
     signed = signed_in(conn)
     {v, _} = open_signed(signed)
@@ -275,50 +308,7 @@ defmodule CrmWeb.FormulaAdviceTest do
   test "only an approved alias leaves the editor and an archived source blocks copy", %{
     conn: conn
   } do
-    field = Ecto.UUID.generate()
-
-    given("crm.define_custom_field", %{
-      field_id: field,
-      key: "confidential",
-      record_kind: "company",
-      name: "Private rate",
-      read_scope: "explicit_grants",
-      edit_scope: "explicit_grants",
-      constraints: ~s({"currency":"EUR"}),
-      field_type: "money"
-    })
-
-    {v, _} = open(conn)
-    token = attribute(v, "#ask-advice select[name=rate] option:last-child", "value")
-
-    v
-    |> form("#ask-advice",
-      description: "Total monthly charges",
-      period: "for the full contract",
-      rate: token
-    )
-    |> render_submit()
-
-    Hammox.expect(DraftingMock, :suggest, fn body, check ->
-      assert check.()
-      refute body =~ field
-      refute body =~ "Private"
-      refute body =~ "20000"
-      [message] = Jason.decode!(body)["messages"]
-      assert Jason.decode!(message["content"])["aliases"] == %{"a" => "EUR/month"}
-
-      {:ok,
-       Jason.encode!(%{
-         expression: [%{ref: "a"}, @months, @times],
-         a: "20000",
-         b: nil,
-         questions: ["Is the rate monthly?"]
-       })}
-    end)
-
-    click(v, "#confirm-advice")
-    render_async(v)
-    assert has_element?(v, "#proposal", "Private rate")
+    {v, field} = bound_rate_proposal(conn)
     check_total(v, "60001")
     assert has_element?(v, "#proposal [role=alert]", "EUR 60,000")
 
@@ -449,6 +439,72 @@ defmodule CrmWeb.FormulaAdviceTest do
       assert render(v) =~ "Saved v1 · passing"
       refute has_element?(v, "#activate-formula")
     end
+  end
+
+  defp recover_rate(v, name, params) do
+    check_total(v, "60001")
+
+    for rate <- ["", "abc", "21000"] do
+      v |> form("#proposal", proposal: params.(rate)) |> render_submit()
+      assert has_element?(v, "#proposal [role=alert]")
+      assert attribute(v, "#proposal input[name='#{name}']", "value") == rate
+    end
+
+    assert has_element?(v, "#proposal [role=alert]", "EUR 63,000")
+    check_total(v, "63000")
+    assert has_element?(v, "#proposal button", "Copy to draft")
+    v |> form("#proposal") |> render_submit()
+    refute has_element?(v, "#proposal")
+    v |> form("form[id^=formula-editor]") |> render_submit()
+    assert has_element?(v, "#formula-results", "63,000")
+  end
+
+  defp bound_rate_proposal(conn) do
+    field = Ecto.UUID.generate()
+
+    given("crm.define_custom_field", %{
+      field_id: field,
+      key: "confidential",
+      record_kind: "company",
+      name: "Private rate",
+      read_scope: "explicit_grants",
+      edit_scope: "explicit_grants",
+      constraints: ~s({"currency":"EUR"}),
+      field_type: "money"
+    })
+
+    {v, _} = open(conn)
+    token = attribute(v, "#ask-advice select[name=rate] option:last-child", "value")
+
+    v
+    |> form("#ask-advice",
+      description: "Total monthly charges",
+      period: "for the full contract",
+      rate: token
+    )
+    |> render_submit()
+
+    Hammox.expect(DraftingMock, :suggest, fn body, check ->
+      assert check.()
+      refute body =~ field
+      refute body =~ "Private"
+      refute body =~ "20000"
+      [message] = Jason.decode!(body)["messages"]
+      assert Jason.decode!(message["content"])["aliases"] == %{"a" => "EUR/month"}
+
+      {:ok,
+       Jason.encode!(%{
+         expression: [%{ref: "a"}, @months, @times],
+         a: "20000",
+         b: nil,
+         questions: ["Is the rate monthly?"]
+       })}
+    end)
+
+    click(v, "#confirm-advice")
+    render_async(v)
+    assert has_element?(v, "#proposal", "Private rate")
+    {v, field}
   end
 
   defp check_total(v, expected) do
