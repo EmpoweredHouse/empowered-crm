@@ -16,7 +16,16 @@ defmodule Crm.Supplier do
   alias Crm.ReadModels
 
   @impl true
+  def supply(_, %{name: name, given: c})
+      when name in [:define_custom_field, :revise_custom_field],
+      do: {:ok, Crm.CustomFields.reservations(c)}
+
+  def supply(_, %{name: :archive_custom_field, given: c}),
+    do: {:ok, %{dependencies_clear: Crm.CustomFields.Dependencies.status(c.field_id) == :clear}}
+
   def supply(%{subject: author} = actor, %{name: :publish_workspace_view, given: given}) do
+    :ok = EhosContract.Store.lock(Crm.ReadModels.repo())
+
     {:ok,
      %{
        author_id: author,
@@ -26,6 +35,7 @@ defmodule Crm.Supplier do
   end
 
   def supply(actor, %{name: :revise_workspace_view, given: given}) do
+    :ok = EhosContract.Store.lock(Crm.ReadModels.repo())
     kind = Crm.WorkspaceViews.kind(given.workspace_view_id)
 
     {:ok,

@@ -11,6 +11,17 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.archive_custom_field", :command, %{}),
+        entry("crm.define_custom_field", :command, %{}),
+        entry("crm.revise_custom_field", :command, %{}),
+        entry("crm.custom_field_dependencies", :query, %{field_id: "field-1"}),
+        entry("crm.find_custom_field", :query, %{field_id: "field-1"}),
+        entry("crm.list_custom_fields", :query, %{
+          cursor: "start",
+          limit: "25",
+          record_kind: "company",
+          status: "active"
+        }),
         entry("crm.clear_account_rating", :command, %{}),
         entry("crm.set_account_brief", :command, %{}),
         entry("crm.set_account_rating", :command, %{}),

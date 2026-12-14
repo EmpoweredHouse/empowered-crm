@@ -7,7 +7,9 @@ defmodule CrmWeb.WorkspaceDirectory do
   @list "crm.list_workspace_views"
 
   @spec menu(map(), pos_integer()) :: map()
-  def menu(a, page) do
+  def menu(a, page), do: menu(a, page, "start", Enum.map(a.custom_columns, & &1.field_id))
+
+  defp menu(a, page, cursor, selected) do
     actor = a.actor
 
     rows =
@@ -17,7 +19,34 @@ defmodule CrmWeb.WorkspaceDirectory do
 
     targets = Crm.WorkspaceViews.targets(actor, a.kind, page)
 
+    fields =
+      if (can?(actor, "publish") or can?(actor, "revise")) and
+           Crm.CustomFields.permits?(actor, "find_custom_field") and
+           Crm.CustomFields.permits?(actor, "list_custom_fields") do
+        ContractCall.rows(a.session, "crm.list_custom_fields", %{
+          record_kind: a.kind,
+          status: :active,
+          cursor: cursor,
+          limit: 21
+        })
+      else
+        []
+      end
+
+    choices = Enum.take(fields, 20)
+
+    pinned =
+      for id <- selected -- Enum.map(choices, & &1.field_id) do
+        field(a, id) || %{field_id: id, name: nil}
+      end
+
     %{
+      cursor: cursor,
+      next_cursor: if(length(fields) > 20, do: Enum.at(fields, 19).field_id),
+      fields: choices,
+      pinned: pinned,
+      selected: selected,
+      original: Enum.map(a.custom_columns, & &1.field_id),
       page: page,
       more: page < 1000 and (length(rows) == 10 or length(targets) == 10),
       views: Enum.map(rows, &Map.take(&1, [:workspace_view_id, :revision])),
@@ -27,6 +56,34 @@ defmodule CrmWeb.WorkspaceDirectory do
       revise: can?(actor, "revise"),
       withdraw: can?(actor, "withdraw")
     }
+  end
+
+  @spec field_page(map(), String.t()) :: map()
+  def field_page(a, cursor), do: menu(a, a.shared.page, cursor, a.shared.selected)
+
+  @spec view_page(map(), pos_integer()) :: map()
+  def view_page(a, page), do: menu(a, page, a.shared.cursor, a.shared.selected)
+
+  @spec recovered_menu(map(), map()) :: map()
+  def recovered_menu(a, %{proposed: nil}), do: menu(a, 1)
+  def recovered_menu(a, %{proposed: json}), do: menu(a, 1, "start", custom_ids(json))
+
+  defp field(a, id) do
+    case ContractCall.row(a.session, "crm.find_custom_field", %{field_id: id}) do
+      %{status: :active, record_kind: kind} = row when kind == a.kind ->
+        Map.take(row, [:name, :field_id])
+
+      _ ->
+        nil
+    end
+  end
+
+  defp custom_ids(nil), do: []
+  defp custom_ids(json), do: for("custom:" <> id <- Jason.decode!(json)["columns"], do: id)
+
+  defp resolve_fields(a, ids) do
+    rows = Enum.map(ids, &field(a, &1))
+    if nil in rows, do: :invalid, else: {:ok, rows}
   end
 
   defp can?(actor, operation),
@@ -76,13 +133,24 @@ defmodule CrmWeb.WorkspaceDirectory do
         grouping: c.grouping,
         date_field: c.date_field,
         month: c.month,
-        columns: d["columns"],
+        columns: Enum.reject(d["columns"], &String.starts_with?(&1, "custom:")),
         sort: d["sort"],
         dir: d["dir"],
         filter: filter
       }
 
       {:ok, %{opened | shared_baseline: DirectoryControls.shared_fields(opened)}}
+    else
+      _ -> :invalid
+    end
+  end
+
+  @spec columns(map(), struct()) :: {:ok, list()} | :invalid
+  def columns(_, %{workspace: nil}), do: {:ok, []}
+
+  def columns(a, %{workspace: %{workspace_view_id: id, revision: revision}}) do
+    with %{definition: json, revision: ^revision} <- find(a, id) do
+      resolve_fields(a, custom_ids(json))
     else
       _ -> :invalid
     end
@@ -99,10 +167,12 @@ defmodule CrmWeb.WorkspaceDirectory do
   end
 
   @spec prepare(map(), String.t(), map()) :: {:ok, map()} | :invalid
-  def prepare(a, op, params) when op in ~w(publish revise withdraw) do
+  def prepare(%{shared: %{}} = a, op, params) when op in ~w(publish revise withdraw) do
     with {:ok, actor} when actor == a.actor <- ContractCall.actor(a.session),
          true <- can?(actor, op),
-         true <- op == "withdraw" or DirectoryControls.changed?(a.controls),
+         true <-
+           op == "withdraw" or DirectoryControls.changed?(a.controls) or
+             a.shared.selected != a.shared.original,
          {:ok, input} <- input(a, op, params) do
       state = %{
         subject: actor.subject,
@@ -145,14 +215,19 @@ defmodule CrmWeb.WorkspaceDirectory do
   defp input(_, _, _), do: :invalid
 
   defp review(a, state, token) do
-    with {:ok, target, definition} <- target(a, state) do
+    proposed = Map.get(state.input, :definition)
+
+    with {:ok, target, definition} <- target(a, state),
+         ids = Enum.uniq(custom_ids(definition) ++ custom_ids(proposed)),
+         {:ok, fields} <- resolve_fields(a, ids) do
       {:ok,
        %{
          operation: state.operation,
          token: token,
          target: target,
          definition: definition,
-         proposed: Map.get(state.input, :definition)
+         labels: Map.new(fields, &{&1.field_id, &1.name}),
+         proposed: proposed
        }}
     end
   end
@@ -181,7 +256,7 @@ defmodule CrmWeb.WorkspaceDirectory do
          json =
            Jason.encode!(%{
              "version" => 1,
-             "columns" => c.columns,
+             "columns" => c.columns ++ Enum.map(a.shared.selected, &("custom:" <> &1)),
              "filter" => params.filter && Jason.decode!(params.filter),
              "sort" => c.sort,
              "dir" => c.dir

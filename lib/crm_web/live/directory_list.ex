@@ -26,6 +26,7 @@ defmodule CrmWeb.Live.DirectoryList do
     |> assign(
       kind: kind,
       base: path,
+      custom_columns: [],
       shared: nil,
       submission: nil,
       shared_error: false,
@@ -83,6 +84,7 @@ defmodule CrmWeb.Live.DirectoryList do
     with {:ok, params} <- a.request,
          {:ok, c} <- SavedDirectory.resolve(a, data, params),
          true <- WorkspaceDirectory.current?(a, c),
+         {:ok, custom} <- WorkspaceDirectory.columns(a, c),
          {:ok, page} <- Directory.load(a.session, actor, c),
          true <- WorkspaceDirectory.current?(a, c),
          true <- SavedDirectory.current?(a) do
@@ -90,7 +92,8 @@ defmodule CrmWeb.Live.DirectoryList do
       |> refresh_favorites(refresh)
       |> assign(page)
       |> assign(
-        shared: if(c.workspace, do: WorkspaceDirectory.menu(a, 1)),
+        custom_columns: custom,
+        shared: if(c.workspace, do: WorkspaceDirectory.menu(%{a | custom_columns: custom}, 1)),
         submission: nil,
         shared_error: false,
         params: Map.take(params, ~w(view trash)),
@@ -168,6 +171,7 @@ defmodule CrmWeb.Live.DirectoryList do
       paused: true,
       search_error: false,
       lookup_error: false,
+      custom_columns: [],
       rows: [],
       calendar: nil,
       more: false,
@@ -200,7 +204,7 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp refresh_shared(socket) do
     a = socket.assigns
-    socket = assign(socket, :shared, WorkspaceDirectory.menu(a, a.shared.page))
+    socket = assign(socket, :shared, WorkspaceDirectory.field_page(a, a.shared.cursor))
 
     if a.submission && WorkspaceDirectory.recover(a, a.submission.token) != {:ok, a.submission},
       do: assign(socket, submission: nil, shared_error: true),
@@ -327,8 +331,28 @@ defmodule CrmWeb.Live.DirectoryList do
     next = page + String.to_integer(step)
 
     if next in 1..1000,
-      do: assign(socket, shared: WorkspaceDirectory.menu(socket.assigns, next), submission: nil),
+      do:
+        assign(socket,
+          shared: WorkspaceDirectory.view_page(socket.assigns, next),
+          submission: nil
+        ),
       else: socket
+  end
+
+  defp workspace("fields", %{"cursor" => cursor}, %{assigns: %{shared: %{} = menu}} = socket)
+       when is_binary(cursor) and (cursor == "start" or cursor == menu.next_cursor) do
+    assign(socket, shared: WorkspaceDirectory.field_page(socket.assigns, cursor), submission: nil)
+  end
+
+  defp workspace("field", %{"id" => id}, %{assigns: %{shared: %{fields: fields} = menu}} = socket) do
+    if Enum.any?(fields ++ menu.pinned, &(&1.field_id == id)) do
+      ids = if id in menu.selected, do: List.delete(menu.selected, id), else: [id | menu.selected]
+
+      assign(socket, shared: %{menu | selected: ids}, submission: nil, shared_error: false)
+      |> refresh_shared()
+    else
+      invalidate(socket)
+    end
   end
 
   defp workspace("open", %{"id" => id, "revision" => rev}, socket) when is_binary(id),
@@ -342,7 +366,7 @@ defmodule CrmWeb.Live.DirectoryList do
     case WorkspaceDirectory.recover(a, token) do
       {:ok, submission} ->
         assign(socket,
-          shared: WorkspaceDirectory.menu(a, 1),
+          shared: WorkspaceDirectory.recovered_menu(a, submission),
           submission: submission
         )
 
@@ -375,6 +399,8 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp workspace(op, params, %{assigns: %{shared: %{}}} = socket)
        when op in ~w(publish revise withdraw) do
+    socket = refresh_shared(socket)
+
     case WorkspaceDirectory.prepare(socket.assigns, op, params) do
       {:ok, submission} -> assign(socket, submission: submission, shared_error: false)
       _ -> assign(socket, submission: nil, shared_error: true)

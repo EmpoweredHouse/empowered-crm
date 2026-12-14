@@ -1,6 +1,6 @@
 defmodule CrmWeb.WorkspaceViewAccess do
   @moduledoc """
-  Narrow the two input-dependent queries before normal router dispatch.
+  Narrow input-dependent queries before normal router dispatch.
   Unscoped engine authorization receives neither the kind nor the view ID.
   """
   import Plug.Conn
@@ -13,8 +13,19 @@ defmodule CrmWeb.WorkspaceViewAccess do
   def call(%{method: "GET", path_info: [api, queries, action]} = conn, _) do
     case Enum.map([api, queries, action], &URI.decode/1) do
       ["api", "queries", name]
-      when name in ~w(crm.list_workspace_views crm.find_workspace_view) ->
+      when name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
         conn |> EhosContract.Auth.Plug.call([]) |> authorize(name)
+
+      _ ->
+        conn
+    end
+  end
+
+  def call(%{method: "POST", path_info: [api, commands, action]} = conn, _) do
+    case Enum.map([api, commands, action], &URI.decode/1) do
+      ["api", "commands", name]
+      when name in ~w(crm.define_custom_field crm.revise_custom_field crm.archive_custom_field) ->
+        register_before_send(conn, &check_duplicate(&1, name))
 
       _ ->
         conn
@@ -23,6 +34,18 @@ defmodule CrmWeb.WorkspaceViewAccess do
 
   def call(conn, _), do: conn
 
+  # EHOS keys identify the original receipt even when the caller changes the body.
+  defp check_duplicate(%{status: 200} = conn, name) do
+    with {:ok, %{"duplicate" => true, "command_id" => id}} <- Jason.decode(conn.resp_body),
+         false <- Crm.CustomFields.matches?(id, name, conn.body_params) do
+      %{conn | status: 409, resp_body: Jason.encode!(%{error: "idempotency_key_reused"})}
+    else
+      _ -> conn
+    end
+  end
+
+  defp check_duplicate(conn, _), do: conn
+
   defp authorize(%{halted: true} = conn, _), do: conn
 
   defp authorize(conn, name) do
@@ -30,6 +53,9 @@ defmodule CrmWeb.WorkspaceViewAccess do
     params = conn.query_params
 
     cond do
+      name in ~w(crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
+        fields(conn, actor, name, params)
+
       not Crm.Authorizer.permits?(
         actor,
         Crm.Contracts.WorkspaceDirectoryViews,
@@ -48,6 +74,37 @@ defmodule CrmWeb.WorkspaceViewAccess do
         deny(conn)
     end
   end
+
+  defp fields(conn, actor, "crm." <> action, params) do
+    cond do
+      not Crm.CustomFields.permits?(actor, action) ->
+        deny(conn)
+
+      conn.private[:ambiguous_workspace_params] ->
+        respond(conn, 422, %{error: "ambiguous_parameters"})
+
+      field_access?(actor, action, params) ->
+        conn
+
+      true ->
+        deny(conn)
+    end
+  end
+
+  defp field_access?(actor, "list_custom_fields", %{"record_kind" => kind})
+       when kind in ~w(company person opportunity),
+       do: Crm.CustomFields.reads?(actor, Crm.CustomFields.Rules.kind(kind))
+
+  defp field_access?(actor, "find_custom_field", %{"field_id" => id}) do
+    Enum.all?([:company, :person, :opportunity], &Crm.CustomFields.reads?(actor, &1)) or
+      (Crm.CustomFields.Rules.id?(id) and
+         Crm.CustomFields.reads?(
+           actor,
+           Crm.CustomFields.Rules.kind(Crm.CustomFields.record_kind(id))
+         ))
+  end
+
+  defp field_access?(_, _, _), do: true
 
   defp permitted?(actor, "crm.list_workspace_views", %{"kind" => kind})
        when kind in ~w(company person),

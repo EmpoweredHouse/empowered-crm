@@ -305,6 +305,9 @@ defmodule CrmWeb.PeopleLive do
               <:col :let={person} :if={"added" in @controls.columns} label="Added" sort="added" num>
                 {Records.day(person.added_at)}
               </:col>
+              <:col :for={field <- @custom_columns} label={field.name}>
+                <span class="text-fg-secondary">Unavailable</span>
+              </:col>
               <:action :let={person} :if={@trash}>
                 <.button
                   :if={@trash && ContractCall.can?(@actor, "crm.restore_person")}

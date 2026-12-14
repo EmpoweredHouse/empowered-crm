@@ -10,6 +10,9 @@ defmodule Crm.Authorizer do
 
   @impl true
   @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
+  def authorize(actor, %{contract: Crm.Contracts.CustomFields} = r),
+    do: check(actor, r, "field_id", Model.capabilities(r.contract))
+
   def authorize(actor, %{contract: Crm.Contracts.WorkspaceDirectoryViews} = request),
     do: check(actor, request, "workspace_view_id", Model.capabilities(request.contract))
 

@@ -92,7 +92,7 @@ defmodule CrmWeb.Endpoint do
   defp protect_directory_search(%{path_info: [api, queries, name | _]} = conn, _opts) do
     case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
       {"api", "queries", name}
-      when name in ~w(crm.list_workspace_views crm.find_workspace_view) ->
+      when name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
         parsed = Plug.Conn.fetch_query_params(conn)
 
         ambiguous =
@@ -105,7 +105,7 @@ defmodule CrmWeb.Endpoint do
         )
 
       {"api", "commands", action}
-      when action in ~w(crm.set_account_brief crm.set_account_rating crm.clear_account_rating crm.set_account_tags) ->
+      when action in ~w(crm.define_custom_field crm.revise_custom_field crm.archive_custom_field crm.set_account_brief crm.set_account_rating crm.clear_account_rating crm.set_account_tags) ->
         %{conn | query_string: ""}
 
       {"api", "queries", "crm.last_contacts"} ->

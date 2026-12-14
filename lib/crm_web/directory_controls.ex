@@ -50,6 +50,7 @@ defmodule CrmWeb.DirectoryControls do
   }
 
   @spec label(String.t()) :: String.t()
+  def label("custom:" <> id), do: "Custom field " <> String.slice(id, 0, 8)
   def label(key), do: Map.fetch!(@labels, key)
 
   @spec options(atom(), boolean()) :: map()

@@ -169,6 +169,7 @@ defmodule Crm.Domain do
   relation(:anticorruption_layer, upstream: :calendar_provider, downstream: :communication)
 
   actor(:member, :human, "Workspace member")
+  actor(:field_admin, :human, "Custom field administrator")
   # The imports record in communication, and create the people and companies they meet in the
   # directory (Twenty's contact auto-creation), so neither is bound to one context.
   actor(:mail_sync, :system, "Mailbox import", backed_by: :mailbox)
@@ -310,6 +311,34 @@ defmodule Crm.Domain do
        other: "Other"
      ]},
     label: "Category"
+  )
+
+  value(
+    :custom_record_kind,
+    {:enum, [company: "Company", person: "Person", opportunity: "Opportunity"]},
+    label: "Custom record kind"
+  )
+
+  value(
+    :custom_field_type,
+    {:enum,
+     [
+       text: "Text",
+       number: "Number",
+       money: "Money",
+       boolean: "Boolean",
+       date: "Date",
+       single_choice: "Single choice"
+     ]},
+    label: "Custom field type"
+  )
+
+  value(:custom_field_status, {:enum, [active: "Active", archived: "Archived"]},
+    label: "Custom field status"
+  )
+
+  value(:field_dependency_status, {:enum, [blocked: "Blocked", clear: "Clear"]},
+    label: "Field dependency status"
   )
 
   value(:workspace_view_kind, {:enum, [company: "Companies", person: "People"]},

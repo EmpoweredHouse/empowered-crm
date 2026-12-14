@@ -670,3 +670,49 @@ only that field's draft. Setting and clearing a rating share a revision. The
 [retention warning](operations.md#company-account-context) precedes brief and tag entry.
 Run [the browser check](../integration/account_context_browser_test.exs) with built assets,
 Playwright and Chromium. Set `DIRECTORY_SHOTS` to a private directory for synthetic captures.
+
+## Field settings
+
+Settings opens the [field editor](../lib/crm_web/live/custom_fields_panel.ex)
+directly for a field administrator without mailbox access. The editor uses the
+signed-in Settings page with `section=fields`. That section skips mailbox queries.
+Select the record kind, then an active or archived definition. Older versions are
+read-only. An administrator needs independent [read grants](#custom-field-definitions)
+to browse and confirm a saved version. The editor checks the session on each interaction
+and periodically clears access after revocation. A retry must match the submitted
+identity, version and content. Refresh before editing after an uncertain result.
+
+Workspace views offer active fields for the directory. Selecting a field affects only
+the proposed shared definition. Selected fields outside the current page stay visible
+and removable without taking a place on that page. An unavailable selection hides its
+name and blocks publication until removed. Confirmation and recovery resolve current
+names for both definitions. A name change after review requires fresh confirmation.
+Opening a publication resolves the current name again.
+Cells show Unavailable until record values are supported. Saving a private view never
+copies these columns. The [live tests](../test/crm_web/live/custom_fields_test.exs)
+exercise both directories and the signed-in lifecycle.
+
+## Custom field definitions
+
+[The contract](../lib/crm/contracts/custom_fields.ex) treats definitions as immutable
+business configuration. Names, help text and choice labels survive archival in unsealed
+history. Never put personal data, record values or secrets in them. Existing records
+have no inferred definition or value. Every successful command appends a complete
+snapshot. A stale expected version cannot overwrite a revision.
+
+Within one record kind, the key is permanent and cannot shadow a system field.
+Current names, including archived names, are reserved after Unicode normalization,
+case folding and whitespace collapse. The UUID, kind, key and type stay fixed.
+[Constraint validation](../lib/crm/custom_fields/rules.ex) accepts a JSON object
+without duplicate or unknown keys. Text accepts an optional positive max_length
+up to 100000. Number and date accept optional inclusive min and max bounds, with
+calendar dates in ISO format. Money also requires a three-letter uppercase currency.
+Boolean takes an empty object. Single choice requires at least two unique ID and
+label pairs. A revision can widen a range or add options. It must preserve existing
+option IDs and the currency. A different meaning needs a new field.
+
+A catalogue page uses the last returned field UUID as its exclusive cursor, starting
+with `start`, and returns at most 100 definitions. The requested query and unrestricted
+list and find grants for the kind are independent of administration. Historical access
+uses today's grants. See [field settings](#field-settings) and
+[shared dependencies](operations.md#shared-field-dependencies).

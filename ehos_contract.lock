@@ -540,6 +540,48 @@
         company_id: [type: :id]
       ]
     },
+    "crm.custom_fields.archived" => %{
+      1 => [
+        constraints: [type: :string],
+        description: [type: :string, optional: true],
+        edit_scope: [type: :string],
+        field_id: [type: :id],
+        field_type: [type: {:enum, [:boolean, :date, :money, :number, :single_choice, :text]}],
+        key: [type: :string],
+        name: [type: :string],
+        read_scope: [type: :string],
+        record_kind: [type: {:enum, [:company, :opportunity, :person]}],
+        version: [type: :integer]
+      ]
+    },
+    "crm.custom_fields.defined" => %{
+      1 => [
+        constraints: [type: :string],
+        description: [type: :string, optional: true],
+        edit_scope: [type: :string],
+        field_id: [type: :id],
+        field_type: [type: {:enum, [:boolean, :date, :money, :number, :single_choice, :text]}],
+        key: [type: :string],
+        name: [type: :string],
+        read_scope: [type: :string],
+        record_kind: [type: {:enum, [:company, :opportunity, :person]}],
+        version: [type: :integer]
+      ]
+    },
+    "crm.custom_fields.revised" => %{
+      1 => [
+        constraints: [type: :string],
+        description: [type: :string, optional: true],
+        edit_scope: [type: :string],
+        field_id: [type: :id],
+        field_type: [type: {:enum, [:boolean, :date, :money, :number, :single_choice, :text]}],
+        key: [type: :string],
+        name: [type: :string],
+        read_scope: [type: :string],
+        record_kind: [type: {:enum, [:company, :opportunity, :person]}],
+        version: [type: :integer]
+      ]
+    },
     "crm.dashboards.created" => %{
       1 => [
         dashboard_id: [type: :id],

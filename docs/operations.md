@@ -381,3 +381,19 @@ and a fresh partition starting with `gro75upgrade` plus a unique suffix. Migrate
 release, run `mix run "$probe" populate`, migrate the new one and run
 `mix run "$probe" upgrade` against that same database. The [lock and retry checks](../integration/account_context_race_test.exs)
 need a separate fresh partition starting with `gro75race` plus a unique suffix.
+
+## Shared field dependencies
+
+Migrate before release and retain the additive tables on rollback. Older releases
+cannot open views with [custom columns](phoenix.md#field-settings). Only Companies
+and People columns accept `custom:<field UUID>`. Labels, values, custom sorts and
+custom filters are excluded. Publication, revision and archive take the append lock.
+The [dependency check](../lib/crm/workspace_views.ex) reconciles every current
+stream with sealed projections, independent of viewer access. Unreadable or lagging
+data blocks archive. Rebuild through EHOS and retry once caught up.
+
+Field administrators with dependency access receive only the requested ID and
+blocked or clear status. Lost edit rights can block archive indefinitely. Only
+authorized author repair, withdrawal or confirmed author erasure releases a reference.
+A missing key cannot prove erasure. The [credentialed tests](../test/crm_web/custom_fields_test.exs)
+cover refusal, recovery, concurrent submissions, replay and log redaction.
