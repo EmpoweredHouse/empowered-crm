@@ -80,19 +80,97 @@ defmodule CrmWeb.FormulaAdviceTest do
     refute has_element?(v, "#proposal")
   end
 
-  test "no previous passing expectation can substitute for a human answer", %{conn: conn} do
+  test "one suggestion survives invalid expectations and local corrections", %{conn: conn} do
+    {v, _} = open(conn)
+    answer(v)
+    refute render(v) =~ ~r/60,?000/
+    token = attribute(v, "#proposal input[name=token]", "value")
+
+    for expected <- ["", "unknown", "bad"] do
+      check_total(v, expected)
+      assert has_element?(v, "#proposal [role=alert]", "Enter")
+      refute render(v) =~ ~r/60,?000/
+    end
+
+    check_total(v, "60001")
+    assert has_element?(v, "#proposal [role=alert]", "EUR 60,001")
+    assert has_element?(v, "#proposal [role=alert]", "EUR 60,000")
+
+    render_submit(with_target(v, "#metric-panel"), "check_advice", %{
+      token: token,
+      proposal: %{cases: %{"0" => %{expected: "60000"}}}
+    })
+
+    assert has_element?(v, "#proposal [role=alert]")
+    v |> form("#proposal", proposal: %{nodes: %{r2: %{value: "4"}}}) |> render_submit()
+    assert has_element?(v, "#proposal [role=alert]", "EUR 80,000")
+    assert has_element?(v, "#proposal input[value='4']")
+    check_total(v, "80000")
+    assert has_element?(v, "#proposal", "Copy to draft")
+    v |> form("#proposal") |> render_submit()
+    v |> form("form[id^=formula-editor]") |> render_submit()
+    assert has_element?(v, "#formula-results", "80,000")
+  end
+
+  test "revoked access after mismatch prevents a corrected check", %{conn: conn} do
+    signed = signed_in(conn)
+    {v, _} = open_signed(signed)
+    answer(v)
+    check_total(v, "60001")
+
+    EhosContract.Auth.Testing.sign_out(
+      get_session(signed, EhosContract.Auth.Session.session_key())
+    )
+
+    check_total(v, "60000")
+    refute has_element?(v, "#proposal")
+    refute has_element?(v, "#ask-advice")
+  end
+
+  test "altering bindings after disagreement invalidates the proposal", %{conn: conn} do
+    {v, _} = open(conn)
+    answer(v)
+    check_total(v, "60001")
+    token = attribute(v, "#proposal input[name=token]", "value")
+
+    render_submit(with_target(v, "#metric-panel"), "check_advice", %{
+      token: token,
+      proposal: %{bindings: %{rate: "altered"}, cases: %{"0" => %{expected: "60000"}}}
+    })
+
+    refute has_element?(v, "#proposal")
+    assert has_element?(v, "[role=status]", "Suggestion unavailable")
+  end
+
+  test "cancel after disagreement restores manual edits", %{conn: conn} do
     {v, _} = open(conn)
 
-    for expected <- ["", "60001"] do
-      answer(v)
+    v
+    |> form("form[id^=formula-editor]", formula: %{nodes: %{r1: %{value: "24000"}}})
+    |> render_change()
 
-      v
-      |> form("#proposal", proposal: %{cases: %{"0" => %{expected: expected}}})
-      |> render_submit()
+    answer(v)
+    check_total(v, "60001")
+    click(v, "[phx-click=cancel_advice]")
+    refute has_element?(v, "#proposal")
+    assert has_element?(v, "#formula-rule input[value='24000']")
+  end
 
-      assert has_element?(v, "[role=status]", "Suggestion unavailable")
-      assert has_element?(v, "#formula-rule input[value='20000']")
-    end
+  test "another save after disagreement prevents retry", %{conn: conn} do
+    {v, id} = open(conn)
+    answer(v)
+    check_total(v, "60001")
+
+    given("crm.save_metric_formula", %{
+      metric_id: id,
+      version: 1,
+      expected_revision: 1,
+      formula_json: Crm.Metrics.Package.template("bookings")
+    })
+
+    check_total(v, "60000")
+    assert has_element?(v, "[role=status]", "Suggestion unavailable")
+    refute has_element?(v, "#proposal")
   end
 
   test "confirm exact synthetic request once and copy without saving", %{conn: conn} do
@@ -113,9 +191,10 @@ defmodule CrmWeb.FormulaAdviceTest do
     click(v, "#confirm-advice")
     render_async(v)
     assert has_element?(v, "#proposal", "Should the term be capped?")
-    assert has_element?(v, "#proposal", "60,000")
+    refute render(v) =~ ~r/60,?000/
     refute has_element?(v, "#proposal input[value='60000']")
     v |> form("#proposal", proposal: %{cases: %{"0" => %{expected: "60000"}}}) |> render_submit()
+    v |> form("#proposal") |> render_submit()
     refute has_element?(v, "[phx-click=save_metric_formula]")
     refute has_element?(v, "#proposal")
     assert Crm.Metrics.Timeline.package(Crm.Metrics.Timeline.get(id), 1) == nil
@@ -240,6 +319,14 @@ defmodule CrmWeb.FormulaAdviceTest do
     click(v, "#confirm-advice")
     render_async(v)
     assert has_element?(v, "#proposal", "Private rate")
+    check_total(v, "60001")
+    assert has_element?(v, "#proposal [role=alert]", "EUR 60,000")
+
+    v
+    |> form("#proposal", proposal: %{cases: %{"0" => %{inputs: %{rate: "21000"}}}})
+    |> render_submit()
+
+    assert has_element?(v, "#proposal [role=alert]", "EUR 63,000")
     given("crm.archive_custom_field", %{field_id: field, expected_version: 1})
     v |> form("#proposal", proposal: %{cases: %{"0" => %{expected: "60000"}}}) |> render_submit()
     assert has_element?(v, "[role=status]", "Suggestion unavailable")
@@ -362,6 +449,10 @@ defmodule CrmWeb.FormulaAdviceTest do
       assert render(v) =~ "Saved v1 · passing"
       refute has_element?(v, "#activate-formula")
     end
+  end
+
+  defp check_total(v, expected) do
+    v |> form("#proposal", proposal: %{cases: %{"0" => %{expected: expected}}}) |> render_submit()
   end
 
   defp waiting(v) do

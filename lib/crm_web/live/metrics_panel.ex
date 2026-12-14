@@ -49,6 +49,13 @@ defmodule CrmWeb.MetricsPanel do
     |> assign(advice: nil, message: nil)
   end
 
+  defp submitted(socket, nil), do: failed(socket)
+  defp submitted(socket, {:proposal, a}), do: assign(socket, :advice, a)
+
+  defp submitted(socket, {:copy, next}) do
+    put(socket, next) |> assign(:message, "Copied to the unsaved draft. Run tests before saving.")
+  end
+
   defp failed(socket),
     do:
       assign(
@@ -117,25 +124,31 @@ defmodule CrmWeb.MetricsPanel do
   end
 
   defp dispatch(
-         "copy_advice",
+         event,
          %{"token" => t, "proposal" => attrs},
          s,
-         %{assigns: %{advice: %{phase: :proposal, token: t} = a}} = socket
-       ) do
-    case FormulaAdvice.copy(socket.assigns.session, s, a, attrs) do
-      nil ->
-        failed(socket)
+         %{assigns: %{advice: %{phase: :proposal, token: t, key: key} = a}} = socket
+       )
+       when (event == "check_advice" and key not in ~w(abv arr)) or
+              (event == "copy_advice" and key in ~w(abv arr)) do
+    submitted(socket, FormulaAdvice.submit(socket.assigns.session, s, a, attrs))
+  end
 
-      next ->
-        put(socket, next)
-        |> assign(:message, "Copied to the unsaved draft. Run tests before saving.")
-    end
+  defp dispatch(
+         "copy_advice",
+         %{"token" => t} = params,
+         s,
+         %{assigns: %{advice: %{phase: :checked, token: t} = a}} = socket
+       )
+       when map_size(params) == 1 do
+    submitted(socket, FormulaAdvice.copy_checked(socket.assigns.session, s, a))
   end
 
   defp dispatch("cancel_advice", _, _, socket), do: clear(socket)
 
-  defp dispatch(event, _, _, socket) when event in ~w(ask_advice confirm_advice copy_advice),
-    do: socket
+  defp dispatch(event, _, _, socket)
+       when event in ~w(ask_advice confirm_advice check_advice copy_advice),
+       do: socket
 
   defp dispatch("kind", %{"kind" => k}, _, socket),
     do: load(socket, %{kind: Crm.CustomFields.Rules.kind(k)})
@@ -366,7 +379,17 @@ defmodule CrmWeb.MetricsPanel do
                     a={@advice}
                     choices={@choices}
                   />
-                  <CrmWeb.FormulaPanel.editor s={@s} target={@myself} />
+                  <CrmWeb.FormulaPanel.editor
+                    :if={
+                      !match?(
+                        %{phase: phase, key: key}
+                        when phase in [:proposal, :checked] and key not in ~w(abv arr),
+                        @advice
+                      )
+                    }
+                    s={@s}
+                    target={@myself}
+                  />
                   <form
                     :if={@s.formula.activate}
                     id="activate-formula"

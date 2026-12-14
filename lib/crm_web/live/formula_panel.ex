@@ -79,6 +79,13 @@ defmodule CrmWeb.FormulaPanel do
         </div>
         <p :if={@a.phase == :waiting} role="status">Waiting for a suggestion…</p>
         <.proposal :if={@a.phase == :proposal} a={@a} f={@a.fields} target={@target} />
+        <form :if={@a.phase == :checked} id="proposal" phx-submit="copy_advice" phx-target={@target}>
+          <input type="hidden" name="token" value={@a.token} />
+          <p class="break-words">{rule(@a.fields, "r")}</p>
+          <p role="status">Your expected total matches the local calculation of {@a.display}.</p>
+          <p>Copy replaces unsaved edits and clears previous tests. It does not save or activate.</p>
+          <button class="btn btn-primary">Copy to draft</button>
+        </form>
         <button class="btn btn-sm" phx-click="cancel_advice" phx-target={@target}>Cancel</button>
       </div>
     </section>
@@ -87,15 +94,22 @@ defmodule CrmWeb.FormulaPanel do
 
   defp proposal(assigns) do
     ~H"""
-    <form id="proposal" phx-submit="copy_advice" phx-target={@target} class="min-w-0 space-y-3">
+    <form
+      id="proposal"
+      phx-submit={if @a.key in ~w(abv arr), do: "copy_advice", else: "check_advice"}
+      phx-target={@target}
+      class="min-w-0 space-y-3"
+    >
       <input type="hidden" name="token" value={@a.token} />
       <h5 class="font-semibold">Suggested rule · unsaved</h5>
       <p class="break-words">{rule(@f, "r")}</p>
       <p>{@a.question}</p>
-      <p :for={{k, v} <- @a.example_inputs}>{Editor.label(@f, k)} · {@a.bindings[k]["unit"]} · {v}</p>
-      <p>Original example · calculated locally · {@a.display}</p>
+      <p :for={{k, v} <- @a.example_inputs} :if={@a.key in ~w(abv arr)}>
+        {Editor.label(@f, k)} · {@a.bindings[k]["unit"]} · {v}
+      </p>
+      <p :if={@a.display}>Original example · calculated locally · {@a.display}</p>
       <p :if={@a.key not in ~w(abv arr)}>
-        Enter your own expected total before copying. Check it independently.
+        Calculate the expected total independently. Check it locally or cancel to return to your unchanged draft.
       </p>
       <p :if={@a.key in ~w(abv arr)}>
         Only required local test cases are copied. These inputs are synthetic.
@@ -119,8 +133,12 @@ defmodule CrmWeb.FormulaPanel do
           expected
         />
       </fieldset>
-      <p>Copy replaces unsaved edits and clears previous tests. It does not save or activate.</p>
-      <button class="btn btn-primary">Copy to draft</button>
+      <p :if={@a.error} role="alert" class="text-error break-words">{@a.error}</p>
+      <button :if={@a.key not in ~w(abv arr)} class="btn btn-primary">Check total</button>
+      <div :if={@a.key in ~w(abv arr)}>
+        <p>Copy replaces unsaved edits and clears previous tests. It does not save or activate.</p>
+        <button class="btn btn-primary">Copy to draft</button>
+      </div>
     </form>
     """
   end

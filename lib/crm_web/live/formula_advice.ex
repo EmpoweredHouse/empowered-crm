@@ -123,7 +123,8 @@ defmodule CrmWeb.Live.FormulaAdvice do
       Map.merge(a, %{
         phase: :proposal,
         example_inputs: inputs,
-        display: sample.display,
+        display: if(required != [], do: sample.display),
+        error: nil,
         fields: f,
         question: q,
         token: Ecto.UUID.generate()
@@ -143,8 +144,8 @@ defmodule CrmWeb.Live.FormulaAdvice do
     %{f | cases: mandatory, trial: hd(mandatory)}
   end
 
-  @spec copy(map(), map(), map(), map()) :: map() | nil
-  def copy(session, s, a, attrs) do
+  @spec submit(map(), map(), map(), map()) :: {:proposal, map()} | {:copy, map()} | nil
+  def submit(session, s, a, attrs) do
     with true <- current?(session, s, a),
          true <- is_map(attrs) and Map.keys(attrs) -- ~w(nodes cases) == [],
          true <-
@@ -152,11 +153,81 @@ defmodule CrmWeb.Live.FormulaAdvice do
              match?(%{"choice" => "constant"}, a.fields.nodes[path]) and
                Map.keys(edit) == ["value"]
            end),
+         true <-
+           Enum.all?(attrs["cases"], fn {_, c} ->
+             Map.keys(c) -- ~w(date expected inputs) == [] and
+               Map.keys(Map.get(c, "inputs", %{})) -- Map.keys(a.bindings) == []
+           end),
          f = FormulaEditor.change(a.fields, attrs),
-         true <- FormulaEditor.bindings(f) == a.bindings,
-         {:ok, %{passed: true}} <- review(s, FormulaEditor.encode(f, false)) do
+         true <- FormulaEditor.bindings(f) == a.bindings do
+      evaluate(s, a, f)
+    else
+      _ -> nil
+    end
+  rescue
+    _ -> nil
+  catch
+    :invalid -> nil
+  end
+
+  defp evaluate(s, %{key: key} = a, f) when key not in ~w(abv arr) do
+    expected = hd(f.cases)["expected"]
+
+    if FormulaEditor.valid_amount?(f.unit, expected) do
+      compare(a, f, local_review(s, f))
+    else
+      retry(a, f, "Enter your expected EUR amount using digits and up to six decimal places.")
+    end
+  end
+
+  defp evaluate(s, _, f), do: copy(s, f)
+
+  defp local_review(s, f) do
+    review(s, FormulaEditor.encode(f, false))
+  catch
+    :invalid -> :invalid
+  end
+
+  defp compare(a, f, {:ok, %{passed: true, results: [result]}}) do
+    {:proposal,
+     %{
+       a
+       | phase: :checked,
+         fields: f,
+         token: Ecto.UUID.generate(),
+         display: result.display,
+         error: nil
+     }}
+  end
+
+  defp compare(a, f, {:ok, %{results: [result]}}) do
+    expected = FormulaEditor.display(f.unit, result.expected)
+
+    retry(
+      a,
+      f,
+      "You expected #{expected}. The rule calculated #{result.display} locally. Check the inputs, constants or expected amount and try again."
+    )
+  end
+
+  defp compare(a, f, :invalid),
+    do: retry(a, f, "Check the date, constants and synthetic inputs, then try again.")
+
+  defp compare(_, _, _), do: nil
+
+  defp retry(a, f, error),
+    do: {:proposal, %{a | fields: f, error: error, token: Ecto.UUID.generate()}}
+
+  @spec copy_checked(map(), map(), map()) :: {:copy, map()} | nil
+  def copy_checked(session, s, %{phase: :checked} = a) do
+    if current?(session, s, a), do: copy(s, a.fields)
+  end
+
+  defp copy(s, f) do
+    with {:ok, %{passed: true}} <-
+           review(s, FormulaEditor.encode(f, false)) do
       formula = %{s.formula | fields: f, preview: nil, trial: nil} |> Map.delete(:bytes)
-      %{s | formula: formula, key: Ecto.UUID.generate()}
+      {:copy, %{s | formula: formula, key: Ecto.UUID.generate()}}
     else
       _ -> nil
     end
