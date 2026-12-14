@@ -191,6 +191,7 @@ defmodule Crm.Domain do
 
   relation(:anticorruption_layer, upstream: :ecb_feed, downstream: :directory)
 
+  actor(:industry_administrator, :human, "Industry administrator", context: :directory)
   actor(:reporting_admin, :human, "Organization reporting administrator", context: :directory)
 
   actor(:ecb_sync, :system, "ECB reference rate import",
@@ -248,6 +249,13 @@ defmodule Crm.Domain do
     direction: :bidirectional,
     unavailable_looks_like: "A campaign's deliveries stay queued, and none is sent" do
     operation(:send_message, "Send one recipient a campaign's message")
+  end
+
+  value :industry_node, label: "Industry in the directory tree" do
+    field(:industry_id, :id)
+    field(:name, :string)
+    field(:parent_id, :id, optional: true)
+    field(:archived, :boolean)
   end
 
   # Twenty's composite field types.

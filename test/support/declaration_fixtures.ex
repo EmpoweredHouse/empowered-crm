@@ -450,6 +450,129 @@ defmodule Crm.DeclarationFixtures do
     end
   end
 
+  def requests("add_industry", _) do
+    seed_industries(999)
+    %{success: industry(1000, %{name: "Industry 1000"}), rejection: %{}}
+  end
+
+  def requests(name, token)
+      when name in ~w(rename_industry move_industry archive_industry restore_industry) do
+    %{"version" => version, "industries" => nodes} = industry_tree(token)
+    ids = Map.new(nodes, &{&1["name"], &1["industry_id"]})
+
+    fields =
+      case name do
+        "rename_industry" ->
+          %{industry_id: Map.fetch!(ids, "Industry 5"), name: "Manufacturing"}
+
+        "move_industry" ->
+          %{industry_id: Map.fetch!(ids, "Industry 3"), parent_id: Map.fetch!(ids, "Industry 4")}
+
+        "archive_industry" ->
+          %{industry_id: Map.fetch!(ids, "Industry 2")}
+
+        "restore_industry" ->
+          %{industry_id: Map.fetch!(ids, "Industry 1")}
+      end
+
+    %{success: industry(version, fields), rejection: %{}}
+  end
+
+  def requests("get_industry_tree", _) do
+    %{success: %{}, expected: %{"tree_id" => "directory", "version" => 1005}}
+  end
+
+  @spec refusal(String.t(), String.t(), String.t()) :: map()
+  def refusal("add_industry", "bounded_industry_count" = rule, _) do
+    seed_industries(1000)
+    %{refusals: %{rule => industry(1001, %{name: "Industry 1001"})}}
+  end
+
+  def refusal(name, rule, _)
+      when name in ~w(add_industry rename_industry move_industry restore_industry) do
+    token = industry_admin()
+    root = seed_node(token, 0, nil)
+    child = seed_node(token, 1, root)
+    leaf = seed_node(token, 2, child)
+
+    request =
+      case rule do
+        "canonical_industry_tree" ->
+          industry(3, %{tree_id: "other", name: "Other"})
+
+        "current_tree_version" ->
+          industry(2, %{industry_id: root, name: "Old"})
+
+        "valid_industry_name" ->
+          industry(3, %{industry_id: root, name: "   "})
+
+        "active_industry" ->
+          archive_node(token, 3, child)
+          industry(4, %{industry_id: child, name: "New"})
+
+        "unique_sibling_name" ->
+          archive_node(token, 3, child)
+          industry(4, %{name: " INDUSTRY 2 ", parent_id: root})
+
+        "active_industry_parent" ->
+          archive_node(token, 3, child)
+          industry(4, %{industry_id: leaf})
+
+        "acyclic_industry_tree" ->
+          industry(3, %{industry_id: root, parent_id: leaf})
+
+        "bounded_industry_depth" ->
+          parent = Enum.reduce(3..9, nil, fn v, id -> seed_node(token, v, id) end)
+          industry(10, %{industry_id: child, parent_id: parent})
+
+        "archived_industry" ->
+          industry(3, %{industry_id: root})
+      end
+
+    %{refusals: %{rule => request}}
+  end
+
+  def refusal(name, _, token), do: requests(name, token)
+
+  defp industry_admin,
+    do:
+      EhosContract.Auth.Testing.credential(
+        "industry-admin",
+        ~w(crm.add_industry crm.archive_industry crm.get_industry_tree)
+      )
+
+  defp industry_tree(token), do: row(query(token, "crm.get_industry_tree", %{}))
+  defp industry(v, fields), do: Map.merge(%{tree_id: "directory", expected_version: v}, fields)
+
+  defp seed_industries(count) do
+    token = industry_admin()
+    root = seed_node(token, 0, nil)
+    for v <- 1..(count - 1), do: add_node(token, v, nil)
+    archive_node(token, count, root)
+  end
+
+  defp seed_node(token, v, parent) do
+    add_node(token, v, parent)
+    [node | _] = industry_tree(token)["industries"]
+    Map.fetch!(node, "industry_id")
+  end
+
+  defp add_node(token, v, parent) do
+    params = industry(v, %{name: "Industry #{v + 1}", parent_id: parent})
+    accepted(command(token, "crm.add_industry", params, Ecto.UUID.generate()))
+  end
+
+  defp archive_node(token, v, id),
+    do:
+      accepted(
+        command(
+          token,
+          "crm.archive_industry",
+          industry(v, %{industry_id: id}),
+          Ecto.UUID.generate()
+        )
+      )
+
   defp value_request(token, kind, action, plural, op) do
     field = seed_field(kind)
     key = kind <> "_id"

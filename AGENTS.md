@@ -150,6 +150,7 @@ drafts after a pull request and lists in [docs/platform-issues.md](docs/platform
 | How a request flows, supervision, configuration, the image, decisions | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Running and writing tests | [TESTING.md](TESTING.md) |
 | Writing a domain or a contract | [lib/crm/contracts/AGENTS.md](lib/crm/contracts/AGENTS.md) |
+| Industry settings, access and recovery | [docs/industries.md](docs/industries.md) |
 | Organization currency, ECB and recovery | [docs/reporting.md](docs/reporting.md) |
 | Record values, retention and recovery | [docs/custom-values.md](docs/custom-values.md) |
 | The data model, and how Twenty's became it | [docs/data-model.md](docs/data-model.md) |

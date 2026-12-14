@@ -19,6 +19,8 @@ defmodule Crm.Supplier do
                       op <- ~w(set clear),
                       do: String.to_atom("#{op}_#{kind}_custom_value")
   @impl true
+  def supply(_, %{name: :add_industry}), do: {:ok, %{industry_id: Ecto.UUID.generate()}}
+
   def supply(actor, %{name: name, given: c}) when name in @value_commands do
     {kind, op} = Crm.CustomValues.action("crm.#{name}")
     {:ok, Crm.CustomValues.Store.facts(actor, kind, op, c)}

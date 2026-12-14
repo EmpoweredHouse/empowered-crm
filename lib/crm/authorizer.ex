@@ -16,8 +16,9 @@ defmodule Crm.Authorizer do
     if Crm.CustomValues.allowed?(actor, kind, op), do: :ok, else: {:error, :missing_capability}
   end
 
-  def authorize(actor, %{contract: Crm.Contracts.ReportingCurrency} = request) do
-    # A reporting grant cannot be delegated or scoped. Audit refusals through EHOS too.
+  def authorize(actor, %{contract: contract} = request)
+      when contract in [Crm.Contracts.ReportingCurrency, Crm.Contracts.Industries] do
+    # An organization grant cannot be delegated or scoped. Audit refusals through EHOS too.
     if direct?(actor, request.capability) do
       Auth.authorize(actor, request)
     else

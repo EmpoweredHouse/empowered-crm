@@ -13,6 +13,11 @@ defmodule CrmWeb.AccountsSettingsLive do
   alias CrmWeb.Live.{AccountSettings, Labels, Records}
 
   @impl true
+  def mount(%{"section" => "industries"}, _, socket) do
+    if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
+    {:ok, assign(socket, page_title: "Industries", fields: true, industries: true)}
+  end
+
   def mount(%{"section" => "reporting"}, _, socket) do
     if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
     {:ok, assign(socket, page_title: "Reporting currency", fields: true, reporting: true)}
@@ -47,6 +52,7 @@ defmodule CrmWeb.AccountsSettingsLive do
        redirect(socket,
          to:
            cond do
+             socket.assigns[:industries] -> "/settings/accounts?section=industries"
              socket.assigns[:reporting] -> "/settings/accounts?section=reporting"
              socket.assigns[:metrics] -> "/settings/accounts?section=metrics"
              true -> "/settings/accounts?section=fields"
@@ -266,6 +272,16 @@ defmodule CrmWeb.AccountsSettingsLive do
   end
 
   @impl true
+  def render(%{industries: true} = assigns) do
+    ~H"""
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
+      <:title icon="hero-adjustments-horizontal">Settings</:title>
+      <CrmWeb.IndustriesPanel.settings_links actor={@actor} />
+      <.live_component module={CrmWeb.IndustriesPanel} id="industries-panel" session={@session} />
+    </Layouts.crm>
+    """
+  end
+
   def render(%{reporting: true} = assigns) do
     ~H"""
     <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
@@ -334,6 +350,11 @@ defmodule CrmWeb.AccountsSettingsLive do
               <.icon name="hero-arrow-left" class="size-4" /> Back to home
             </.link>
             <h1 class="mt-2 text-lg font-medium">Settings</h1>
+            <.link
+              :if={Crm.Authorizer.direct?(@actor, "crm.get_industry_tree")}
+              href={~p"/settings/accounts?section=industries"}
+              class="btn btn-sm mt-4"
+            >Industries</.link>
             <.link
               :if={Crm.Authorizer.direct?(@actor, "crm.find_reporting_currency")}
               href={~p"/settings/accounts?section=reporting"}
