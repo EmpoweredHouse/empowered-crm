@@ -148,7 +148,7 @@ defmodule CrmWeb.CompanyLive do
         "city" => Records.get(company.address, :city),
         "country" => Records.get(company.address, :country),
         "revenue" => Records.amount(company.annual_revenue),
-        "currency" => Records.get(company.annual_revenue, :currency_code) || "USD"
+        "currency" => Records.get(company.annual_revenue, :currency_code) || ""
       },
       as: :company
     )
@@ -221,7 +221,12 @@ defmodule CrmWeb.CompanyLive do
                 <.input field={@form[:revenue]} label="Annual revenue" inputmode="decimal" />
               </div>
               <div class="w-24">
-                <.input field={@form[:currency]} label="Currency" maxlength="3" />
+                <.input
+                  field={@form[:currency]}
+                  label="Currency for amount"
+                  placeholder="EUR"
+                  maxlength="3"
+                />
               </div>
             </div>
             <.input field={@form[:city]} label="City" />

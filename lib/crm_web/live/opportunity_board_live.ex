@@ -24,7 +24,12 @@ defmodule CrmWeb.OpportunityBoardLive do
   end
 
   defp load(socket) do
-    rows = ContractCall.rows(socket, "crm.list_opportunities")
+    {rows, forecast} =
+      case ContractCall.actor(socket) do
+        {:ok, actor} -> Crm.Reporting.Forecast.board(actor)
+        _ -> {[], {:error, :denied}}
+      end
+
     by_stage = Enum.group_by(rows, & &1.stage)
 
     stages = Labels.choices(:opportunity_stage)
@@ -38,7 +43,7 @@ defmodule CrmWeb.OpportunityBoardLive do
           label: label,
           cards: cards,
           count: length(cards),
-          total: total(cards),
+          total: total(cards, forecast),
           position: position,
           of: length(stages)
         }
@@ -46,27 +51,41 @@ defmodule CrmWeb.OpportunityBoardLive do
 
     socket
     |> assign(:columns, columns)
-    |> assign(:summary, %{count: length(rows), total: total(rows)})
+    |> assign(:summary, %{count: length(rows), total: total(rows, forecast)})
   end
 
-  # The cards' amounts added up, when they are all in one currency; amounts in several are not
-  # added, and the board says so rather than showing nothing.
-  defp total(cards) do
-    case cards |> Enum.map(& &1.amount) |> Enum.reject(&is_nil/1) do
-      [] ->
-        "—"
+  defp total([], _), do: "—"
 
-      amounts ->
-        sum(amounts, amounts |> Enum.map(&Records.get(&1, :currency_code)) |> Enum.uniq())
-    end
+  defp total(cards, {:ok, result}) do
+    values = Enum.map(cards, &Map.get(result.lines, &1.opportunity_id, :incomplete))
+    sum = if Enum.all?(values, &is_integer/1), do: Enum.sum(values)
+
+    amount =
+      if is_integer(sum) and sum in -9_223_372_036_854_775_808..9_223_372_036_854_775_807,
+        do: Records.money(%{amount_micros: sum, currency_code: result.currency}),
+        else: "Incomplete"
+
+    fx = Enum.any?(cards, &(Records.get(&1.amount, :currency_code) != result.currency))
+
+    [
+      amount,
+      if(fx && result.date, do: "ECB #{result.date}"),
+      if(fx && result.delayed, do: "Publication delayed"),
+      if(fx && result.failed, do: "Refresh failed")
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" · ")
   end
 
-  defp sum(amounts, [code]) do
-    micros = amounts |> Enum.map(&Records.get(&1, :amount_micros)) |> Enum.sum()
-    Records.money(%{amount_micros: micros, currency_code: code})
+  defp total(cards, {:error, :unset}) do
+    codes = cards |> Enum.map(&Records.get(&1.amount, :currency_code)) |> Enum.uniq()
+
+    if length(codes) > 1,
+      do: "Several currencies · Reporting currency not set",
+      else: "Reporting currency not set"
   end
 
-  defp sum(_amounts, _several), do: "Several currencies"
+  defp total(_, _), do: "Reporting unavailable"
 
   @impl true
   def handle_event("move", %{"opportunity_id" => id, "stage" => stage}, socket) do
@@ -142,9 +161,9 @@ defmodule CrmWeb.OpportunityBoardLive do
           </div>
           <div class="flex flex-col gap-1">
             <dt>
-              <.group_label>Total amount</.group_label>
+              <.group_label>Total amount · Forecast</.group_label>
             </dt>
-            <dd class="text-[22px] font-medium tracking-[-.01em]">
+            <dd class="text-sm font-medium">
               {@summary.total}
             </dd>
           </div>

@@ -3,6 +3,32 @@ defmodule Crm.DeclarationFixtures do
   import CrmWeb.ApiCase
 
   @spec requests(String.t(), String.t()) :: map()
+  def requests("set_reporting_currency", _) do
+    choice = %{reporting_id: "organization", expected_revision: 0, currency_code: "PLN"}
+
+    %{
+      success: choice,
+      rejection: %{},
+      refusals: %{
+        "organization_reporting_identity" => %{choice | reporting_id: "other"},
+        "current_reporting_revision" => %{choice | expected_revision: 1},
+        "supported_reporting_currency" => %{choice | currency_code: "RUB"}
+      }
+    }
+  end
+
+  def requests("find_reporting_currency", _) do
+    %{
+      success: %{},
+      expected: %{
+        "reporting_id" => "organization",
+        "revision" => 1,
+        "currency_code" => "PLN",
+        "policy_version" => 1
+      }
+    }
+  end
+
   def requests("select_main_contact", token) do
     {company, person} = employee(token)
     {_, outsider} = employee(token)

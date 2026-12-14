@@ -19,6 +19,8 @@ config :ehos_contract,
   authorizer: Crm.Authorizer,
   supplier: Crm.Supplier
 
+config :crm, Crm.Reporting.Client, Crm.Reporting.ClientImpl
+
 config :crm, Oban,
   engine: Crm.ObanEngine,
   notifier: Oban.Notifiers.Postgres,
@@ -26,6 +28,8 @@ config :crm, Oban,
   plugins: [
     {Oban.Plugins.Cron,
      crontab: [
+       {"*/15 13-19 * * 1-5", Crm.Reporting.Refresh},
+       {"0 0,6,12,20 * * *", Crm.Reporting.Refresh},
        {"*/5 * * * *", Crm.Import.Scheduler},
        {"* * * * *", Crm.Campaigns.Sender},
        {"* * * * *", Crm.Workflows.Triggers}
@@ -102,7 +106,7 @@ config :phoenix, :json_library, Jason
 
 config :phoenix,
        :filter_parameters,
-       ~w(value_json custom_value password token name title body markdown due submission term q filter company record_ids definition workspace_view_id kind page brief tags rating account_context field description constraints key cursor choices)
+       ~w(amount currency revenue value_json custom_value password token name title body markdown due submission term q filter company record_ids definition workspace_view_id kind page brief tags rating account_context field description constraints key cursor choices)
 
 # Campaigns send through EHOS's mail API; the tests give a stand-in.
 config :crm, Crm.Campaigns.Sender, mailer: EhosContract.Auth.Mail, links: CrmWeb.CampaignLinks

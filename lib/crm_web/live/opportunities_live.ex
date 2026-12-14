@@ -142,7 +142,7 @@ defmodule CrmWeb.OpportunitiesLive do
         %{
           "name" => "",
           "amount" => "",
-          "currency" => "USD",
+          "currency" => "",
           "close_date" => "",
           "stage" => stage,
           "company_id" => "",
@@ -178,7 +178,12 @@ defmodule CrmWeb.OpportunitiesLive do
             <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
           </div>
           <div class="w-24">
-            <.input field={@form[:currency]} label="Currency" maxlength="3" />
+            <.input
+              field={@form[:currency]}
+              label="Currency for amount"
+              placeholder="EUR"
+              maxlength="3"
+            />
           </div>
         </div>
         <.input field={@form[:close_date]} type="date" label="Close date" />
