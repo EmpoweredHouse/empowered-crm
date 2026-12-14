@@ -218,6 +218,163 @@ defmodule Crm.DeclarationFixtures do
     }
   end
 
+  def requests("define_custom_field", _) do
+    a = seed_field("company")
+    b = field_input("company")
+    fresh = %{b | field_type: "boolean", constraints: "{}"}
+
+    %{
+      success: b,
+      rejection: %{},
+      refusals: %{
+        "supported_field_kind" => %{fresh | field_type: "formula"},
+        "unique_field_key" => %{fresh | key: a.key},
+        "unique_field_name" => %{fresh | name: String.upcase(a.name)},
+        "immutable_field_identity" => %{fresh | field_id: a.field_id},
+        "valid_field_constraints" => %{b | constraints: choices(1)},
+        "permitted_field_access" => %{fresh | read_scope: "everyone"}
+      }
+    }
+  end
+
+  def requests("revise_custom_field", _) do
+    a = seed_field("company")
+    b = seed_field("company")
+    c = seed_field("company")
+    change_field("revise", rename(b))
+    change_field("archive", archive(c))
+
+    %{
+      success: rename(a),
+      rejection: %{},
+      refusals: %{
+        "compatible_field_revision" => %{rename(a) | constraints: choices(2)},
+        "current_field_version" => rename(b),
+        "active_custom_field" => %{rename(c) | expected_version: 2}
+      }
+    }
+  end
+
+  def requests("archive_custom_field", token) do
+    a = seed_field("company")
+    b = seed_field("company")
+    reference(token, a)
+
+    %{
+      success: archive(b),
+      rejection: %{},
+      refusals: %{"no_unresolved_field_dependencies" => archive(a)}
+    }
+  end
+
+  def requests("list_custom_fields", _) do
+    seed_field("company")
+    rows = for _ <- 1..2, do: expected_field(seed_field("person"))
+
+    %{
+      success: %{record_kind: "person", status: "active", cursor: "start", limit: 25},
+      read_grants: ~w(crm.list_people crm.find_person),
+      expected: rows
+    }
+  end
+
+  def requests("find_custom_field", _) do
+    a = seed_field("company")
+    change_field("revise", rename(a))
+
+    %{
+      success: %{field_id: a.field_id, version: 1},
+      read_grants: ~w(crm.list_companies crm.find_company),
+      expected: expected_field(a)
+    }
+  end
+
+  def requests("custom_field_dependencies", token) do
+    a = seed_field("company")
+    reference(token, a)
+
+    %{
+      success: %{field_id: a.field_id},
+      expected: %{"field_id" => a.field_id, "status" => "blocked"}
+    }
+  end
+
+  defp choices(n),
+    do: Jason.encode!(%{options: for(i <- 1..n, do: %{id: "option_#{i}", label: "Group #{i}"})})
+
+  defp field_input(kind) do
+    id = Ecto.UUID.generate()
+
+    %{
+      field_id: id,
+      record_kind: kind,
+      key: "group_" <> String.replace(id, "-", ""),
+      name: "Group " <> id,
+      field_type: "single_choice",
+      constraints: choices(3),
+      read_scope: "explicit_grants",
+      edit_scope: "explicit_grants"
+    }
+  end
+
+  defp seed_field(kind) do
+    p = field_input(kind)
+    token = EhosContract.Auth.Testing.credential("field-manager", ["crm.define_custom_field"])
+    id = create(token, "crm.define_custom_field", p, "field_id")
+    %{p | field_id: id}
+  end
+
+  defp archive(a), do: %{field_id: a.field_id, expected_version: 1}
+
+  defp rename(a),
+    do:
+      Map.merge(archive(a), %{
+        name: "New " <> a.name,
+        constraints: a.constraints,
+        read_scope: a.read_scope,
+        edit_scope: a.edit_scope
+      })
+
+  defp change_field(op, params) do
+    action = "crm." <> op <> "_custom_field"
+    token = EhosContract.Auth.Testing.credential("field-manager", [action])
+    accepted(command(token, action, params, Ecto.UUID.generate()))
+  end
+
+  defp expected_field(a),
+    do: %{
+      "field_id" => a.field_id,
+      "name" => a.name,
+      "key" => a.key,
+      "record_kind" => a.record_kind,
+      "field_type" => a.field_type,
+      "version" => 1,
+      "status" => "active",
+      "constraints" => a.constraints
+    }
+
+  defp reference(token, a) do
+    definition =
+      Jason.encode!(%{
+        "version" => 1,
+        "columns" => ["name", "custom:" <> a.field_id],
+        "sort" => "name",
+        "dir" => "asc",
+        "filter" => nil
+      })
+
+    id =
+      create(
+        token,
+        "crm.publish_workspace_view",
+        %{kind: a.record_kind, definition: definition},
+        "workspace_view_id"
+      )
+
+    %{"definition" => ^definition, "workspace_view_id" => ^id} =
+      row(query(token, "crm.find_workspace_view", %{workspace_view_id: id}))
+  end
+
   defp account(token),
     do: %{company_id: create(token, "crm.add_company", %{}, "company_id"), expected_revision: 0}
 

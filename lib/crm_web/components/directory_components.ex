@@ -92,11 +92,42 @@ defmodule CrmWeb.DirectoryComponents do
           >Previous views</button>
           <button :if={@shared.more} class="btn btn-sm" phx-click="workspace:page" phx-value-step="1">More views</button>
           <button
-            :if={@shared.publish && !@paused && Controls.changed?(@controls)}
+            :if={
+              @shared.publish && !@paused &&
+                (Controls.changed?(@controls) || @shared.selected != @shared.original)
+            }
             id="workspace-publish"
             class="btn btn-sm btn-primary"
             phx-click="workspace:publish"
           >Publish current view</button>
+        </div>
+        <div
+          :if={
+            (@shared.fields != [] || @shared.cursor != "start") && (@shared.publish || @shared.revise) &&
+              !@paused
+          }
+          class="flex flex-wrap items-center gap-2"
+        >
+          <span>Shared columns only · values unavailable</span>
+          <button
+            :for={field <- @shared.fields}
+            class="btn btn-sm aria-pressed:btn-primary"
+            phx-click="workspace:field"
+            phx-value-id={field.field_id}
+            aria-pressed={to_string(field.field_id in @shared.selected)}
+          >{field.name}</button>
+          <button
+            :if={@shared.cursor != "start"}
+            class="btn btn-sm"
+            phx-click="workspace:fields"
+            phx-value-cursor="start"
+          >First fields</button>
+          <button
+            :if={@shared.next_cursor}
+            class="btn btn-sm"
+            phx-click="workspace:fields"
+            phx-value-cursor={@shared.next_cursor}
+          >More fields</button>
         </div>
         <p>Everyone opens these views with their own permissions. Layouts stay personal.</p>
         <div
@@ -106,7 +137,10 @@ defmodule CrmWeb.DirectoryComponents do
         >
           <span>Your {workspace_name(target)}</span>
           <button
-            :if={@shared.revise && !@paused && Controls.changed?(@controls)}
+            :if={
+              @shared.revise && !@paused &&
+                (Controls.changed?(@controls) || @shared.selected != @shared.original)
+            }
             class="btn btn-sm"
             phx-click="workspace:revise"
             aria-label={"#{if @controls.workspace, do: "Update shared view", else: "Replace with current view"} · #{workspace_name(target)}"}

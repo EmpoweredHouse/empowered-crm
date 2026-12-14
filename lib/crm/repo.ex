@@ -7,10 +7,10 @@ defmodule Crm.Repo do
   # rating would otherwise appear in SQL bind logs and query telemetry.
   defoverridable insert_all: 3
 
-  @account_events ~w(crm.companies.account_brief_changed crm.companies.account_tags_changed crm.companies.account_rated crm.companies.account_rating_cleared)
+  @private_events ~w(crm.custom_fields.defined crm.custom_fields.revised crm.custom_fields.archived crm.companies.account_brief_changed crm.companies.account_tags_changed crm.companies.account_rated crm.companies.account_rating_cleared)
   def insert_all(EhosContract.Event, entries, opts) when is_list(entries) do
     options =
-      if Enum.any?(entries, &match?(%{type: type} when type in @account_events, &1)),
+      if Enum.any?(entries, &match?(%{type: type} when type in @private_events, &1)),
         do: Keyword.merge(opts, log: false, telemetry_event: nil),
         else: opts
 

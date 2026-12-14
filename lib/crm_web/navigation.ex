@@ -14,8 +14,8 @@ defmodule CrmWeb.Navigation do
     entries = destinations()
 
     links =
-      for entry <- entries, Enum.any?(entry.read, &ContractCall.can?(actor, &1)) do
-        Map.put(entry, :active?, view in entry.views)
+      for entry <- entries, link = destination(actor, entry), link != nil do
+        Map.put(link, :active?, view in entry.views)
       end
 
     can_create? =
@@ -24,6 +24,19 @@ defmodule CrmWeb.Navigation do
       end)
 
     %{links: links, can_create?: can_create?}
+  end
+
+  defp destination(actor, entry) do
+    cond do
+      Enum.any?(entry.read, &ContractCall.can?(actor, &1)) ->
+        entry
+
+      entry.key == :settings and actor != nil and CrmWeb.Live.FieldSettings.admin?(actor) ->
+        %{entry | path: "/settings/accounts?section=fields"}
+
+      true ->
+        nil
+    end
   end
 
   @forms %{

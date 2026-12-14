@@ -35,7 +35,9 @@ defmodule Crm.WorkspaceViews.Definition do
   @spec options(struct(), atom() | nil) :: map() | nil
   def options(actor, kind) do
     if directory?(actor, kind),
-      do: DirectoryFields.options(kind, kind == :person and directory?(actor, :company))
+      do:
+        DirectoryFields.options(kind, kind == :person and directory?(actor, :company))
+        |> Map.merge(%{actor: actor, kind: kind})
   end
 
   @spec safe?(term()) :: boolean()
@@ -56,7 +58,7 @@ defmodule Crm.WorkspaceViews.Definition do
          true <- map_size(data) == 5 and json == Jason.encode!(data),
          true <- is_list(columns) and "name" in columns and Enum.uniq(columns) == columns,
          true <-
-           Enum.all?(columns, &(&1 in options.columns)) and sort in options.sorts and
+           Enum.all?(columns, &column?(&1, options)) and sort in options.sorts and
              dir in ~w(asc desc) do
       is_nil(filter) or valid_filter?(filter, options.fields)
     else
@@ -65,6 +67,12 @@ defmodule Crm.WorkspaceViews.Definition do
   end
 
   def valid?(_, _), do: false
+
+  defp column?("custom:" <> id, %{actor: actor, kind: kind}),
+    do: Crm.CustomFields.active?(actor, kind, id)
+
+  defp column?("custom:" <> id, @known), do: Crm.CustomFields.Rules.id?(id)
+  defp column?(key, options), do: key in options.columns
 
   # Validate the complete tree, including node and depth limits. Every type
   # supports unknown and no other operator belongs in a shared definition.

@@ -65,6 +65,15 @@ defmodule CrmWeb.ContractCall do
       Map.get(event, :definition) == params["definition"]
   end
 
+  defp same_record?(name, [event], params)
+       when name in ~w(crm.define_custom_field crm.revise_custom_field crm.archive_custom_field) do
+    data = encode(event)
+
+    event.version == Map.get(params, "expected_version", 0) + 1 and
+      Enum.all?(Map.delete(params, "expected_version"), fn {k, v} -> data[k] == v end) and
+      (name == "crm.archive_custom_field" or data["description"] == params["description"])
+  end
+
   defp same_record?(_name, _events, _params), do: true
 
   @doc "Asks the query `name` (`crm.<query>`) with `params`, as `as`."

@@ -59,6 +59,76 @@ defmodule Crm.WorkspaceViews do
     :ok
   end
 
+  @doc "Under the append lock, reconcile every live stream with its sealed current revision."
+  @spec clear?(String.t()) :: boolean()
+  def clear?(id) do
+    behind =
+      from s in EhosContract.SubscriptionRecord,
+        where:
+          s.name == "crm.workspace_directory_views:read_model:workspace_views" and
+            s.status != "running"
+
+    not repo().exists?(behind) and complete?(id)
+  end
+
+  defp complete?(id) do
+    latest =
+      from e in EhosContract.Event,
+        where: e.contract == "crm.workspace_directory_views",
+        distinct: e.stream_id,
+        order_by: [asc: e.stream_id, desc: e.position],
+        select: e.payload
+
+    rows = repo().all(current(), log: false, telemetry_event: nil)
+    events = repo().all(latest, log: false, telemetry_event: nil)
+    subjects = Enum.map(events, &{:workspace_member, Map.fetch!(&1, "author_id")}) |> Enum.uniq()
+    # A missing key alone is not evidence that the author was erased.
+    authors = Enum.map(subjects, &elem(&1, 1))
+
+    erased =
+      repo().all(
+        from(e in "ehos_contract_erasures",
+          where: e.subject_type == "workspace_member" and e.subject_id in ^authors,
+          select: e.subject_id
+        ),
+        log: false,
+        telemetry_event: nil
+      )
+      |> MapSet.new()
+
+    expected =
+      for %{"definition" => _} = e <- events,
+          not MapSet.member?(erased, e["author_id"]),
+          into: %{},
+          do: {e["workspace_view_id"], {e["author_id"], e["kind"], e["revision"]}}
+
+    actual = Map.new(rows, &{&1.workspace_view_id, {&1.author_id, &1.kind, &1.revision}})
+    expected == actual and unreferenced?(rows, id)
+  end
+
+  defp unreferenced?(rows, id) do
+    Enum.chunk_every(rows, 100)
+    |> Enum.all?(fn batch ->
+      keys =
+        Personal.for_reading(
+          repo(),
+          Enum.uniq(Enum.map(batch, &{:workspace_member, &1.author_id}))
+        )
+
+      open = Personal.opener(keys, @context)
+
+      Enum.all?(batch, fn row ->
+        with {:ok, json} <- unseal(row, open), true <- Definition.safe?(json) do
+          ("custom:" <> id) not in Jason.decode!(json)["columns"]
+        else
+          _ -> false
+        end
+      end)
+    end)
+  rescue
+    _ -> false
+  end
+
   defp current do
     behind =
       from s in EhosContract.SubscriptionRecord,

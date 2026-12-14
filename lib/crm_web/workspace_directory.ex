@@ -7,7 +7,10 @@ defmodule CrmWeb.WorkspaceDirectory do
   @list "crm.list_workspace_views"
 
   @spec menu(map(), pos_integer()) :: map()
-  def menu(a, page) do
+  def menu(a, page), do: menu(a, page, "start")
+
+  @spec menu(map(), pos_integer(), String.t()) :: map()
+  def menu(a, page, cursor) do
     actor = a.actor
 
     rows =
@@ -16,8 +19,29 @@ defmodule CrmWeb.WorkspaceDirectory do
         else: []
 
     targets = Crm.WorkspaceViews.targets(actor, a.kind, page)
+    selected = Map.get(a, :custom_columns, []) |> Enum.map(& &1.field_id)
+
+    fields =
+      if (can?(actor, "publish") or can?(actor, "revise")) and
+           Crm.CustomFields.permits?(actor, "find_custom_field") and
+           Crm.CustomFields.permits?(actor, "list_custom_fields") do
+        ContractCall.rows(a.session, "crm.list_custom_fields", %{
+          record_kind: a.kind,
+          status: :active,
+          cursor: cursor,
+          limit: 21
+        })
+      else
+        []
+      end
 
     %{
+      cursor: cursor,
+      next_cursor: if(length(fields) > 20, do: Enum.at(fields, 19).field_id),
+      fields:
+        Enum.uniq_by(Enum.take(fields, 20) ++ Map.get(a, :custom_columns, []), & &1.field_id),
+      selected: selected,
+      original: selected,
       page: page,
       more: page < 1000 and (length(rows) == 10 or length(targets) == 10),
       views: Enum.map(rows, &Map.take(&1, [:workspace_view_id, :revision])),
@@ -27,6 +51,21 @@ defmodule CrmWeb.WorkspaceDirectory do
       revise: can?(actor, "revise"),
       withdraw: can?(actor, "withdraw")
     }
+  end
+
+  @spec field_page(map(), String.t()) :: map()
+  def field_page(a, cursor) do
+    menu = menu(a, a.shared.page, cursor)
+
+    selected =
+      for id <- a.shared.selected,
+          %{status: :active, record_kind: kind} <- [
+            ContractCall.row(a.session, "crm.find_custom_field", %{field_id: id})
+          ],
+          kind == a.kind,
+          do: id
+
+    %{menu | selected: selected}
   end
 
   defp can?(actor, operation),
@@ -76,13 +115,34 @@ defmodule CrmWeb.WorkspaceDirectory do
         grouping: c.grouping,
         date_field: c.date_field,
         month: c.month,
-        columns: d["columns"],
+        columns: Enum.reject(d["columns"], &String.starts_with?(&1, "custom:")),
         sort: d["sort"],
         dir: d["dir"],
         filter: filter
       }
 
       {:ok, %{opened | shared_baseline: DirectoryControls.shared_fields(opened)}}
+    else
+      _ -> :invalid
+    end
+  end
+
+  @spec columns(map(), struct()) :: {:ok, list()} | :invalid
+  def columns(_, %{workspace: nil}), do: {:ok, []}
+
+  def columns(a, %{workspace: %{workspace_view_id: id, revision: revision}}) do
+    with %{definition: json, revision: ^revision} <- find(a, id) do
+      ids = for "custom:" <> field <- Jason.decode!(json)["columns"], do: field
+
+      rows =
+        for field <- ids,
+            %{status: :active, record_kind: kind} = row <- [
+              ContractCall.row(a.session, "crm.find_custom_field", %{field_id: field})
+            ],
+            kind == a.kind,
+            do: Map.take(row, [:name, :field_id])
+
+      if length(ids) == length(rows), do: {:ok, rows}, else: :invalid
     else
       _ -> :invalid
     end
@@ -102,7 +162,9 @@ defmodule CrmWeb.WorkspaceDirectory do
   def prepare(a, op, params) when op in ~w(publish revise withdraw) do
     with {:ok, actor} when actor == a.actor <- ContractCall.actor(a.session),
          true <- can?(actor, op),
-         true <- op == "withdraw" or DirectoryControls.changed?(a.controls),
+         true <-
+           op == "withdraw" or DirectoryControls.changed?(a.controls) or
+             a.shared.selected != a.shared.original,
          {:ok, input} <- input(a, op, params) do
       state = %{
         subject: actor.subject,
@@ -181,7 +243,7 @@ defmodule CrmWeb.WorkspaceDirectory do
          json =
            Jason.encode!(%{
              "version" => 1,
-             "columns" => c.columns,
+             "columns" => c.columns ++ Enum.map(a.shared.selected, &("custom:" <> &1)),
              "filter" => params.filter && Jason.decode!(params.filter),
              "sort" => c.sort,
              "dir" => c.dir

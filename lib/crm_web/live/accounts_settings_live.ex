@@ -13,6 +13,11 @@ defmodule CrmWeb.AccountsSettingsLive do
   alias CrmWeb.Live.{AccountSettings, Labels, Records}
 
   @impl true
+  def mount(%{"section" => "fields"}, _session, socket) do
+    if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
+    {:ok, assign(socket, page_title: "Custom fields", fields: true)}
+  end
+
   def mount(_params, _session, socket) do
     {:ok,
      socket
@@ -20,6 +25,16 @@ defmodule CrmWeb.AccountsSettingsLive do
      |> assign(:origin, origin(get_connect_params(socket)))
      |> assign(:block_form, to_form(%{"handle" => ""}, as: :block))
      |> load()}
+  end
+
+  @impl true
+  def handle_info(:field_access, socket) do
+    if ContractCall.actor(socket) == {:ok, socket.assigns.actor} do
+      Process.send_after(self(), :field_access, 15_000)
+      {:noreply, socket}
+    else
+      {:noreply, redirect(socket, to: "/settings/accounts?section=fields")}
+    end
   end
 
   # Only a permitted list can supply a return path. Never navigate to a client URL.
@@ -79,6 +94,7 @@ defmodule CrmWeb.AccountsSettingsLive do
   defp unavailable(_), do: :unavailable
 
   @impl true
+  def handle_event(_, _, %{assigns: %{fields: true}} = socket), do: {:noreply, socket}
   def handle_event("retry_settings", _, socket), do: {:noreply, load(socket)}
 
   def handle_event("mail", %{"account" => id} = params, socket) do
@@ -232,6 +248,20 @@ defmodule CrmWeb.AccountsSettingsLive do
   end
 
   @impl true
+  def render(%{fields: true} = assigns) do
+    ~H"""
+    <Layouts.crm
+      flash={@flash}
+      palette={@palette}
+      navigation={@navigation}
+      favorites={@favorites}
+      flush
+    >
+      <.live_component module={CrmWeb.CustomFieldsPanel} id="field-panel" session={@session} />
+    </Layouts.crm>
+    """
+  end
+
   def render(assigns) do
     assigns = assign(assigns, :return_to, destination(assigns.navigation.links, assigns.origin))
 
@@ -266,6 +296,11 @@ defmodule CrmWeb.AccountsSettingsLive do
               <.icon name="hero-arrow-left" class="size-4" /> Back to home
             </.link>
             <h1 class="mt-2 text-lg font-medium">Settings</h1>
+            <.link
+              :if={CrmWeb.Live.FieldSettings.admin?(@actor)}
+              href="/settings/accounts?section=fields"
+              class="btn btn-sm mt-4"
+            >Custom fields</.link>
             <div
               :if={@accounts != :denied or @blocklist != :denied}
               id="settings-personal"
