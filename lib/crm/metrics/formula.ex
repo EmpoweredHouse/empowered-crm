@@ -25,6 +25,14 @@ defmodule Crm.Metrics.Formula do
     end
   end
 
+  @doc "Evaluate one typed synthetic case without a live record or active policy."
+  @spec synthetic(binary(), binary(), map()) :: answer()
+  def synthetic(expression, unit, inputs) do
+    with {:ok, tree} <- compile_expression(%{expression: expression, unit: unit, inputs: inputs}) do
+      Quantity.finish(unit, run(tree))
+    end
+  end
+
   defp prepare(pinned, current, actor) do
     if Snapshot.authorized?(pinned, current, actor) do
       compile_expression(pinned)

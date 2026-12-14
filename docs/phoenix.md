@@ -765,8 +765,8 @@ about a customer.
 latest draft from the active version, effective date and switch. Each accepted
 change advances revision. A first activation leaves the switch off. A successor
 preserves the switch. Restore copies an archived definition to a new draft.
-Only reviewed manual drafts can activate. Settings never evaluates a formula
-or infers a value. The installation can configure either, both or neither of the company
+Manual activation remains independent of formula review. Settings evaluates
+synthetic examples only. The installation can configure either, both or neither of the company
 money keys `abv` and `arr`. Customer annual revenue remains independent.
 
 The public catalogue pages enabled active definitions by stable ID, up to 100
@@ -775,7 +775,7 @@ same 403 for missing or malformed IDs, other kinds and any metric or version
 they cannot see. Readers of both kinds get a null row for absent or hidden
 metrics. A versioned Settings lookup checks current metric and record grants
 even for archived versions. Only the explicit grants scope is supported. There
-are no authorized input sources yet. Shared Companies columns use the active
+are no live metric results yet. Shared Companies columns use the active
 label, require current view, directory and metric lookup grants and show
 Unavailable. Their sealed definition holds only `metric:<uuid>`. This namespace
 is distinct from custom fields even for identical UUIDs. No metric becomes a
@@ -793,6 +793,56 @@ withdraw a publication. Losing edit access leaves it blocked until rights return
 or erasure releases it. Metric administration grants no override. See the
 [API lifecycle tests](../test/crm_web/organization_metrics_test.exs) and
 [mixed column tests](../test/crm_web/live/metrics_test.exs).
+
+### Review and recover a formula
+
+Create a formula definition and open its draft. In **Formula**, edit the
+expression, bindings, parameters and required cases as JSON. Preview uses the
+same [compiler](../lib/crm/metrics/formula.ex) as the internal evaluator without
+creating a record, calling a provider or storing an answer. Saving freezes the
+reviewed bytes for that definition version, including failed examples. History
+can persist indefinitely. Use only synthetic quantities, opaque field IDs and
+business configuration. Exclude customer identifiers and real observations.
+
+[Packages](../lib/crm/metrics/package.ex) pin format v1, evaluator 1, a positive
+expression version, the expression string and output unit. The envelope is
+bounded to 128 KiB. Bind a name such as `months` to a numeric field using
+`{"field_id":"<field UUID>","version":1,"unit":"month"}`. Each of 1–20 cases
+has an ISO date, exactly the named inputs and an expected quantity or
+`"unknown"`. Use null for a missing input and `"0"` for known zero. All cases
+are mandatory. At least one must return a known correct result.
+
+A yearly parameter such as `days` has its own immutable identity within the
+metric. For example, use
+`{"source":"calendar","year":2026,"version":1,"unit":"day","value":"227","from":"2026-01-01","through":"2026-12-31"}`.
+Every case must fall inside the inclusive period. Change the version for a new
+benchmark. A restored definition opens a new draft with the accessible source
+package for review. Review and save again before confirming its digest and date.
+
+For an ABV rehearsal use the company money key `abv`. EUR 20,000/month starting
+in December for three actual months yields EUR 60,000. Indefinite TA and a
+15-month term each count 12 months and yield EUR 240,000. The `arr` rehearsal
+proposes monthly recurring revenue times 12. Both templates accept synthetic
+bindings and retain mandatory cases. Neither can activate for live use. Existing
+manual keys cannot change mode. No standalone value store is implied.
+
+The [review boundary](../lib/crm/metrics/review.ex) requires direct unrestricted
+grants for the action, both metric reads, and record list and find. Each field,
+even in an unselected branch, also requires field lookup and current value
+access. A saved preview requires package lookup. Editing and unsaved preview
+require save. Reopen after restoring grants. A stale source needs a successor
+draft with a current binding. Refresh, compare the revision and SHA-256 digest,
+then explicitly confirm an effective date. Failures preserve the prior policy.
+
+[History](../lib/crm/metrics/timeline.ex) combines definition and formula
+revisions against the event stream before visibility and paging. The latest
+activation reserves its complete field set even while disabled. Disable
+immediately if a source changes. To retire a field, activate a reviewed
+successor without that field. Drafts alone reserve nothing. When projections
+disagree, rebuild from the event log before retrying. Never patch a row.
+The [policy tests](../test/crm_web/formula_policy_test.exs) cover both archive
+orderings, replacement and replay. Record lifecycle revision zero corresponds
+to evaluator generation one, with each transition advancing the generation.
 
 ### Internal formula checks
 

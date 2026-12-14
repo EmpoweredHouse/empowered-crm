@@ -32,9 +32,15 @@ defmodule Crm.Supplier do
   def supply(_, %{name: :set_metric_enabled, given: %{enabled: false}}),
     do: {:ok, %{reference: :unverifiable}}
 
-  def supply(_, %{name: action, given: c})
-      when action in [:activate_manual_metric, :set_metric_enabled],
-      do: {:ok, %{reference: Crm.Metrics.reference(c.metric_id)}}
+  def supply(actor, %{name: action, given: c})
+      when action in [:save_metric_formula, :activate_metric_formula],
+      do: Crm.Metrics.Review.facts(actor, "crm.#{action}", c)
+
+  def supply(actor, %{name: :set_metric_enabled, given: c}),
+    do: {:ok, %{reference: Crm.Metrics.Review.reenable(actor, c.metric_id)}}
+
+  def supply(_, %{name: :activate_manual_metric, given: c}),
+    do: {:ok, %{reference: Crm.Metrics.reference(c.metric_id)}}
 
   def supply(_, %{name: name, given: c})
       when name in [:define_custom_field, :revise_custom_field],

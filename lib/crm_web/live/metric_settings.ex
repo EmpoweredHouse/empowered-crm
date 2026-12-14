@@ -1,10 +1,11 @@
 defmodule CrmWeb.Live.MetricSettings do
   @moduledoc "Recheck the signed-in actor, record access and editor revision on each submission."
   alias Crm.Metrics
+  alias Crm.Metrics.{Package, Review}
   alias CrmWeb.ContractCall, as: Call
   alias Crm.Contracts.OrganizationMetrics.ReadModels.Metrics.Row
 
-  @actions ~w(define_metric revise_metric activate_manual_metric set_metric_enabled restore_metric_version)
+  @actions ~w(define_metric revise_metric activate_manual_metric set_metric_enabled restore_metric_version save_metric_formula activate_metric_formula)
 
   def load(session, opts) do
     with {:ok, actor} <- Call.actor(session),
@@ -47,6 +48,7 @@ defmodule CrmWeb.Live.MetricSettings do
           rows: rows,
           current: current,
           selected: selected,
+          formula: editor(actor, current, selected, actions),
           active: active,
           dependency: dependency,
           actions: actions,
@@ -56,6 +58,97 @@ defmodule CrmWeb.Live.MetricSettings do
       end
     else
       _ -> nil
+    end
+  end
+
+  defp editor(actor, m, %{definition: %{mode: :formula}} = v, actions) do
+    saved = lookup(actor, m.metric_id, v.version)
+    draft = m.version == v.version and m.active_version != v.version
+
+    cond do
+      saved ->
+        %{
+          saved: saved,
+          preview: Review.saved_preview(actor, m.metric_id, v.version),
+          fields: nil,
+          activate:
+            draft and saved.validation_status == "passing" and v.definition.key not in ~w(abv arr) and
+              "activate_metric_formula" in actions
+        }
+
+      draft and "save_metric_formula" in actions ->
+        source = v.source_version || if(v.version > 1, do: v.version - 1)
+        prior = if source, do: lookup(actor, m.metric_id, source)
+
+        bytes =
+          if prior,
+            do: prior.formula_json,
+            else: Package.template(v.definition.key, v.definition.output_type)
+
+        %{saved: nil, preview: nil, fields: fields(bytes), activate: false}
+
+      true ->
+        nil
+    end
+  end
+
+  defp editor(_, _, _, _), do: nil
+
+  defp lookup(actor, id, v) do
+    if Metrics.permits?(actor, "crm.find_metric_formula"),
+      do: Call.row(actor, "crm.find_metric_formula", %{metric_id: id, version: v})
+  end
+
+  defp fields(bytes) do
+    p = Jason.decode!(bytes)
+
+    %{
+      "expression" => p["expression"],
+      "unit" => p["unit"],
+      "expression_version" => to_string(p["expression_version"])
+    }
+    |> Map.merge(
+      Map.new(~w(bindings parameters cases), &{&1, Jason.encode!(p[&1], pretty: true)})
+    )
+  end
+
+  def preview(session, s, attrs) do
+    with {:ok, actor} when actor == s.actor <- Call.actor(session),
+         %{formula: %{fields: %{}}, current: m} <- s,
+         %{
+           "unit" => u,
+           "expression" => x,
+           "expression_version" => v,
+           "bindings" => b,
+           "parameters" => p,
+           "cases" => cases
+         } <- attrs,
+         true <- Enum.all?([u, x, v, b, p, cases], &is_binary/1),
+         true <- byte_size(v) <= 19,
+         {version, ""} <- Integer.parse(v) do
+      header =
+        Jason.encode!(%{
+          format: "v1",
+          evaluator: 1,
+          expression: x,
+          unit: u,
+          expression_version: version
+        })
+
+      bytes =
+        String.trim_trailing(header, "}") <>
+          ~s(,"bindings":#{b},"parameters":#{p},"cases":#{cases}})
+
+      result = Review.preview(actor, s.id, m.version, m.revision, bytes)
+
+      if result == :unavailable,
+        do: :refresh,
+        else: %{
+          s
+          | formula: %{s.formula | fields: attrs, preview: result} |> Map.put(:bytes, bytes)
+        }
+    else
+      _ -> :refresh
     end
   end
 
@@ -82,6 +175,25 @@ defmodule CrmWeb.Live.MetricSettings do
       {:error, msg} when is_binary(msg) -> {:error, msg}
       _ -> {:error, "Refresh and check the current revision and your access."}
     end
+  end
+
+  defp input(%{formula: %{bytes: bytes, preview: {:ok, _}}} = s, "save_metric_formula", _) do
+    {:ok, Map.merge(base(s), %{version: s.current.version, formula_json: bytes})}
+  end
+
+  defp input(%{formula: %{activate: true, saved: f}} = s, "activate_metric_formula", %{
+         "confirmed" => "true",
+         "effective_date" => date,
+         "review_digest" => digest
+       })
+       when digest == f.review_digest and is_binary(date) and date != "" do
+    {:ok,
+     Map.merge(base(s), %{
+       confirmed: true,
+       effective_date: date,
+       version: f.version,
+       review_digest: digest
+     })}
   end
 
   defp input(s, action, attrs) when action in ~w(define_metric revise_metric) do

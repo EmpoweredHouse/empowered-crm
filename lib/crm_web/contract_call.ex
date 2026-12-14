@@ -87,6 +87,15 @@ defmodule CrmWeb.ContractCall do
       (name == "crm.archive_custom_field" or data["description"] == params["description"])
   end
 
+  defp same_record?(name, [event], params)
+       when name in ~w(crm.save_metric_formula crm.activate_metric_formula) do
+    data = encode(event)
+
+    event.revision == params["expected_revision"] + 1 and
+      (name == "crm.save_metric_formula" or params["confirmed"] == true) and
+      Enum.all?(Map.drop(params, ~w(expected_revision confirmed)), fn {k, v} -> data[k] == v end)
+  end
+
   @values Crm.CustomValues.actions()
   defp same_record?(name, [event], params) when name in @values,
     do: Crm.CustomValues.matches?(event, params)

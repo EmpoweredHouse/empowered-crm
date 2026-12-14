@@ -39,6 +39,44 @@ defmodule CrmWeb.MetricsLiveTest do
 
   defp field(id), do: "[phx-click='workspace:field'][phx-value-id='#{id}']"
 
+  test "preview, save, confirm and enable a formula with separate submissions", %{conn: conn} do
+    grants =
+      @admin ++
+        @member ++ ~w(crm.save_metric_formula crm.activate_metric_formula crm.find_metric_formula)
+
+    {:ok, v, _} = live(signed_in(conn, "manager", grants), @path)
+
+    v
+    |> form("form[id^=metric-editor]",
+      definition: %{
+        key: "bookings",
+        name: "Bookings",
+        abbreviation: "BKG",
+        meaning: "Confirmed sales",
+        mode: "formula",
+        output_type: "money",
+        aggregation: "sum",
+        table: true
+      }
+    )
+    |> render_submit()
+
+    v |> form("form[id^=formula-editor]") |> render_submit()
+    assert render(v) =~ "Examples passed"
+    refute has_element?(v, "#activate-formula")
+    click(v, "[phx-click=save_metric_formula]")
+    assert render(v) =~ "Saved v1 · passing"
+
+    v
+    |> form("#activate-formula", definition: %{effective_date: "2026-12-01", confirmed: true})
+    |> render_submit()
+
+    assert render(v) =~ "Active v1 · Bookings"
+    assert render(v) =~ "Disabled"
+    click(v, "[phx-click=set_metric_enabled]")
+    assert render(v) =~ "Enabled"
+  end
+
   test "independent grants are required even on direct navigation", %{conn: conn} do
     for grants <- [@admin, @member, @admin ++ (@member -- ["crm.find_company"])] do
       {:ok, v, _} = live(signed_in(conn, "limited", grants), @path)

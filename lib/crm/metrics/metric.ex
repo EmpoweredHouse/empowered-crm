@@ -115,6 +115,81 @@ defmodule Crm.Metrics.Metric do
     end
   end
 
+  alias Crm.Metrics.Package
+
+  @impl true
+  def save_metric_formula(c, s) do
+    with :ok <- current(c, s), d = List.last(s.versions), :ok <- formula(d) do
+      cond do
+        c.version != length(s.versions) or not c.package_absent or not c.package_valid ->
+          reject(:valid_formula_package)
+
+        not c.inputs_available ->
+          reject(:available_formula_inputs)
+
+        true ->
+          emit(%MetricFormulaSaved{
+            metric_id: c.metric_id,
+            definition: d,
+            version: c.version,
+            revision: s.revision + 1,
+            formula_json: c.formula_json,
+            review_digest: Package.digest(c.formula_json),
+            active_version: s.active_version,
+            effective_date: s.effective_date,
+            enabled: s.enabled
+          })
+      end
+    end
+  end
+
+  @impl true
+  def activate_metric_formula(c, s) do
+    with :ok <- current(c, s),
+         d = List.last(s.versions),
+         :ok <- formula(d),
+         :ok <- reviewed(c, s, d),
+         :ok <- resolved(c.reference, d) do
+      emit(%MetricFormulaActivated{
+        metric_id: c.metric_id,
+        definition: d,
+        version: c.version,
+        revision: s.revision + 1,
+        review_digest: c.review_digest,
+        field_ids: Package.ids(c.saved_formula_json),
+        active_version: c.version,
+        effective_date: c.effective_date,
+        enabled: s.enabled
+      })
+    end
+  end
+
+  defp formula(%{mode: :formula}), do: :ok
+  defp formula(_), do: reject(:formula_metric_only)
+
+  defp reviewed(c, s, d) do
+    cond do
+      not c.confirmed or is_nil(c.effective_date) ->
+        reject(:activatable_metric_version)
+
+      c.version != length(s.versions) or c.version == s.active_version or
+        is_nil(c.saved_formula_json) or Package.digest(c.saved_formula_json) != c.review_digest ->
+        reject(:current_formula_review)
+
+      not c.inputs_available ->
+        reject(:available_formula_inputs)
+
+      not c.examples_passed ->
+        reject(:passing_formula_examples)
+
+      d.key in ~w(abv arr) ->
+        reject(:permitted_formula_activation)
+
+      true ->
+        :ok
+    end
+  end
+
   defp current(%{expected_revision: r}, %{revision: r}) when r > 0, do: :ok
   defp current(_, _), do: reject(:current_metric_revision)
   defp resolved(:clear, _), do: :ok
