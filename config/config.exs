@@ -111,6 +111,10 @@ config :phoenix,
 # Campaigns send through EHOS's mail API; the tests give a stand-in.
 config :crm, Crm.Campaigns.Sender, mailer: EhosContract.Auth.Mail, links: CrmWeb.CampaignLinks
 
+if config_env() == :test do
+  config :crm, Crm.Metrics.Drafting, Crm.Metrics.DraftingMock
+end
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"

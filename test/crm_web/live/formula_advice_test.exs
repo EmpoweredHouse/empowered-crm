@@ -57,12 +57,18 @@ defmodule CrmWeb.FormulaAdviceTest do
       end
     end)
 
+    options = [enabled: true, key: "synthetic", req_options: [plug: {Req.Test, DraftingImpl}]]
+
     Hammox.expect(DraftingMock, :suggest, fn body, check ->
-      DraftingImpl.suggest(body, fn ->
-        allowed = check.()
-        send(parent, {:authorized, allowed})
-        allowed
-      end)
+      DraftingImpl.suggest(
+        body,
+        fn ->
+          allowed = check.()
+          send(parent, {:authorized, allowed})
+          allowed
+        end,
+        options
+      )
     end)
 
     preview(v)
@@ -348,6 +354,37 @@ defmodule CrmWeb.FormulaAdviceTest do
     assert has_element?(v, "[role=status]", "Suggestion unavailable")
     v |> form("form[id^=formula-editor]") |> render_submit()
     assert has_element?(v, "#formula-results", "60,000")
+  end
+
+  test "a reader cannot preview or confirm a suggestion", %{conn: conn} do
+    parent = self()
+
+    Hammox.stub(DraftingMock, :suggest, fn _, _ ->
+      send(parent, :unexpected_request)
+      :unavailable
+    end)
+
+    reads =
+      ~w(crm.list_metrics crm.find_metric crm.find_metric_formula crm.list_companies crm.find_company crm.list_opportunities crm.find_opportunity)
+
+    {v, _} = open_signed(signed_in(conn, "reader", reads))
+    assert has_element?(v, "#formula-title")
+    refute has_element?(v, "#ask-advice")
+    panel = with_target(v, "#metric-panel")
+
+    render_submit(panel, "ask_advice", %{
+      submission: Ecto.UUID.generate(),
+      description: "Total monthly charges",
+      period: "for the full contract",
+      rate: "",
+      months: ""
+    })
+
+    refute has_element?(v, "#confirm-advice")
+    render_click(panel, "confirm_advice", %{token: Ecto.UUID.generate()})
+    render_async(v)
+    refute has_element?(v, "#proposal")
+    refute_received :unexpected_request
   end
 
   test "forged text and browser field indices cannot enter the preview", %{conn: conn} do

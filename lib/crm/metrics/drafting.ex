@@ -44,8 +44,11 @@ defmodule Crm.Metrics.DraftingImpl do
   @impl true
   @spec suggest(binary(), (-> boolean())) :: {:ok, binary()} | :unavailable
   def suggest(body, authorize) do
-    opts = Application.get_env(:crm, __MODULE__, [])
+    suggest(body, authorize, Application.get_env(:crm, __MODULE__, []))
+  end
 
+  @spec suggest(binary(), (-> boolean()), keyword()) :: {:ok, binary()} | :unavailable
+  def suggest(body, authorize, opts) do
     with true <- configured?(opts),
          true <- reviewed_body?(body),
          %{"data" => endpoints} when is_list(endpoints) <-

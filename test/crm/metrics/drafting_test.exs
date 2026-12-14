@@ -1,6 +1,7 @@
 defmodule Crm.Metrics.DraftingTest do
   use ExUnit.Case, async: true
   alias Crm.Metrics.{DraftingImpl, Proposal}
+  @options [enabled: true, key: "synthetic", req_options: [plug: {Req.Test, DraftingImpl}]]
   @model "openai/gpt-6.1-terra"
   # Fields used from the reviewed /endpoints/zdr and /key responses.
   @endpoint %{
@@ -66,7 +67,7 @@ defmodule Crm.Metrics.DraftingTest do
           String.replace(@body, "Total monthly charges", "private text"),
           String.replace(@body, ~s("allow_fallbacks":false), ~s("allow_fallbacks":true))
         ] do
-      assert DraftingImpl.suggest(bytes, fn -> true end) == :unavailable
+      assert DraftingImpl.suggest(bytes, fn -> true end, @options) == :unavailable
       refute_received "/api/v1/endpoints/zdr"
     end
   end
@@ -104,6 +105,9 @@ defmodule Crm.Metrics.DraftingTest do
   end
 
   test "disabled or missing configuration fails closed" do
+    assert Application.fetch_env(:crm, DraftingImpl) == :error
+    assert DraftingImpl.suggest(@body, fn -> true end) == :unavailable
+
     for opts <- [
           [],
           [key: "synthetic"],
@@ -146,7 +150,7 @@ defmodule Crm.Metrics.DraftingTest do
     end
 
     stub(@endpoint, @budget)
-    assert DraftingImpl.suggest(@body, fn -> false end) == :unavailable
+    assert DraftingImpl.suggest(@body, fn -> false end, @options) == :unavailable
     refute_received "/api/v1/chat/completions"
   end
 
@@ -181,7 +185,7 @@ defmodule Crm.Metrics.DraftingTest do
     end
   end
 
-  defp send_request, do: DraftingImpl.suggest(@body, fn -> true end)
+  defp send_request, do: DraftingImpl.suggest(@body, fn -> true end, @options)
 
   defp stub(endpoint, budget, response \\ nil) do
     Req.Test.stub(DraftingImpl, fn conn ->
