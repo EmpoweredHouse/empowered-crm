@@ -720,6 +720,46 @@
         sender_id: [type: :id, subject: :correspondent]
       ]
     },
+    "crm.industries.industry_added" => %{
+      1 => [
+        industry_id: [type: :id],
+        name: [type: :string],
+        parent_id: [type: :id, optional: true],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
+    "crm.industries.industry_archived" => %{
+      1 => [
+        affected_ids: [type: {:list, :id}],
+        industry_id: [type: :id],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
+    "crm.industries.industry_moved" => %{
+      1 => [
+        industry_id: [type: :id],
+        parent_id: [type: :id, optional: true],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
+    "crm.industries.industry_renamed" => %{
+      1 => [
+        industry_id: [type: :id],
+        name: [type: :string],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
+    "crm.industries.industry_restored" => %{
+      1 => [
+        industry_id: [type: :id],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
     "crm.messages.email_imported" => %{
       1 => [
         connected_account_id: [type: :id],
