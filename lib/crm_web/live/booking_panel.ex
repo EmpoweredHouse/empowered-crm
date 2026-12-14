@@ -13,8 +13,12 @@ defmodule CrmWeb.BookingPanel do
 
   def update(assigns, socket) do
     if connected?(socket) and not Map.has_key?(socket.assigns, :actions), do: schedule(assigns.id)
+
+    same_company =
+      socket.assigns[:company] == assigns.company && Map.has_key?(socket.assigns, :actor)
+
     socket = assign(socket, assigns)
-    {:ok, refresh(socket)}
+    {:ok, if(same_company, do: recheck(socket), else: refresh(socket))}
   end
 
   defp schedule(id),
@@ -24,15 +28,65 @@ defmodule CrmWeb.BookingPanel do
     a = socket.assigns
     fresh = refresh(socket)
 
-    if a.actor == fresh.assigns.actor and current?(a),
-      do: assign(socket, summary: fresh.assigns.summary),
-      else: fresh
+    if a.actor && a.actor == fresh.assigns.actor && a.actions == fresh.assigns.actions do
+      current = assign(socket, summary: fresh.assigns.summary)
+      Crm.ReadModels.consistent(fn -> check_order(current, fresh, a.review) end)
+    else
+      fresh
+    end
   end
 
-  defp current?(%{review: %{order: %{} = order}, actor: actor}),
-    do: Call.row(actor, "crm.find_booking", %{booking_id: order.booking_id}) == order
+  defp check_order(socket, fresh, %{order: order} = r) do
+    a = socket.assigns
 
-  defp current?(_), do: true
+    with source when source != :missing <- source_status(a.company, r),
+         {:ok, current} <- Call.query(a.actor, "crm.find_booking", %{booking_id: r.id}),
+         true <- (is_nil(current) and is_nil(order)) or match?(%{status: :confirmed}, current) do
+      cond do
+        r.stale or (current == order and source == :current) ->
+          socket
+
+        r.action in a.actions and (is_nil(current) or "crm.correct_booking" in a.actions) ->
+          stale(socket, "The order or its source changed.")
+
+        true ->
+          fresh
+      end
+    else
+      _ -> fresh
+    end
+  end
+
+  defp check_order(socket, _, _), do: socket
+
+  defp source_status(company, %{form: form, pairs: pairs}) do
+    case pairs[form.opportunity] do
+      nil ->
+        if Bookings.company(company), do: :current, else: :missing
+
+      {_, pair} ->
+        compare_pair(
+          Bookings.pair(%{company_id: company, opportunity_id: form.opportunity}),
+          pair
+        )
+    end
+  end
+
+  defp compare_pair(nil, _), do: :missing
+  defp compare_pair(pair, pair), do: :current
+  defp compare_pair(_, _), do: :changed
+
+  defp stale(socket, message) do
+    r = socket.assigns.review
+
+    assign(socket,
+      review: %{r | stale: true, proposal: nil},
+      key: Ecto.UUID.generate(),
+      notice:
+        message <>
+          " Refresh and compare your draft with the current order before reviewing again."
+    )
+  end
 
   defp refresh(socket) do
     a = socket.assigns
@@ -63,7 +117,7 @@ defmodule CrmWeb.BookingPanel do
   def handle_event(event, params, socket) do
     a = socket.assigns
 
-    checked = recheck(socket)
+    checked = socket |> capture(event, params) |> recheck()
 
     if a.actor != nil and a.actor == checked.assigns.actor and a.key == checked.assigns.key do
       {:noreply, dispatch(event, params, checked)}
@@ -72,12 +126,31 @@ defmodule CrmWeb.BookingPanel do
     end
   end
 
+  # A change or submit can carry the last keystroke just as a recheck invalidates the review.
+  defp capture(%{assigns: %{review: %{stale: false, proposal: nil} = r}} = socket, event, params)
+       when event in ~w(edit review) do
+    if r.action in socket.assigns.actions,
+      do: draft(socket, r, BookingForm.change(r.form, params)),
+      else: socket
+  end
+
+  defp capture(socket, _, _), do: socket
+
   defp dispatch("lookup", %{"booking_id" => id}, socket) do
     Crm.ReadModels.consistent(fn -> lookup(socket, id) end)
   end
 
+  defp dispatch("refresh-order", _, %{assigns: %{review: %{stale: true} = r}} = socket) do
+    Crm.ReadModels.consistent(fn ->
+      current = lookup(socket, r.id)
+      restore(current, current.assigns.review, r)
+    end)
+  end
+
+  defp dispatch(_, _, %{assigns: %{review: %{stale: true}}} = socket), do: socket
+
   defp dispatch(event, params, %{assigns: %{review: %{form: form, proposal: nil} = r}} = socket)
-       when event in ~w(edit review add-line remove-line) do
+       when event in ~w(review add-line remove-line) do
     if r.action in socket.assigns.actions do
       edit(event, params, socket, r, form)
     else
@@ -144,19 +217,30 @@ defmodule CrmWeb.BookingPanel do
   defp dispatch("back", _, %{assigns: %{review: %{proposal: _} = r}} = socket),
     do: assign(socket, review: %{r | proposal: nil})
 
+  defp dispatch(event, _, socket) when event in ~w(edit accept), do: socket
   defp dispatch(_, _, socket), do: error(socket)
+
+  defp restore(socket, %{action: action} = current, draft) do
+    if action in socket.assigns.actions and (is_nil(draft.order) or current.order != nil) do
+      assign(socket,
+        review: %{current | form: draft.form},
+        notice:
+          "Draft restored. Check the current revision and every line. Saving replaces all lines."
+      )
+    else
+      error(socket)
+    end
+  end
+
+  defp restore(socket, _, _), do: socket
 
   defp edit("add-line", _, socket, r, form), do: draft(socket, r, BookingForm.add(form))
 
   defp edit("remove-line", %{"key" => key}, socket, r, form),
     do: draft(socket, r, BookingForm.remove(form, key))
 
-  defp edit("edit", params, socket, r, form),
-    do: draft(socket, r, BookingForm.change(form, params))
-
-  defp edit("review", params, socket, r, form) do
+  defp edit("review", _, socket, r, form) do
     a = socket.assigns
-    form = BookingForm.change(form, params)
 
     case Crm.ReadModels.consistent(fn -> BookingForm.review(form, r.pairs, a.actor) end) do
       {:ok, raw, pair} ->
@@ -206,6 +290,7 @@ defmodule CrmWeb.BookingPanel do
         order: order,
         action: action,
         pairs: pairs,
+        stale: false,
         proposal: nil,
         form: BookingForm.new(order)
       }
@@ -234,6 +319,9 @@ defmodule CrmWeb.BookingPanel do
           notice: "Saved. Look up the current revision before another change."
         )
 
+      {:error, msg} when action in ["crm.confirm_booking", "crm.correct_booking"] ->
+        socket |> stale(msg) |> recheck()
+
       {:error, msg} ->
         assign(refresh(socket), notice: msg <> " Reload and review before trying again.")
     end
@@ -257,7 +345,7 @@ defmodule CrmWeb.BookingPanel do
         <strong>{l["line_id"]}</strong>
         · {if l["kind"] == "fixed_project", do: "Project", else: "Full-time position"} · {l[
           "starts_on"
-        ]} · {CrmWeb.Live.Records.amount(%{amount_micros: l["amount_micros"]})}
+        ]} · {BookingForm.display_rate(l["amount_micros"])}
         {l["currency_code"]} {l["basis"]} · {if l["months"],
           do: "#{l["months"]} months",
           else: "Indefinite"}
@@ -423,8 +511,17 @@ defmodule CrmWeb.BookingPanel do
         </form>
         <div :if={@review} class="space-y-3">
           <strong>{@review.id}</strong>
-          <div :if={@review.order}>
+          <button
+            :if={@review.stale}
+            id="order-refresh"
+            type="button"
+            class="btn"
+            phx-target={@myself}
+            phx-click="refresh-order"
+          >Refresh order and keep draft</button>
+          <div :if={@review.order && !@review.stale}>
             Revision {@review.order.revision} · {@review.order.effective_date}
+            <p>Current opportunity: {@review.order.opportunity_id}</p>
             <p :if={@review.order.company_id != @company}>
               Currently assigned to another company. Saving here transfers the order.
             </p>
@@ -436,7 +533,7 @@ defmodule CrmWeb.BookingPanel do
             </p>
           </div>
           <form
-            :if={@review.action in @actions and !@review.proposal}
+            :if={@review.action in @actions and !@review.proposal and !@review.stale}
             id="order-review"
             class="grid min-w-0 gap-2"
             phx-target={@myself}
@@ -476,7 +573,7 @@ defmodule CrmWeb.BookingPanel do
               {@review.form.errors.date}
             </p>
             <p>
-              Use a unique ID per line. Separate thousands with spaces and decimals with a comma or point (20 000,50). Use up to six decimal places.
+              Use a unique ID per line. Separate thousands with spaces and decimals with a comma or point (20 000,50). Use up to six decimal places. For three decimal places, add a zero (1.2340).
             </p>
             <.line_fields
               :for={{{key, row}, number} <- Enum.with_index(@review.form.rows, 1)}
@@ -534,7 +631,7 @@ defmodule CrmWeb.BookingPanel do
             <button class="btn" type="button" phx-target={@myself} phx-click="back">Back</button>
           </form>
           <form
-            :if={@review.order && "crm.withdraw_booking" in @actions}
+            :if={@review.order && !@review.stale && "crm.withdraw_booking" in @actions}
             id="order-withdraw"
             phx-target={@myself}
             phx-submit="withdraw"

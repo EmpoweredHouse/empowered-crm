@@ -168,4 +168,191 @@ defmodule CrmWeb.BookingsLiveTest do
     {:ok, reopened, _} = live(signed, "/companies/#{f.success.company_id}")
     refute has_element?(reopened, "#company-orders", "PLN")
   end
+
+  test "ambiguous rates require a choice and exact fractions reopen safely", %{conn: conn} do
+    {v, _, _} = open_order(conn)
+    before = events()
+
+    for {rate, grouped} <- [{"20,000", "20 000"}, {"1.500", "1 500"}, {"123,456", "123 456"}] do
+      v |> form("#order-review", lines: %{"0" => %{rate: rate}}) |> render_submit()
+      assert has_element?(v, "#order-0-rate-error", grouped)
+      assert has_element?(v, "#order-0-rate-error", rate <> "0")
+      refute has_element?(v, "#order-accept")
+    end
+
+    assert events() == before
+    v |> form("#order-review", lines: %{"0" => %{rate: "1.2340"}}) |> render_submit()
+    save(v)
+    lookup(v)
+    assert has_element?(v, "#order-0-rate[value='1.2340']")
+    v |> form("#order-review") |> render_submit()
+    assert has_element?(v, "#order-accept", "1.2340 EUR")
+  end
+
+  test "a company rename keeps both lines until fresh review", %{conn: conn} do
+    {v, company, _} = open_order(conn)
+    add_project(v)
+    v |> form("#order-review") |> render_submit()
+    given("crm.edit_company", %{company_id: company, name: "Renamed"})
+    before = events()
+    v |> form("#order-accept", confirmed: "yes") |> render_submit()
+    recover(v)
+    assert events() == before
+    v |> form("#order-review") |> render_submit()
+    save(v)
+    assert events() == before + 1
+  end
+
+  test "a concurrent correction and rename require comparison with current terms", %{conn: conn} do
+    {v, company, signed} = open_order(conn)
+    v |> form("#order-review") |> render_submit()
+    save(v)
+    lookup(v)
+    add_project(v)
+    v |> form("#order-review", reason: "attribution") |> render_submit()
+    {:ok, other, _} = live(signed, "/companies/#{company}")
+    lookup(other)
+    other |> form("#order-review", lines: %{"0" => %{rate: "777"}}) |> render_submit()
+    save(other)
+    given("crm.edit_company", %{company_id: company, name: "Updated"})
+    before = events()
+    Phoenix.LiveView.send_update(v.pid, CrmWeb.BookingPanel, id: "company-orders", recheck: true)
+    recover(v)
+    assert has_element?(v, "#company-orders", "Revision 2")
+    assert has_element?(v, "#company-orders", "777 EUR")
+    assert has_element?(v, "#order-review option[selected][value='attribution']")
+    assert events() == before
+    v |> form("#order-review") |> render_submit()
+    save(v)
+    lookup(v)
+    assert has_element?(v, "#company-orders", "Revision 3")
+  end
+
+  test "a stale draft disappears on sign out before refresh", %{conn: conn} do
+    {v, company, signed} = open_order(conn)
+    v |> form("#order-review") |> render_submit()
+    given("crm.edit_company", %{company_id: company, name: "Updated"})
+    v |> form("#order-accept", confirmed: "yes") |> render_submit()
+    before = events()
+
+    EhosContract.Auth.Testing.sign_out(
+      get_session(signed, EhosContract.Auth.Session.session_key())
+    )
+
+    v |> element("#order-refresh") |> render_click()
+    refute has_element?(v, "#order-review")
+    refute render(v) =~ "draft-project"
+    assert events() == before
+  end
+
+  test "an edit arriving with a source change survives refresh until the source disappears", %{
+    conn: conn
+  } do
+    {v, company, _} = open_order(conn)
+    v |> form("#order-review") |> render_submit()
+    save(v)
+    lookup(v)
+    given("crm.edit_company", %{company_id: company, name: "Changed"})
+
+    v
+    |> form("#order-review", reason: "benchmark", lines: %{"0" => %{rate: "8,765432"}})
+    |> render_submit()
+
+    refute has_element?(v, "#order-accept")
+    v |> element("#order-refresh") |> render_click()
+    assert has_element?(v, "#order-0-rate[value='8,765432']")
+    assert has_element?(v, "#order-review option[selected][value='benchmark']")
+    given("crm.delete_company", %{company_id: company})
+    before = events()
+    v |> form("#order-review") |> render_submit()
+    refute has_element?(v, "#order-review")
+    refute render(v) =~ "draft-project"
+    assert events() == before
+  end
+
+  test "a server refusal for a changed plan keeps the correction and forces new pins", %{
+    conn: conn
+  } do
+    {v, _, _} = open_order(conn)
+    v |> form("#order-review") |> render_submit()
+    save(v)
+    lookup(v)
+    add_project(v)
+    v |> form("#order-review", lines: %{"1" => %{kind: "ta_position"}}) |> render_change()
+
+    v
+    |> form("#order-review",
+      reason: "benchmark",
+      lines: %{"1" => %{basis: "daily", term: "indefinite"}}
+    )
+    |> render_submit()
+
+    assert has_element?(v, "#order-accept", "annual plan revision 0")
+
+    given("crm.set_booking_day_benchmark", %{
+      benchmark_id: "2026",
+      expected_revision: 0,
+      annual_days: 227,
+      source_code: "plan-2026",
+      confirmed: true
+    })
+
+    before = events()
+    v |> form("#order-accept", confirmed: "yes") |> render_submit()
+    recover(v)
+    assert has_element?(v, "#order-review option[selected][value='benchmark']")
+    assert has_element?(v, "#order-1-term option[selected][value='indefinite']")
+    v |> form("#order-review") |> render_submit()
+    assert has_element?(v, "#order-accept", "annual plan revision 1")
+    assert events() == before
+    save(v)
+    assert events() == before + 1
+  end
+
+  defp open_order(conn) do
+    company = given("crm.add_company", %{}, :company_id)
+
+    opportunity =
+      given("crm.create_opportunity", %{name: "Linked", company_id: company}, :opportunity_id)
+
+    signed = signed_in(conn)
+    {:ok, v, _} = live(signed, "/companies/#{company}")
+    lookup(v)
+
+    v
+    |> form("#order-review",
+      opportunity_id: opportunity,
+      effective_date: "2025-11-01",
+      lines: %{"0" => project("draft-project", "20 000,123456")}
+    )
+    |> render_change()
+
+    {v, company, signed}
+  end
+
+  defp lookup(v), do: v |> form("#order-lookup", booking_id: "draft-order") |> render_submit()
+
+  defp project(id, rate),
+    do: %{line_id: id, starts_on: "2026-03-01", months: "4", rate: rate, currency_code: "EUR"}
+
+  defp add_project(v) do
+    v |> element("[phx-click='add-line']") |> render_click()
+    v |> form("#order-review", lines: %{"1" => project("second", "45,50")}) |> render_change()
+  end
+
+  defp recover(v) do
+    refute has_element?(v, "#order-accept")
+    assert has_element?(v, "#order-refresh")
+    v |> element("#order-refresh") |> render_click()
+    refute has_element?(v, "#order-accept")
+    assert has_element?(v, "#order-0-line_id[value='draft-project']")
+    assert has_element?(v, "#order-1-rate[value='45,50']")
+  end
+
+  defp save(v) do
+    v |> form("#order-accept", confirmed: "yes") |> render_submit()
+    assert has_element?(v, "#company-orders", "Saved.")
+  end
+
+  defp events, do: Crm.Repo.aggregate(EhosContract.Event, :count)
 end

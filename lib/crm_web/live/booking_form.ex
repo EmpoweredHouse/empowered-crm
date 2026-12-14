@@ -15,6 +15,14 @@ defmodule CrmWeb.BookingForm do
     "basis" => "monthly"
   }
 
+  @ambiguous ~r/\A[0-9]{1,3}[,.][0-9]{3}\z/
+
+  @spec display_rate(integer()) :: binary()
+  def display_rate(micros) do
+    value = Records.amount(%{amount_micros: micros})
+    if Regex.match?(@ambiguous, value), do: value <> "0", else: value
+  end
+
   @spec new(map() | nil) :: map()
   def new(order) do
     rows =
@@ -33,7 +41,7 @@ defmodule CrmWeb.BookingForm do
   defp edit(line) do
     line
     |> Map.take(Map.keys(@blank))
-    |> Map.put("rate", Records.amount(%{amount_micros: line["amount_micros"]}))
+    |> Map.put("rate", display_rate(line["amount_micros"]))
     |> Map.put("months", to_string(line["months"]))
   end
 
@@ -156,7 +164,7 @@ defmodule CrmWeb.BookingForm do
       |> check(
         "rate",
         is_integer(amount),
-        "Enter a nonnegative rate with up to six decimals, e.g. 20 000,50."
+        rate_error(amount)
       )
       |> check(
         "currency_code",
@@ -184,9 +192,20 @@ defmodule CrmWeb.BookingForm do
     end
   end
 
+  defp rate_error({:ambiguous, value}) do
+    grouped = String.replace(value, [",", "."], " ")
+    "Use #{grouped} for thousands or #{value}0 for a decimal rate."
+  end
+
+  defp rate_error(_), do: "Enter a nonnegative rate with up to six decimals, e.g. 20 000,50."
+
   defp rate(text) do
     value = String.trim(text)
 
+    if Regex.match?(@ambiguous, value), do: {:ambiguous, value}, else: parse_rate(value)
+  end
+
+  defp parse_rate(value) do
     with true <-
            Regex.match?(
              ~r/\A(?:[0-9]{1,13}|[0-9]{1,3}(?:[ \x{00a0}\x{202f}][0-9]{3}){1,4})(?:[,.][0-9]{1,6})?\z/u,

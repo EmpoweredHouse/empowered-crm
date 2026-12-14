@@ -942,12 +942,19 @@ register number. Choose the linked opportunity and enter the actual confirmation
 date. Add a row for each project or full-time position. Give each a stable,
 unique line ID, start date, rate, currency and duration. Projects use monthly
 rates and fixed months. Positions also allow daily rates or indefinite duration.
-Spaces group thousands. A comma or point always separates decimals, with up to
-six digits. For example, four months at EUR `20 000,50` yield EUR 80,002.
+Use spaces for thousands and a comma or point for up to six decimal places.
+Four months at EUR `20 000,50` yield EUR `80 002`. With one to three digits
+before a separator and exactly three after it, the rate could mean two things.
+For twenty thousand enter `20 000` or `20000`. For one and a half enter `1.50`
+or `1.5000`. Add a trailing zero to keep an exact fraction such as `1.2340`.
 Review the normalized amounts and annual plan revisions. Back preserves the
 draft, and each invalid field shows its own error. Check every line before
 attesting. Corrections replace every line and can transfer the order. Withdrawal
-is final. After a stale submission look up the number again.
+is final. After a refusal or a change to the order, choose **Refresh order and
+keep draft**. Compare the latest revision and attribution with your draft,
+reconcile any intervening corrections, then review and confirm again. Refresh
+alone saves nothing. Drafts live only in the open panel and clear on loss of
+access or removal of the source.
 
 In **Settings → Organization metrics**, look up the start year before saving
 approved annual billable days. Source codes use `plan-YYYY` with an optional
