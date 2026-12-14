@@ -683,7 +683,11 @@ and periodically clears access after revocation. A retry must match the submitte
 identity, version and content. Refresh before editing after an uncertain result.
 
 Workspace views offer active fields for the directory. Selecting a field affects only
-the proposed shared definition. Opening a publication resolves the current name again.
+the proposed shared definition. Selected fields outside the current page stay visible
+and removable without taking a place on that page. An unavailable selection hides its
+name and blocks publication until removed. Confirmation and recovery resolve current
+names for both definitions. A name change after review requires fresh confirmation.
+Opening a publication resolves the current name again.
 Cells show Unavailable until record values are supported. Saving a private view never
 copies these columns. The [live tests](../test/crm_web/live/custom_fields_test.exs)
 exercise both directories and the signed-in lifecycle.

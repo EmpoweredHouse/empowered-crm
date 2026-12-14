@@ -331,7 +331,11 @@ defmodule CrmWeb.Live.DirectoryList do
     next = page + String.to_integer(step)
 
     if next in 1..1000,
-      do: assign(socket, shared: WorkspaceDirectory.menu(socket.assigns, next), submission: nil),
+      do:
+        assign(socket,
+          shared: WorkspaceDirectory.view_page(socket.assigns, next),
+          submission: nil
+        ),
       else: socket
   end
 
@@ -341,9 +345,11 @@ defmodule CrmWeb.Live.DirectoryList do
   end
 
   defp workspace("field", %{"id" => id}, %{assigns: %{shared: %{fields: fields} = menu}} = socket) do
-    if Enum.any?(fields, &(&1.field_id == id)) do
+    if Enum.any?(fields ++ menu.pinned, &(&1.field_id == id)) do
       ids = if id in menu.selected, do: List.delete(menu.selected, id), else: [id | menu.selected]
-      assign(socket, shared: %{menu | selected: ids}, submission: nil)
+
+      assign(socket, shared: %{menu | selected: ids}, submission: nil, shared_error: false)
+      |> refresh_shared()
     else
       invalidate(socket)
     end
@@ -360,7 +366,7 @@ defmodule CrmWeb.Live.DirectoryList do
     case WorkspaceDirectory.recover(a, token) do
       {:ok, submission} ->
         assign(socket,
-          shared: WorkspaceDirectory.menu(a, 1),
+          shared: WorkspaceDirectory.recovered_menu(a, submission),
           submission: submission
         )
 
@@ -393,6 +399,8 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp workspace(op, params, %{assigns: %{shared: %{}}} = socket)
        when op in ~w(publish revise withdraw) do
+    socket = refresh_shared(socket)
+
     case WorkspaceDirectory.prepare(socket.assigns, op, params) do
       {:ok, submission} -> assign(socket, submission: submission, shared_error: false)
       _ -> assign(socket, submission: nil, shared_error: true)

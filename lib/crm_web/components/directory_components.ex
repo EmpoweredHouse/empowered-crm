@@ -10,11 +10,17 @@ defmodule CrmWeb.DirectoryComponents do
     "View #{code} · revision #{view.revision}"
   end
 
-  defp summary(nil), do: "Definition unavailable. Its fields and filters are hidden."
+  defp summary(nil, _), do: "Definition unavailable. Its fields and filters are hidden."
 
-  defp summary(json) do
+  defp summary(json, labels) do
     d = Jason.decode!(json)
-    columns = Enum.map_join(d["columns"], ", ", &Controls.label/1)
+
+    columns =
+      Enum.map_join(d["columns"], ", ", fn
+        "custom:" <> id -> Map.fetch!(labels, id)
+        key -> Controls.label(key)
+      end)
+
     direction = if d["dir"] == "asc", do: "ascending", else: "descending"
 
     "Columns: #{columns}. Sort: #{Controls.label(d["sort"])}, #{direction}. Filters: #{conditions(d["filter"])}."
@@ -103,15 +109,27 @@ defmodule CrmWeb.DirectoryComponents do
         </div>
         <div
           :if={
-            (@shared.fields != [] || @shared.cursor != "start") && (@shared.publish || @shared.revise) &&
+            (@shared.pinned != [] || @shared.fields != [] || @shared.cursor != "start") &&
+              (@shared.publish || @shared.revise) &&
               !@paused
           }
           class="flex flex-wrap items-center gap-2"
         >
           <span>Shared columns only · values unavailable</span>
+          <div :if={@shared.pinned != []} class="flex w-full flex-wrap items-center gap-2">
+            <span>Selected on other pages</span>
+            <button
+              :for={field <- @shared.pinned}
+              class="btn btn-sm btn-primary h-auto max-w-full whitespace-normal break-all py-2"
+              phx-click="workspace:field"
+              phx-value-id={field.field_id}
+              aria-pressed="true"
+              aria-label={"Remove #{field.name || "unavailable field"}"}
+            >{field.name || "Unavailable field"} ×</button>
+          </div>
           <button
             :for={field <- @shared.fields}
-            class="btn btn-sm aria-pressed:btn-primary"
+            class="btn btn-sm h-auto max-w-full whitespace-normal break-all py-2 aria-pressed:btn-primary"
             phx-click="workspace:field"
             phx-value-id={field.field_id}
             aria-pressed={to_string(field.field_id in @shared.selected)}
@@ -168,9 +186,11 @@ defmodule CrmWeb.DirectoryComponents do
           <input type="hidden" name="submission" value={@submission.token} />
           <div :if={@submission.target}>
             <strong>{workspace_name(@submission.target)}</strong>
-            <p>Current definition · {summary(@submission.definition)}</p>
+            <p>Current definition · {summary(@submission.definition, @submission.labels)}</p>
           </div>
-          <p :if={@submission.proposed}>Proposed definition · {summary(@submission.proposed)}</p>
+          <p :if={@submission.proposed}>
+            Proposed definition · {summary(@submission.proposed, @submission.labels)}
+          </p>
           <p role="status">
             <%= case @submission.operation do %>
               <% "publish" -> %>
