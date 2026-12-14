@@ -117,6 +117,10 @@ defmodule Crm.CustomFields do
          end))
   end
 
+  @spec definition(String.t()) :: map() | nil
+  def definition(id),
+    do: repo().one(from(f in "custom_fields", where: f.field_id == ^id, select: f.data), @opts)
+
   def record_kind(id),
     do:
       repo().one(

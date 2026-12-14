@@ -13,7 +13,7 @@ defmodule CrmWeb.CustomFieldsPanel do
 
   defp put(socket, state) do
     field = state && state.version
-    constraints = if field, do: Jason.decode!(field.constraints), else: %{}
+    constraints = if field, do: Jason.decode!(field.constraints, floats: :decimals), else: %{}
 
     assign(socket,
       state: state,
@@ -246,7 +246,7 @@ defmodule CrmWeb.CustomFieldsPanel do
                   type={if @type == "date", do: "date", else: "number"}
                   step="any"
                   name={"field[#{k}]"}
-                  value={@draft[k] || @constraints[k]}
+                  value={@draft[k] || to_string(@constraints[k])}
                 /></label>
                 <label :if={@type == "single_choice"}>Options · one stable ID = label per line, at least two<textarea
                   class="textarea w-full"

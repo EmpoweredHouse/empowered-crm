@@ -52,7 +52,14 @@ defmodule Crm.AccountContextRaceTest do
     accepted(command(t, "crm.set_account_brief", Map.put(p, :brief, "FailureCanary")))
     accepted(command(t, "crm.delete_company", %{company_id: id}))
     accepted(command(t, "crm.destroy_company", %{company_id: id}))
-    job = Repo.get_by!(Oban.Job, worker: "EhosContract.EffectJob", state: "available")
+
+    jobs =
+      Repo.all(Oban.Job)
+      |> Enum.filter(&(&1.worker == "EhosContract.EffectJob" and &1.state == "available"))
+
+    job =
+      Enum.find(jobs, &String.ends_with?(&1.args["effect"], "erase_destroyed_account_context"))
+
     parent = self()
 
     holder =
@@ -70,7 +77,7 @@ defmodule Crm.AccountContextRaceTest do
 
     try do
       Repo.query!("SET lock_timeout = '150ms'")
-      assert %{failure: 1} = Oban.drain_queue(queue: :events)
+      assert %{failure: 2} = Oban.drain_queue(queue: :events)
     after
       Repo.query!("RESET lock_timeout")
       send(holder.pid, :release)
@@ -81,8 +88,8 @@ defmodule Crm.AccountContextRaceTest do
     assert failed.state == "retryable"
     refute inspect(failed.errors) =~ "FailureCanary"
     assert MapSet.size(Personal.erased_among(Repo, [{:company_account_context, id}])) == 0
-    :ok = Oban.retry_job(job.id)
-    assert %{success: 1} = Oban.drain_queue(queue: :events)
+    for pending <- jobs, do: :ok = Oban.retry_job(pending.id)
+    assert %{success: 2} = Oban.drain_queue(queue: :events)
     assert Repo.get!(Oban.Job, job.id).state == "completed"
     assert MapSet.size(Personal.erased_among(Repo, [{:company_account_context, id}])) == 1
   end

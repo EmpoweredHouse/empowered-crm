@@ -114,7 +114,7 @@ defmodule CrmWeb.WorkspaceDirectory do
   defp field(a, id) do
     case ContractCall.row(a.session, "crm.find_custom_field", %{field_id: id}) do
       %{status: :active, record_kind: kind} = row when kind == a.kind ->
-        Map.take(row, [:name, :field_id])
+        Map.take(row, [:name, :field_id, :constraints, :version])
 
       _ ->
         nil

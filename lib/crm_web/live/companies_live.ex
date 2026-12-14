@@ -224,8 +224,12 @@ defmodule CrmWeb.CompaniesLive do
             <:col :let={company} :if={"added" in @controls.columns} label="Added" sort="added" num>
               {Records.day(company.added_at)}
             </:col>
-            <:col :for={field <- @custom_columns} label={field.name}>
-              <span class="text-fg-secondary">Unavailable</span>
+            <:col :let={record} :for={field <- @custom_columns} label={field.name}>
+              <span class="text-fg-secondary">{Map.get(
+                @value_cells,
+                {field.field_id, record.company_id},
+                "Unavailable"
+              )}</span>
             </:col>
             <:action :let={company} :if={@trash}>
               <.button

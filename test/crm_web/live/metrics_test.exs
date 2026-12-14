@@ -100,7 +100,7 @@ defmodule CrmWeb.MetricsLiveTest do
   test "mixed columns with identical IDs remain distinct across pages, reconnect and disable", %{
     conn: conn
   } do
-    given("crm.add_company", %{name: "North"})
+    company = given("crm.add_company", %{name: "North"}, :company_id)
     [{id, k} | _] = Enum.sort(for i <- 1..21, do: {seed("m_#{i}"), "m_#{i}"})
 
     given("crm.define_custom_field", %{
@@ -143,6 +143,18 @@ defmodule CrmWeb.MetricsLiveTest do
     v |> form("#workspace-review") |> render_submit()
     assert has_element?(v, "th", "Bookings #{k}")
     assert has_element?(v, "th", "Region")
+
+    given("crm.set_company_custom_value", %{
+      company_id: company,
+      field_id: id,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      expected_field_version: 1,
+      value_json: ~s|{"type":"boolean","value":false}|
+    })
+
+    send(v.pid, :directory_access)
+    assert has_element?(v, "td", "false")
     assert has_element?(v, "td", "Unavailable")
     assert Crm.DirectoryViews.read("member-tim", :company) == before
     given("crm.set_metric_enabled", %{metric_id: id, expected_revision: 5, enabled: false})

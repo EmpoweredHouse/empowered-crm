@@ -180,7 +180,8 @@ defmodule CrmWeb.Live.FieldSettings do
   defp value(_, "currency", s), do: s
 
   defp value(_, _, s) when is_binary(s) do
-    case Jason.decode(s) do
+    case Jason.decode(s, floats: :decimals) do
+      {:ok, %Decimal{} = n} -> Jason.Fragment.new(Decimal.to_string(n, :scientific))
       {:ok, n} when is_number(n) -> n
       _ -> nil
     end

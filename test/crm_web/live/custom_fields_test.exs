@@ -132,7 +132,8 @@ defmodule CrmWeb.CustomFieldsLiveTest do
          %{conn: conn} do
       kind = unquote(kind)
       path = unquote(path)
-      given(unquote(action), if(kind == "person", do: %{}, else: %{name: "North"}))
+      key = String.to_existing_atom(kind <> "_id")
+      target = given(unquote(action), if(kind == "person", do: %{}, else: %{name: "North"}), key)
       id = Ecto.UUID.generate()
 
       given("crm.define_custom_field", %{
@@ -153,7 +154,19 @@ defmodule CrmWeb.CustomFieldsLiveTest do
       v |> form("#workspace-review") |> render_submit()
       assert has_element?(v, "#workspace-current")
       assert has_element?(v, "th", "Sales territory")
-      assert has_element?(v, "td", "Unavailable")
+      assert has_element?(v, "td", "Never entered")
+
+      given("crm.set_#{kind}_custom_value", %{
+        key => target,
+        field_id: id,
+        expected_revision: 0,
+        expected_lifecycle_revision: 0,
+        expected_field_version: 1,
+        value_json: ~s|{"type":"boolean","value":false}|
+      })
+
+      send(v.pid, :directory_access)
+      assert has_element?(v, "td", "false")
       actor = EhosContract.Actor.credential("viewer", member_capabilities())
 
       [view] =

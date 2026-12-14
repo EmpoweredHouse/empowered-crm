@@ -81,6 +81,94 @@ defmodule Crm.Contracts.Companies do
       "An edit must match the current revision of its own field, independent of the other fields"
     )
 
+    invariant(
+      :company_custom_field_available,
+      "The field must be active and defined for companies"
+    )
+
+    invariant(
+      :company_custom_field_version_current,
+      "The reviewed definition version must still be current"
+    )
+
+    invariant(
+      :company_custom_value_revision_current,
+      "The field value revision and the record lifecycle revision must both match"
+    )
+
+    invariant(
+      :company_custom_value_valid,
+      "The complete typed value must match the field definition and its limits"
+    )
+
+    invariant(
+      :company_custom_value_present,
+      "Only a present value can be cleared, including zero and false"
+    )
+
+    command :set_company_custom_value, "Set a company custom value",
+      by: :member,
+      source: "GRO-241 v1",
+      description: """
+      Human members need this grant, crm.edit_company, unrestricted crm.list_company_custom_values,
+      crm.list_companies, crm.find_company and crm.find_custom_field. Recheck on every retry.
+      Refuse changed retries. Under the append lock check availability, definition and
+      both revisions against edits, archive and lifecycle changes. Derive subject_id
+      from company_id. Advance only this value revision. Seal the closed typed JSON envelope.
+      """,
+      emits: :custom_value_set,
+      rejects: [
+        :only_an_active_company,
+        :company_custom_field_available,
+        :company_custom_field_version_current,
+        :company_custom_value_revision_current,
+        :company_custom_value_valid
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:field_id, {:id, :custom_field})
+      field(:expected_field_version, :integer)
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:subject_id, :id, subject: :company_custom_values, supplied_by: :host)
+      field(:value_json, :string, personal: :subject_id)
+      field(:field_available, :boolean, supplied_by: :host)
+      field(:field_version_current, :boolean, supplied_by: :host)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:value_valid, :boolean, supplied_by: :host)
+    end
+
+    command :clear_company_custom_value, "Clear a company custom value",
+      by: :member,
+      source: "GRO-241 v1",
+      description: """
+      Human members need this grant, crm.edit_company, unrestricted crm.list_company_custom_values,
+      crm.list_companies, crm.find_company and crm.find_custom_field. Recheck on every retry.
+      Refuse changed retries. Under the append lock check availability, definition and
+      both revisions against edits, archive and lifecycle changes. Derive subject_id
+      from company_id. Advance only this value revision. Require a present value.
+      """,
+      emits: :custom_value_cleared,
+      rejects: [
+        :only_an_active_company,
+        :company_custom_field_available,
+        :company_custom_field_version_current,
+        :company_custom_value_revision_current,
+        :company_custom_value_present
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:field_id, {:id, :custom_field})
+      field(:expected_field_version, :integer)
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:subject_id, :id, subject: :company_custom_values, supplied_by: :host)
+      field(:field_available, :boolean, supplied_by: :host)
+      field(:field_version_current, :boolean, supplied_by: :host)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:value_present, :boolean, supplied_by: :host)
+    end
+
     command :add_company, "Add a company",
       by: [:member, :mail_sync, :calendar_sync, :workflow],
       creates: true,
@@ -246,6 +334,23 @@ defmodule Crm.Contracts.Companies do
       from: :deleted,
       or_rejects: :only_a_deleted_company do
       field(:expected_deletion_id, :id, optional: true, supplied_by: :host)
+    end
+
+    event :custom_value_set, "Company custom value set", source: "GRO-241 v1" do
+      field(:subject_id, :id, subject: :company_custom_values)
+      field(:field_id, {:id, :custom_field})
+      field(:field_version, :integer)
+      field(:revision, :integer)
+      field(:lifecycle_revision, :integer)
+      field(:value_json, :string, personal: :subject_id)
+    end
+
+    event :custom_value_cleared, "Company custom value cleared", source: "GRO-241 v1" do
+      field(:subject_id, :id, subject: :company_custom_values)
+      field(:field_id, {:id, :custom_field})
+      field(:field_version, :integer)
+      field(:revision, :integer)
+      field(:lifecycle_revision, :integer)
     end
 
     event :added, "Company added" do
@@ -464,6 +569,71 @@ defmodule Crm.Contracts.Companies do
     source: "GRO-75 v2"
   )
 
+  read_model :company_custom_values, "Company custom value state",
+    delivery: :in_transaction,
+    projects: [:added, :deleted, :restored, :destroyed, :custom_value_set, :custom_value_cleared] do
+    field(:company_id, :id, subject: :company_custom_values)
+    field(:field_id, {:id, :custom_field})
+    field(:field_version, :integer)
+    field(:revision, :integer)
+    field(:lifecycle_revision, :integer)
+    field(:status, {:enum, [:never_entered, :set, :cleared]})
+    field(:value_json, :string, optional: true, personal: :company_id)
+    field(:value_field_version, :integer, optional: true)
+  end
+
+  query :list_company_custom_values, "Read current company custom values",
+    reads: :company_custom_values,
+    by: :member,
+    source: "GRO-241 v1",
+    description: """
+    Human members need unrestricted crm.list_companies, crm.find_company and crm.find_custom_field
+    and crm.list_company_custom_values on every read. Read one active field of this kind.
+    Reject batches outside 1 to 100 unique IDs. Return current field_version and the
+    last change's value_field_version separately. Start never entered at revision zero.
+    A clear has its own revision and no value. Zero and false remain set. Omit unavailable
+    records.
+    """ do
+    param(:record_ids, :string, label: "One to 100 distinct comma-separated record IDs")
+    param(:field_id, {:id, :custom_field})
+  end
+
+  read_model :company_custom_value_changes, "Company custom value history",
+    delivery: :in_transaction,
+    projects: [:added, :deleted, :restored, :destroyed, :custom_value_set, :custom_value_cleared] do
+    field(:company_id, :id, subject: :company_custom_values)
+    field(:field_id, {:id, :custom_field})
+    field(:field_version, :integer)
+    field(:revision, :integer)
+    field(:lifecycle_revision, :integer)
+    field(:status, {:enum, [:set, :cleared]})
+    field(:value_json, :string, optional: true, personal: :company_id)
+  end
+
+  query :company_custom_value_history, "Read historical company custom values",
+    reads: :company_custom_value_changes,
+    by: :member,
+    source: "GRO-241 v1",
+    description: """
+    Human members need unrestricted crm.list_companies, crm.find_company and crm.find_custom_field
+    and crm.list_company_custom_values on every read. Also require this history grant.
+    Include archived fields and link revisions to their original definition versions.
+    Read newest first, strictly below the cursor after page one. Retain sealed history
+    through replacement, clear and archive until record erasure. Values alone never block archive.
+    """ do
+    param(:company_id, {:id, :company})
+    param(:field_id, {:id, :custom_field})
+    param(:cursor, :string, label: "start or the last returned revision")
+    param(:limit, :integer, label: "Page size from 1 to 100")
+  end
+
+  effect(:erase_destroyed_company_custom_values, "Erase the destroyed company's custom value key",
+    handles: :destroyed,
+    delivery: :at_least_once,
+    idempotency: [key: :event_id, owner: :self],
+    source: "GRO-241 v1"
+  )
+
   process_manager :empty_trash, "A company's time in the trash" do
     correlate(:company_id)
 
@@ -476,6 +646,168 @@ defmodule Crm.Contracts.Companies do
     on(:deleted, sets: :purge)
     timer(:purge, "The end of its time in the trash", wait: {30, :day}, issues: :destroy_company)
     ends_on(:destroyed)
+  end
+
+  scenario "a member sets zero on the company at revision one" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "company-1",
+      value_json: ~s|{"type":"number","value":0}|,
+      field_available: true,
+      field_version_current: true,
+      revision_current: true,
+      value_valid: true
+    })
+
+    expect(:custom_value_set, %{
+      subject_id: "company-1",
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      field_version: 1,
+      revision: 1,
+      lifecycle_revision: 0,
+      value_json: ~s|{"type":"number","value":0}|
+    })
+  end
+
+  scenario "a member clears the company value after entering zero" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    given(:custom_value_set, %{
+      subject_id: "company-1",
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      field_version: 1,
+      revision: 1,
+      lifecycle_revision: 0,
+      value_json: ~s|{"type":"number","value":0}|
+    })
+
+    command(:clear_company_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 1,
+      expected_lifecycle_revision: 0,
+      subject_id: "company-1",
+      field_available: true,
+      field_version_current: true,
+      revision_current: true,
+      value_present: true
+    })
+
+    expect(:custom_value_cleared, %{
+      subject_id: "company-1",
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      field_version: 1,
+      revision: 2,
+      lifecycle_revision: 0
+    })
+  end
+
+  scenario "an archived field refuses a company value" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "company-1",
+      value_json: ~s|{"type":"number","value":0}|,
+      field_available: false,
+      field_version_current: true,
+      revision_current: true,
+      value_valid: true
+    })
+
+    rejected(:company_custom_field_available)
+  end
+
+  scenario "a changed field definition invalidates the company edit" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "company-1",
+      value_json: ~s|{"type":"number","value":0}|,
+      field_available: true,
+      field_version_current: false,
+      revision_current: true,
+      value_valid: true
+    })
+
+    rejected(:company_custom_field_version_current)
+  end
+
+  scenario "restoring the company invalidates an open value edit" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:deleted)
+    given(:restored)
+
+    command(:set_company_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "company-1",
+      value_json: ~s|{"type":"number","value":0}|,
+      field_available: true,
+      field_version_current: true,
+      revision_current: false,
+      value_valid: true
+    })
+
+    rejected(:company_custom_value_revision_current)
+  end
+
+  scenario "a null value fails the company field rules" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "company-1",
+      value_json: ~s|{"type":"number","value":null}|,
+      field_available: true,
+      field_version_current: true,
+      revision_current: true,
+      value_valid: false
+    })
+
+    rejected(:company_custom_value_valid)
+  end
+
+  scenario "a never entered company value cannot be cleared" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:clear_company_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "company-1",
+      field_available: true,
+      field_version_current: true,
+      revision_current: true,
+      value_present: false
+    })
+
+    rejected(:company_custom_value_present)
   end
 
   scenario "a member adds a company" do

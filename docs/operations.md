@@ -397,3 +397,4 @@ blocked or clear status. Lost edit rights can block archive indefinitely. Only
 authorized author repair, withdrawal or confirmed author erasure releases a reference.
 A missing key cannot prove erasure. The [credentialed tests](../test/crm_web/custom_fields_test.exs)
 cover refusal, recovery, concurrent submissions, replay and log redaction.
+See [record value recovery](custom-values.md#record-value-recovery) for the separate record projections.

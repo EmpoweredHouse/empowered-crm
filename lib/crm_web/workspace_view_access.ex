@@ -6,12 +6,16 @@ defmodule CrmWeb.WorkspaceViewAccess do
   import Plug.Conn
   alias Crm.WorkspaceViews
   alias Crm.WorkspaceViews.Definition
+  @values Crm.CustomValues.actions()
   @behaviour Plug
   @impl true
   def init(opts), do: opts
   @impl true
   def call(%{method: "GET", path_info: [api, queries, action]} = conn, _) do
     case Enum.map([api, queries, action], &URI.decode/1) do
+      ["api", "queries", name] when name in @values ->
+        conn |> EhosContract.Auth.Plug.call([]) |> value_access(name)
+
       ["api", "queries", name]
       when name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_metrics crm.find_metric crm.metric_dependencies crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
         conn |> EhosContract.Auth.Plug.call([]) |> authorize(name)
@@ -23,6 +27,9 @@ defmodule CrmWeb.WorkspaceViewAccess do
 
   def call(%{method: "POST", path_info: [api, commands, action]} = conn, _) do
     case Enum.map([api, commands, action], &URI.decode/1) do
+      ["api", "commands", name] when name in @values ->
+        conn |> EhosContract.Auth.Plug.call([]) |> value_access(name)
+
       ["api", "commands", name]
       when name in ~w(crm.define_metric crm.revise_metric crm.activate_manual_metric crm.set_metric_enabled crm.restore_metric_version crm.define_custom_field crm.revise_custom_field crm.archive_custom_field) ->
         register_before_send(conn, &check_duplicate(&1, name))
@@ -34,11 +41,48 @@ defmodule CrmWeb.WorkspaceViewAccess do
 
   def call(conn, _), do: conn
 
+  defp value_access(%{halted: true} = conn, _), do: conn
+
+  defp value_access(conn, name) do
+    {kind, op} = Crm.CustomValues.action(name)
+    params = conn.query_params
+
+    required =
+      if op == :current,
+        do: ~w(record_ids field_id),
+        else: ["#{kind}_id", "field_id", "cursor", "limit"]
+
+    cond do
+      not Crm.CustomValues.allowed?(conn.assigns.ehos_contract_actor, kind, op) ->
+        deny(conn)
+
+      conn.method == "POST" ->
+        register_before_send(conn, &check_duplicate(&1, name))
+
+      conn.private[:ambiguous_workspace_params] ->
+        respond(conn, 422, %{error: "ambiguous_parameters"})
+
+      Enum.any?(required, &(not Map.has_key?(params, &1))) ->
+        conn
+
+      not Crm.CustomFields.Rules.id?(params["field_id"]) or
+          not Crm.CustomValues.valid_input?(kind, op, params) ->
+        respond(conn, 422, %{error: "invalid_parameters"})
+
+      true ->
+        conn
+    end
+  end
+
+  defp verifier(name) when name in @values, do: Crm.CustomValues.Store
+
+  defp verifier(name),
+    do: if(String.ends_with?(name, "custom_field"), do: Crm.CustomFields, else: Crm.Metrics)
+
   # EHOS keys identify the original receipt even when the caller changes the body.
   defp check_duplicate(%{status: 200} = conn, name) do
     with {:ok, %{"duplicate" => true, "command_id" => id}} <- Jason.decode(conn.resp_body),
-         module =
-           if(String.ends_with?(name, "custom_field"), do: Crm.CustomFields, else: Crm.Metrics),
+         module = verifier(name),
          false <- module.matches?(id, name, conn.body_params) do
       %{conn | status: 409, resp_body: Jason.encode!(%{error: "idempotency_key_reused"})}
     else

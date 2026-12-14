@@ -329,6 +329,12 @@ defmodule CrmWeb.CompanyLive do
               </li>
             </ul>
           </.related>
+          <CrmWeb.Live.ValuePanel.panel
+            :if={!@deleted}
+            state={@values}
+            submission={@value_key}
+            message={@value_message}
+          />
         </:aside>
 
         <RecordTabs.tabs

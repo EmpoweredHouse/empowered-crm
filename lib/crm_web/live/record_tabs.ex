@@ -60,6 +60,7 @@ defmodule CrmWeb.Live.RecordTabs do
 
     socket
     |> assign(:tab_record, record)
+    |> CrmWeb.Live.ValuePanel.mount()
     |> assign(:denied_queries, MapSet.new())
     |> assign(:tab, tab)
     |> assign_form(:note, note)

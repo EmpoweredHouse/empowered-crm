@@ -459,6 +459,27 @@
         name: [type: :string, optional: true]
       ]
     },
+    "crm.companies.custom_value_cleared" => %{
+      1 => [
+        company_id: [type: :id],
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :company_custom_values]
+      ]
+    },
+    "crm.companies.custom_value_set" => %{
+      1 => [
+        company_id: [type: :id],
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :company_custom_values],
+        value_json: [type: :string, personal: :subject_id]
+      ]
+    },
     "crm.companies.deleted" => %{
       1 => [
         company_id: [type: :id]
@@ -811,6 +832,27 @@
         stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}]
       ]
     },
+    "crm.opportunities.custom_value_cleared" => %{
+      1 => [
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        opportunity_id: [type: :id],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :opportunity_custom_values]
+      ]
+    },
+    "crm.opportunities.custom_value_set" => %{
+      1 => [
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        opportunity_id: [type: :id],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :opportunity_custom_values],
+        value_json: [type: :string, personal: :subject_id]
+      ]
+    },
     "crm.opportunities.deleted" => %{
       1 => [
         opportunity_id: [type: :id]
@@ -1053,6 +1095,27 @@
       1 => [
         company_id: [type: :id, optional: true],
         person_id: [type: :id]
+      ]
+    },
+    "crm.people.custom_value_cleared" => %{
+      1 => [
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        person_id: [type: :id],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :person]
+      ]
+    },
+    "crm.people.custom_value_set" => %{
+      1 => [
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        person_id: [type: :id],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :person],
+        value_json: [type: :string, personal: :subject_id]
       ]
     },
     "crm.people.deleted" => %{

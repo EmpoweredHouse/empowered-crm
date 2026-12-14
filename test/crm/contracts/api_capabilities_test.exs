@@ -11,6 +11,42 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.clear_company_custom_value", :command, %{}),
+        entry("crm.clear_opportunity_custom_value", :command, %{}),
+        entry("crm.clear_person_custom_value", :command, %{}),
+        entry("crm.set_company_custom_value", :command, %{}),
+        entry("crm.set_opportunity_custom_value", :command, %{}),
+        entry("crm.set_person_custom_value", :command, %{}),
+        entry("crm.company_custom_value_history", :query, %{
+          company_id: "company-1",
+          cursor: "start",
+          field_id: "field-1",
+          limit: "20"
+        }),
+        entry("crm.list_company_custom_values", :query, %{
+          field_id: "field-1",
+          record_ids: "company-1"
+        }),
+        entry("crm.list_opportunity_custom_values", :query, %{
+          field_id: "field-1",
+          record_ids: "opportunity-1"
+        }),
+        entry("crm.list_person_custom_values", :query, %{
+          field_id: "field-1",
+          record_ids: "person-1"
+        }),
+        entry("crm.opportunity_custom_value_history", :query, %{
+          cursor: "start",
+          field_id: "field-1",
+          limit: "20",
+          opportunity_id: "opportunity-1"
+        }),
+        entry("crm.person_custom_value_history", :query, %{
+          cursor: "start",
+          field_id: "field-1",
+          limit: "20",
+          person_id: "person-1"
+        }),
         entry("crm.activate_manual_metric", :command, %{}),
         entry("crm.define_metric", :command, %{}),
         entry("crm.restore_metric_version", :command, %{}),
