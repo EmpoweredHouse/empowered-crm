@@ -2,6 +2,7 @@ defmodule Crm.DeclarationFixtures do
   @moduledoc "Credentialed examples for the mixed declaration gate."
   import CrmWeb.ApiCase
 
+  @formula_reads ~w(crm.list_metrics crm.find_metric crm.list_companies crm.find_company crm.find_custom_field crm.list_company_custom_values)
   @spec requests(String.t(), String.t()) :: map()
   def requests("set_reporting_currency", _) do
     choice = %{reporting_id: "organization", expected_revision: 0, currency_code: "PLN"}
@@ -325,6 +326,36 @@ defmodule Crm.DeclarationFixtures do
     }
   end
 
+  def requests("save_metric_formula", _) do
+    {p, _} = formula_seed(nil)
+    %{success: p, rejection: %{p | formula_json: "{}"}, read_grants: @formula_reads}
+  end
+
+  def requests("activate_metric_formula", _) do
+    {p, _} = formula_seed(nil)
+    a = save_formula(p)
+    %{success: a, rejection: %{a | confirmed: false}, read_grants: @formula_reads}
+  end
+
+  def requests("find_metric_formula", _) do
+    {p, _} = formula_seed(nil)
+    a = save_formula(p)
+
+    %{
+      success: Map.take(p, [:metric_id, :version]),
+      read_grants: @formula_reads,
+      expected: %{
+        "metric_id" => p.metric_id,
+        "version" => 1,
+        "revision" => 2,
+        "enabled" => false,
+        "formula_json" => p.formula_json,
+        "review_digest" => a.review_digest,
+        "validation_status" => "passing"
+      }
+    }
+  end
+
   def requests("define_metric", _) do
     a = metric_seed(%{})
     p = metric_input(%{})
@@ -483,6 +514,41 @@ defmodule Crm.DeclarationFixtures do
   end
 
   @spec refusal(String.t(), String.t(), String.t()) :: map()
+  def refusal(name, rule, _) when name in ~w(save_metric_formula activate_metric_formula) do
+    {p, f} = formula_seed(rule)
+
+    params =
+      case rule do
+        "formula_metric_only" ->
+          p
+
+        "valid_formula_package" ->
+          save_formula(p)
+          %{p | expected_revision: 2}
+
+        "current_formula_review" ->
+          %{save_formula(p) | review_digest: String.duplicate("0", 64)}
+
+        "passing_formula_examples" ->
+          save_formula(p)
+
+        "available_formula_inputs" ->
+          a = save_formula(p)
+          change_field("revise", rename(f))
+          a
+
+        "permitted_formula_activation" ->
+          save_formula(p)
+      end
+
+    reads =
+      if rule == "permitted_formula_activation",
+        do: @formula_reads -- ~w(crm.find_custom_field crm.list_company_custom_values),
+        else: @formula_reads
+
+    %{read_grants: reads, refusals: %{rule => params}}
+  end
+
   def refusal("add_industry", "bounded_industry_count" = rule, _) do
     seed_industries(1000)
     %{refusals: %{rule => industry(1001, %{name: "Industry 1001"})}}
@@ -639,6 +705,63 @@ defmodule Crm.DeclarationFixtures do
           read_grants: ["crm.list_#{kind}_custom_values" | reads]
         }
     end
+  end
+
+  defp formula_seed(rule) do
+    f = %{field_input("company") | field_type: "number", constraints: "{}"}
+    change_field("define", f)
+
+    overrides =
+      case rule do
+        "formula_metric_only" -> %{}
+        "permitted_formula_activation" -> %{mode: "formula", key: "abv", abbreviation: "ABV"}
+        _ -> %{mode: "formula"}
+      end
+
+    m = metric_seed(overrides)
+
+    expr =
+      Jason.encode!(%{
+        format: "v1",
+        root: %{op: "*", args: [%{unit: "EUR/month", value: "20000000000"}, %{ref: "months"}]}
+      })
+
+    total = if rule == "passing_formula_examples", do: "1", else: "60000000000"
+
+    json =
+      Jason.encode!(%{
+        format: "v1",
+        evaluator: 1,
+        expression_version: 1,
+        expression: expr,
+        unit: "EUR",
+        parameters: %{},
+        bindings: %{months: %{field_id: f.field_id, version: 1, unit: "month"}},
+        cases: [
+          %{date: "2026-03-01", inputs: %{months: "3"}, expected: total},
+          %{date: "2026-03-01", inputs: %{months: "0"}, expected: "0"}
+        ]
+      })
+
+    bytes =
+      if rule == "permitted_formula_activation",
+        do: Crm.Metrics.Package.template("abv"),
+        else: json
+
+    {%{metric_id: m.metric_id, expected_revision: 1, version: 1, formula_json: bytes}, f}
+  end
+
+  defp save_formula(p) do
+    token =
+      EhosContract.Auth.Testing.credential("manager", ["crm.save_metric_formula" | @formula_reads])
+
+    accepted(command(token, "crm.save_metric_formula", p, Ecto.UUID.generate()))
+
+    Map.put(
+      activation(p, 2, 1),
+      :review_digest,
+      Base.encode16(:crypto.hash(:sha256, p.formula_json), case: :lower)
+    )
   end
 
   defp metric_expected(a),

@@ -86,3 +86,65 @@ defmodule Crm.Metrics.Dependencies do
     end
   end
 end
+
+defmodule Crm.Metrics.FormulaHistory do
+  @moduledoc "Immutable packages and policy changes, in stream order."
+  use Crm.Contracts.OrganizationMetrics, read_model: :metric_formula_history
+  alias Crm.Metrics
+  @impl true
+  def metric_formula_saved(e),
+    do:
+      write(
+        :metric_formula_history,
+        e,
+        Map.merge(Metrics.data(e), Map.take(e, [:formula_json, :review_digest]))
+      )
+
+  @impl true
+  def metric_formula_activated(e),
+    do:
+      write(
+        :metric_formula_history,
+        e,
+        Map.merge(Metrics.data(e), Map.take(e, [:review_digest, :field_ids]))
+      )
+
+  @impl true
+  def reset, do: Crm.ReadModels.reset(Metrics.table(:metric_formula_history))
+
+  def write(table, e, data) do
+    Crm.ReadModels.repo().insert_all(
+      Atom.to_string(table),
+      [%{metric_id: e.metric_id, revision: e.revision, data: data}],
+      on_conflict: :nothing,
+      log: false,
+      telemetry_event: nil
+    )
+
+    :ok
+  end
+end
+
+defmodule Crm.Metrics.FormulaDependencies do
+  @moduledoc "The newest activation replaces the entire previous set, including when empty."
+  use Crm.Contracts.OrganizationMetrics, read_model: :metric_formula_dependencies
+  @impl true
+  def metric_formula_activated(e),
+    do:
+      Crm.Metrics.FormulaHistory.write(
+        :metric_formula_dependencies,
+        e,
+        Map.take(e, [:metric_id, :revision, :version, :field_ids, :review_digest])
+      )
+
+  @impl true
+  def reset, do: Crm.ReadModels.reset(Crm.Metrics.table(:metric_formula_dependencies))
+end
+
+defmodule Crm.Metrics.FindFormula do
+  @moduledoc false
+  use Crm.Contracts.OrganizationMetrics, query: :find_metric_formula
+  @impl true
+  def find_metric_formula(p, %{actor: actor}),
+    do: Crm.Metrics.Review.find(actor, p.metric_id, p.version, Row)
+end

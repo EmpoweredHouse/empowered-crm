@@ -44,6 +44,49 @@ defmodule CrmWeb.MetricsPanel do
            version: v.version + String.to_integer(step)
          })
 
+  defp dispatch(
+         "invalidate_preview",
+         %{"submission" => key, "formula" => attrs},
+         %{key: key, formula: %{fields: %{}}} = s,
+         socket
+       ) do
+    put(socket, MetricSettings.edit(s, "change", attrs))
+  end
+
+  defp dispatch(
+         "edit_rule",
+         %{"submission" => key, "action" => action},
+         %{key: key, formula: %{fields: %{}}} = s,
+         socket
+       ) do
+    put(socket, MetricSettings.edit(s, action, %{}))
+  end
+
+  defp dispatch(
+         event,
+         %{"submission" => key} = params,
+         %{key: key, formula: %{fields: %{}}} = s,
+         socket
+       )
+       when event in ~w(preview_formula try_formula) do
+    draft = MetricSettings.edit(s, "change", params["formula"] || %{})
+
+    case if(draft.formula.preview == :invalid,
+           do: draft,
+           else: MetricSettings.preview(draft, event == "try_formula")
+         ) do
+      :refresh ->
+        load(socket, %{kind: s.kind, page: s.page, id: s.id})
+        |> assign(
+          :message,
+          "Check the latest revision, source versions and your permissions before retrying."
+        )
+
+      next ->
+        put(socket, next)
+    end
+  end
+
   defp dispatch(action, %{"submission" => key} = p, %{key: key} = s, socket) do
     case MetricSettings.submit(socket.assigns.session, s, action, p["definition"] || %{}) do
       {:ok, next} ->
@@ -62,7 +105,9 @@ defmodule CrmWeb.MetricsPanel do
     <section id={@id} class="mx-auto w-full max-w-5xl min-w-0 overflow-y-auto p-4 md:p-8">
       <.link href="/settings/accounts" class="text-fg-secondary">Settings</.link>
       <h1 class="mt-2 text-xl font-semibold">Organization metrics</h1>
-      <p :if={!@s}>Metric administration and independent metric and record reads are required.</p>
+      <p :if={!@s}>
+        To open metrics, request formula lookup or a metric administration action, both metric reads, and list and lookup access to companies or opportunities.
+      </p>
       <div :if={@s}>
         <p class="my-3 max-w-prose text-fg-secondary">
           Versions are permanent business configuration. Exclude personal data, secrets and customer evidence. Only explicit grants allow access. ABV and ARR are independent of customer annual revenue.
@@ -189,7 +234,51 @@ defmodule CrmWeb.MetricsPanel do
                 I reviewed v{@v.version}</label>
                 <button class="btn btn-primary">Activate</button>
               </form>
-              <p :if={@v.definition.mode == :formula}>Formula drafts cannot be activated here.</p>
+              <section
+                :if={@v.definition.mode == :formula}
+                class="min-w-0 space-y-3 rounded-lg border border-border p-4"
+                aria-labelledby="formula-title"
+              >
+                <h3 id="formula-title" class="font-semibold">Formula · Synthetic examples</h3>
+                <p :if={@v.definition.key in ~w(abv arr)} class="text-fg-secondary">
+                  Template only. Live activation is unavailable. ABV caps actual months at 12 across December. ARR proposes monthly recurring revenue × 12.
+                </p>
+                <p :if={!@s.formula}>
+                  No formula is available to review here. Editing requires the latest unsaved draft and save access. Saved rules require formula lookup and access to their sources.
+                </p>
+                <div :if={@s.formula} class="min-w-0 space-y-3">
+                  <CrmWeb.FormulaPanel.editor s={@s} target={@myself} />
+                  <form
+                    :if={@s.formula.activate}
+                    id="activate-formula"
+                    phx-submit="activate_metric_formula"
+                    phx-target={@myself}
+                    class="flex flex-wrap items-end gap-3"
+                  >
+                    <input type="hidden" name="submission" value={@s.key} />
+                    <input
+                      type="hidden"
+                      name="definition[review_digest]"
+                      value={@s.formula.saved.review_digest}
+                    />
+                    <label>Effective date<input
+                      required
+                      type="date"
+                      class="input block"
+                      name="definition[effective_date]"
+                    /></label>
+                    <label><input required type="checkbox" name="definition[confirmed]" value="true" />
+                    I reviewed v{@v.version} at revision {@m.revision}</label>
+                    <button class="btn btn-primary">Activate reviewed version</button>
+                  </form>
+                  <button
+                    class="btn btn-sm"
+                    phx-click="select"
+                    phx-value-id={@s.id}
+                    phx-target={@myself}
+                  >Refresh from saved version</button>
+                </div>
+              </section>
             </div>
             <form
               :if={

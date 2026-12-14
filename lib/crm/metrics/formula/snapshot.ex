@@ -12,6 +12,11 @@ defmodule Crm.Metrics.Formula.Snapshot do
        "crm.list_opportunity_custom_values"}
   }
 
+  @doc "Convert a zero-based record lifecycle revision into the evaluator's positive generation."
+  @spec generation(term()) :: pos_integer() | :unavailable
+  def generation(n) when is_integer(n) and n in 0..9_223_372_036_854_775_806, do: n + 1
+  def generation(_), do: :unavailable
+
   @spec authorized?(term(), term(), term()) :: boolean()
   def authorized?(
         %{inputs: inputs, kind: kind} = pinned,

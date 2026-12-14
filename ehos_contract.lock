@@ -1038,6 +1038,62 @@
         version: [type: :integer]
       ]
     },
+    "crm.organization_metrics.metric_formula_activated" => %{
+      1 => [
+        active_version: [type: :integer],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date],
+        enabled: [type: :boolean],
+        field_ids: [type: {:list, :string}],
+        metric_id: [type: :id],
+        review_digest: [type: :string],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.metric_formula_saved" => %{
+      1 => [
+        active_version: [type: :integer, optional: true],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date, optional: true],
+        enabled: [type: :boolean],
+        formula_json: [type: :string],
+        metric_id: [type: :id],
+        review_digest: [type: :string],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
     "crm.organization_metrics.version_restored" => %{
       1 => [
         active_version: [type: :integer, optional: true],

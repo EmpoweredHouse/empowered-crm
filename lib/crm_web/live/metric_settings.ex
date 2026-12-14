@@ -1,10 +1,12 @@
 defmodule CrmWeb.Live.MetricSettings do
   @moduledoc "Recheck the signed-in actor, record access and editor revision on each submission."
   alias Crm.Metrics
+  alias CrmWeb.Live.FormulaEditor
+  alias Crm.Metrics.{Package, Review}
   alias CrmWeb.ContractCall, as: Call
   alias Crm.Contracts.OrganizationMetrics.ReadModels.Metrics.Row
 
-  @actions ~w(define_metric revise_metric activate_manual_metric set_metric_enabled restore_metric_version)
+  @actions ~w(define_metric revise_metric activate_manual_metric set_metric_enabled restore_metric_version save_metric_formula activate_metric_formula)
 
   def load(session, opts) do
     with {:ok, actor} <- Call.actor(session),
@@ -47,6 +49,7 @@ defmodule CrmWeb.Live.MetricSettings do
           rows: rows,
           current: current,
           selected: selected,
+          formula: editor(actor, current, selected, actions),
           active: active,
           dependency: dependency,
           actions: actions,
@@ -57,6 +60,113 @@ defmodule CrmWeb.Live.MetricSettings do
     else
       _ -> nil
     end
+  end
+
+  defp editor(actor, m, %{definition: %{mode: :formula}} = v, actions) do
+    saved = lookup(actor, m.metric_id, v.version)
+    draft = m.version == v.version and m.active_version != v.version
+
+    cond do
+      saved ->
+        previous = if draft && m.active_version, do: lookup(actor, m.metric_id, m.active_version)
+
+        %{
+          saved: saved,
+          preview: Review.saved_preview(actor, m.metric_id, v.version),
+          fields: nil,
+          review: FormulaEditor.open(saved.formula_json, actor, v.definition.record_kind),
+          previous:
+            if(previous,
+              do: FormulaEditor.open(previous.formula_json, actor, v.definition.record_kind)
+            ),
+          trial: nil,
+          activate:
+            draft and saved.validation_status == "passing" and v.definition.key not in ~w(abv arr) and
+              "activate_metric_formula" in actions
+        }
+
+      draft and "save_metric_formula" in actions ->
+        source = v.source_version || if(v.version > 1, do: v.version - 1)
+        prior = if source, do: lookup(actor, m.metric_id, source)
+
+        bytes =
+          if prior,
+            do: prior.formula_json,
+            else: Package.template(v.definition.key, v.definition.output_type)
+
+        %{
+          saved: nil,
+          preview: nil,
+          fields: FormulaEditor.open(bytes, actor, v.definition.record_kind),
+          trial: nil,
+          activate: false
+        }
+
+      true ->
+        nil
+    end
+  end
+
+  defp editor(_, _, _, _), do: nil
+
+  defp lookup(actor, id, v) do
+    if Metrics.permits?(actor, "crm.find_metric_formula"),
+      do: Call.row(actor, "crm.find_metric_formula", %{metric_id: id, version: v})
+  end
+
+  def edit(%{formula: %{fields: %{} = fields}} = s, action, attrs) do
+    updated =
+      case action do
+        "change" ->
+          FormulaEditor.change(fields, attrs)
+
+        "daily" when s.selected.definition.key == "abv" ->
+          FormulaEditor.open(Package.day_template(), s.actor, s.kind)
+
+        "monthly" when s.selected.definition.key == "abv" ->
+          FormulaEditor.open(Package.template("abv"), s.actor, s.kind)
+
+        _ ->
+          FormulaEditor.edit(fields, action)
+      end
+
+    draft(s, updated, nil)
+  rescue
+    _ in [ArgumentError, BadMapError, FunctionClauseError] -> draft(s, fields, :invalid)
+  catch
+    :invalid -> draft(s, fields, :invalid)
+  end
+
+  defp draft(s, fields, result) do
+    %{
+      s
+      | formula: %{s.formula | preview: result, fields: fields, trial: nil} |> Map.delete(:bytes)
+    }
+  end
+
+  def preview(s, trial?) do
+    bytes = FormulaEditor.encode(s.formula.fields, trial?)
+    result = Review.preview(s.actor, s.id, s.current.version, s.current.revision, bytes)
+
+    case result do
+      :unavailable ->
+        :refresh
+
+      {:ok, %{results: [r]}} when trial? ->
+        fields =
+          put_in(
+            s.formula.fields,
+            [:trial, "expected"],
+            FormulaEditor.decimal(s.formula.fields.unit, r.actual)
+          )
+
+        %{s | formula: %{s.formula | fields: fields, trial: r.actual, preview: nil}}
+
+      _ ->
+        %{s | formula: %{s.formula | preview: result} |> Map.put(:bytes, bytes)}
+    end
+  catch
+    :invalid -> draft(s, s.formula.fields, :invalid)
   end
 
   def submit(session, s, action, attrs) do
@@ -82,6 +192,25 @@ defmodule CrmWeb.Live.MetricSettings do
       {:error, msg} when is_binary(msg) -> {:error, msg}
       _ -> {:error, "Refresh and check the current revision and your access."}
     end
+  end
+
+  defp input(%{formula: %{bytes: bytes, preview: {:ok, _}}} = s, "save_metric_formula", _) do
+    {:ok, Map.merge(base(s), %{version: s.current.version, formula_json: bytes})}
+  end
+
+  defp input(%{formula: %{activate: true, saved: f}} = s, "activate_metric_formula", %{
+         "confirmed" => "true",
+         "effective_date" => date,
+         "review_digest" => digest
+       })
+       when digest == f.review_digest and is_binary(date) and date != "" do
+    {:ok,
+     Map.merge(base(s), %{
+       confirmed: true,
+       effective_date: date,
+       version: f.version,
+       review_digest: digest
+     })}
   end
 
   defp input(s, action, attrs) when action in ~w(define_metric revise_metric) do

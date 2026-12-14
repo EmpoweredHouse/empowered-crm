@@ -13,6 +13,9 @@ defmodule CrmWeb.WorkspaceViewAccess do
   @impl true
   def call(%{method: "GET", path_info: [api, queries, action]} = conn, _) do
     case Enum.map([api, queries, action], &URI.decode/1) do
+      ["api", "queries", "crm.find_metric_formula" = name] ->
+        conn |> EhosContract.Auth.Plug.call([]) |> formula_access(name)
+
       ["api", "queries", name] when name in @values ->
         conn |> EhosContract.Auth.Plug.call([]) |> value_access(name)
 
@@ -27,6 +30,10 @@ defmodule CrmWeb.WorkspaceViewAccess do
 
   def call(%{method: "POST", path_info: [api, commands, action]} = conn, _) do
     case Enum.map([api, commands, action], &URI.decode/1) do
+      ["api", "commands", name]
+      when name in ~w(crm.save_metric_formula crm.activate_metric_formula) ->
+        conn |> EhosContract.Auth.Plug.call([]) |> formula_access(name)
+
       ["api", "commands", name] when name in @values ->
         conn |> EhosContract.Auth.Plug.call([]) |> value_access(name)
 
@@ -40,6 +47,26 @@ defmodule CrmWeb.WorkspaceViewAccess do
   end
 
   def call(conn, _), do: conn
+
+  defp formula_access(%{halted: true} = conn, _), do: conn
+
+  defp formula_access(conn, name) do
+    params = if conn.method == "GET", do: conn.query_params, else: conn.body_params
+
+    cond do
+      not Crm.Metrics.Review.access?(conn.assigns.ehos_contract_actor, name, params) ->
+        deny(conn)
+
+      conn.private[:ambiguous_workspace_params] ->
+        respond(conn, 422, %{error: "ambiguous_parameters"})
+
+      conn.method == "POST" ->
+        register_before_send(conn, &check_duplicate(&1, name))
+
+      true ->
+        conn
+    end
+  end
 
   defp value_access(%{halted: true} = conn, _), do: conn
 

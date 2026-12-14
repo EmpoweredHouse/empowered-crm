@@ -25,6 +25,14 @@ defmodule Crm.Metrics.Formula do
     end
   end
 
+  @doc "Evaluate one typed synthetic case without a live record or active policy."
+  @spec synthetic(binary(), binary(), map()) :: answer()
+  def synthetic(expression, unit, inputs) do
+    with {:ok, tree} <- compile_expression(%{expression: expression, unit: unit, inputs: inputs}) do
+      Quantity.finish(unit, run(tree))
+    end
+  end
+
   defp prepare(pinned, current, actor) do
     if Snapshot.authorized?(pinned, current, actor) do
       compile_expression(pinned)
@@ -32,6 +40,18 @@ defmodule Crm.Metrics.Formula do
       :unavailable
     end
   end
+
+  @doc "Bounded reference discovery for yearly synthetic inputs. Full compilation still checks every case."
+  def references(json) when byte_size(json) <= 16_384 do
+    with {:ok, %{"root" => root}} <- Jason.decode(json),
+         {_, refs, _} <- walk(root, 1, {@max_nodes, MapSet.new(), []}) do
+      refs
+    else
+      _ -> throw(:invalid)
+    end
+  end
+
+  def references(_), do: throw(:invalid)
 
   defp compile_expression(%{expression: json, inputs: inputs, unit: unit})
        when byte_size(json) <= 16_384 do

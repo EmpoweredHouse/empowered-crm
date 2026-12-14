@@ -50,9 +50,10 @@ defmodule Crm.CustomFields.Dependencies do
         :ok = EhosContract.Store.lock(repo())
 
         if repo().exists?(from d in "field_dependencies", where: d.field_id == ^id) do
-          if Crm.CustomFields.ready?() and Crm.WorkspaceViews.clear?(id),
-            do: :clear,
-            else: :blocked
+          if Crm.CustomFields.ready?() and Crm.WorkspaceViews.clear?(id) and
+               Crm.Metrics.Timeline.clear?(id),
+             do: :clear,
+             else: :blocked
         end
       end)
 

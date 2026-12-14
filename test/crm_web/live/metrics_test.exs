@@ -39,6 +39,64 @@ defmodule CrmWeb.MetricsLiveTest do
 
   defp field(id), do: "[phx-click='workspace:field'][phx-value-id='#{id}']"
 
+  test "preview, save, confirm and enable a formula with separate submissions", %{conn: conn} do
+    grants =
+      @admin ++
+        @member ++ ~w(crm.save_metric_formula crm.activate_metric_formula crm.find_metric_formula)
+
+    {:ok, v, _} = live(signed_in(conn, "manager", grants), @path)
+
+    v
+    |> form("form[id^=metric-editor]",
+      definition: %{
+        key: "bookings",
+        name: "Bookings",
+        abbreviation: "BKG",
+        meaning: "Confirmed sales",
+        mode: "formula",
+        output_type: "money",
+        aggregation: "sum",
+        table: true
+      }
+    )
+    |> render_submit()
+
+    assert has_element?(v, "#formula-rule input[value='20000']")
+    refute has_element?(v, "textarea[name='formula[cases]']")
+    v |> form("form[id^=formula-editor]") |> render_submit()
+    assert render(v) =~ "Examples passed"
+    refute has_element?(v, "#activate-formula")
+    click(v, "[phx-click=save_metric_formula]")
+    assert render(v) =~ "Saved v1 · passing"
+
+    v
+    |> form("#activate-formula", definition: %{effective_date: "2026-12-01", confirmed: true})
+    |> render_submit()
+
+    assert render(v) =~ "Active v1 · Bookings"
+    assert render(v) =~ "Disabled"
+    click(v, "[phx-click=set_metric_enabled]")
+    assert render(v) =~ "Enabled"
+
+    v
+    |> form("form[id^=metric-editor]", definition: %{name: "Revised bookings"})
+    |> render_submit()
+
+    change_example(v, %{
+      nodes: %{r1: %{value: "20000.50"}},
+      cases: %{"0" => %{expected: "60001.50"}}
+    })
+
+    run_examples(v)
+    click(v, "[phx-click=save_metric_formula]")
+    assert has_element?(v, "#activation-review", "Changes to definition, rule, test cases")
+    assert has_element?(v, "#activation-review", "Active v1")
+    assert has_element?(v, "#activation-review", "Draft v2")
+    click(v, "[phx-click=set_metric_enabled]")
+    assert render(v) =~ "Active v1 · Bookings"
+    assert render(v) =~ "Disabled"
+  end
+
   test "independent grants are required even on direct navigation", %{conn: conn} do
     for grants <- [@admin, @member, @admin ++ (@member -- ["crm.find_company"])] do
       {:ok, v, _} = live(signed_in(conn, "limited", grants), @path)
@@ -162,5 +220,132 @@ defmodule CrmWeb.MetricsLiveTest do
     assert has_element?(v, "#directory-paused")
     refute render(v) =~ "North"
     refute render(v) =~ "Bookings #{k}"
+  end
+
+  defp open_formula(conn, key, extra \\ []) do
+    grants =
+      @admin ++
+        @member ++
+        ~w(crm.save_metric_formula crm.activate_metric_formula crm.find_metric_formula) ++ extra
+
+    {:ok, v, _} = live(signed_in(conn, "manager", grants), @path)
+
+    v
+    |> form("form[id^=metric-editor]",
+      definition: %{
+        key: key,
+        name: String.upcase(key),
+        abbreviation: "BKG",
+        meaning: "Confirmed sales",
+        mode: "formula",
+        output_type: "money",
+        aggregation: "sum",
+        table: true
+      }
+    )
+    |> render_submit()
+
+    v
+  end
+
+  defp run_examples(v), do: v |> form("form[id^=formula-editor]") |> render_submit()
+
+  defp change_example(v, attrs),
+    do: v |> form("form[id^=formula-editor]", formula: attrs) |> render_change()
+
+  test "an ABV administrator tries a day rate across December and keeps the saved yearly snapshots",
+       %{conn: conn} do
+    v = open_formula(conn, "abv")
+    run_examples(v)
+    assert has_element?(v, "#formula-results", "EUR 60,000")
+    assert has_element?(v, "#formula-results", "EUR 240,000")
+    click(v, "[phx-value-action=daily]")
+    refute has_element?(v, "#formula-results")
+    run_examples(v)
+    assert has_element?(v, "#formula-results", "EUR 48,237.50")
+    assert has_element?(v, "#formula-results", "EUR 48,450")
+
+    change_example(v, %{
+      trial: %{date: "2027-03-01", inputs: %{rate: "850.50", months: "3", indefinite: "false"}}
+    })
+
+    refute has_element?(v, "[phx-click=save_metric_formula]")
+    click(v, "[phx-click=try_formula]")
+    assert has_element?(v, "#trial-result", "EUR 48,478.50")
+    click(v, "[phx-value-action=add-case]")
+    run_examples(v)
+    assert has_element?(v, "#formula-results tbody tr:nth-child(7)", "Pass")
+    change_example(v, %{cases: %{"6" => %{expected: "0"}}})
+    run_examples(v)
+    assert has_element?(v, "#formula-results tbody tr:nth-child(7)", "Fail")
+    change_example(v, %{cases: %{"6" => %{expected: "48,478.50"}}})
+    run_examples(v)
+    click(v, "[phx-click=save_metric_formula]")
+    assert has_element?(v, "#formula-results", "EUR 48,478.50")
+    refute has_element?(v, "#activate-formula")
+    v |> form("form[id^=metric-editor]", definition: %{name: "New ABV"}) |> render_submit()
+    change_example(v, %{rows: %{"1" => %{value: "229"}}})
+    run_examples(v)
+    assert has_element?(v, "[role=alert]", "Increase its version")
+    refute has_element?(v, "[phx-click=save_metric_formula]")
+    change_example(v, %{rows: %{"1" => %{version: "2"}}})
+    run_examples(v)
+    assert has_element?(v, "#formula-results", "EUR 48,662.50")
+    click(v, "[phx-click=version][phx-value-step='-1']")
+    assert has_element?(v, "#formula-results", "EUR 48,450")
+    refute has_element?(v, "#formula-results", "EUR 48,662.50")
+  end
+
+  test "ARR distinguishes unknown from zero and refuses excess precision without losing the form",
+       %{conn: conn} do
+    v = open_formula(conn, "arr")
+    change_example(v, %{trial: %{inputs: %{rate: ""}}})
+    click(v, "[phx-click=try_formula]")
+    assert has_element?(v, "#trial-result", "Unknown")
+    change_example(v, %{trial: %{inputs: %{rate: "0"}}})
+    click(v, "[phx-click=try_formula]")
+    assert has_element?(v, "#trial-result", "EUR 0")
+    change_example(v, %{trial: %{inputs: %{rate: "0.0000001"}}})
+    click(v, "[phx-click=try_formula]")
+    assert has_element?(v, "[role=alert]", "six decimal places")
+    change_example(v, %{trial: %{inputs: %{rate: "0.000001"}}})
+    click(v, "[phx-click=try_formula]")
+    assert has_element?(v, "#trial-result", "EUR 0.000012")
+    run_examples(v)
+    click(v, "[phx-click=save_metric_formula]")
+    refute has_element?(v, "#activate-formula")
+  end
+
+  test "a named field can replace a constant and be reviewed without a field identifier", %{
+    conn: conn
+  } do
+    given("crm.define_custom_field", %{
+      field_id: Ecto.UUID.generate(),
+      key: "booked",
+      record_kind: "company",
+      name: "Booked amount",
+      read_scope: "explicit_grants",
+      edit_scope: "explicit_grants",
+      constraints: ~s({"currency":"EUR"}),
+      field_type: "money"
+    })
+
+    v =
+      open_formula(
+        conn,
+        "sales",
+        ~w(crm.list_custom_fields crm.find_custom_field crm.list_company_custom_values)
+      )
+
+    assert has_element?(v, "#formula-rule option", "Booked amount · EUR/month")
+    change_example(v, %{nodes: %{r1: %{choice: "field_1"}}})
+
+    change_example(v, %{cases: %{"0" => %{inputs: %{field_1: "20,000.25"}, expected: "60000.75"}}})
+
+    run_examples(v)
+    assert has_element?(v, "#formula-results", "EUR 60,000.75")
+    click(v, "[phx-click=save_metric_formula]")
+    assert has_element?(v, "#activation-review", "Booked amount")
+    assert has_element?(v, "#activation-review", "First activation")
   end
 end

@@ -11,6 +11,12 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.activate_metric_formula", :command, %{}),
+        entry("crm.save_metric_formula", :command, %{}),
+        entry("crm.find_metric_formula", :query, %{
+          metric_id: "268da95d-6536-47de-b596-989a9a59154f",
+          version: "1"
+        }),
         entry("crm.add_industry", :command, %{}),
         entry("crm.archive_industry", :command, %{}),
         entry("crm.move_industry", :command, %{}),

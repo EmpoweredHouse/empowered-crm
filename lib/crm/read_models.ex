@@ -126,6 +126,9 @@ defmodule Crm.ReadModels do
   @spec take(struct(), [atom()]) :: map()
   def take(struct, names), do: struct |> Map.from_struct() |> Map.take(names)
 
+  @doc "Decode a verified snapshot using its declared read model."
+  def snapshot(t, row, data), do: struct!(row, decode(t, data))
+
   defp decode(t, data) do
     {:ok, row} = Codec.decode(fields(t), data, values(t))
     row
