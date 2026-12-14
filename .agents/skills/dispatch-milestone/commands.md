@@ -137,8 +137,22 @@ only when unchanged. For a clean round state what was checked and that no fix wa
 For a failure record the proposed fix and open risk. In the next entry describe the actual
 delta and retest each finding on the new revision. Never reuse green results from the old SHA.
 
-Run `python3 -B scripts/dispatchctl.py impact` on the issue history ending with the proposed
-event. Append its `markdown` once to `log`, checking issue, stage, SHA and session on resume.
+Generate a standalone HTML artifact after each round in the lead checkout. Install the
+pinned renderer once using Node 22+ and `npm ci --prefix scripts --ignore-scripts`.
+Run `npm test --prefix scripts` to check the renderer. From the repository root use
+the issue history ending with the proposed event. Give each snapshot a fresh filename.
+
+```sh
+python3 -B scripts/dispatchctl.py impact --html .plans/GRO-53-review-2.html < .plans/issue.json
+```
+
+Open the file and check the diagram and evidence. It shows the latest review first
+and folds earlier reviews of this issue below it. A reference to a prior diagram opens
+Linear. The report otherwise works offline. Attach the sanitized file to the issue and
+link it from the milestone log. If HTML attachments are unavailable, deliver the file
+with the handoff and record that limitation. The CLI never uploads reports or overwrites
+existing files. Without `--html` it only returns the original JSON for Linear.
+Append its `markdown` once to `log`, checking issue, stage, SHA and session on resume.
 Verify the entry in Linear and link it from the issue before recording the transition.
 The CLI checks structure and revisions locally. The lead checks the diagram, risk, actual
 sessions and evidence. Recover older entries from verified evidence or pause that issue.

@@ -37,4 +37,5 @@ read-only sessions and all retry gates. Record sanitized first-response counts w
 
 Follow the guide's Review & Impact Log after every round, including failures and clean
 reviews. Challenge assumptions, use a separate red team for broad impact and append the
-verified `impact` entry to the milestone document before advancing. Link it at handoff.
+verified `impact` entry to the milestone document before advancing. Generate and check
+the standalone HTML report with `impact --html` for every round. Link it at handoff.

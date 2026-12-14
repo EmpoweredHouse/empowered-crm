@@ -263,7 +263,7 @@ A solo agent acts as lead. Link the issue in T3 with `link_issue` as well.
 
 ## Independent checks and scorecards
 
-Append the [Review & Impact Log](../.agents/skills/dispatch-milestone/commands.md#review--impact-log) after every contract and code review, including failures.
+Generate HTML and update the [Review & Impact Log](../.agents/skills/dispatch-milestone/commands.md#review--impact-log) after every contract and code review, including failures.
 The milestone dispatch event lists unique Growth IDs in `issues`. Each build, review
 and playtest event identifies its T3 run in `session`. Use a fresh, read-only Opus
 session for review and another for playtesting. Test the same SHA, including permission,

@@ -1,0 +1,6 @@
+{
+  "name": "crm-review-report",
+  "private": true,
+  "dependencies": {"beautiful-mermaid": "1.1.3"},
+  "scripts": {"test": "node --test review.test.mjs"}
+}

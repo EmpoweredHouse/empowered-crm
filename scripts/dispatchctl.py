@@ -225,9 +225,23 @@ def main():
     parser.add_argument("command", choices=["git", "preflight", "queue", "next", "authorize",
                                             "verify", "integrate", "resume", "evidence", "reuse",
                                             "brief", "impact", "startup"])
-    command = parser.parse_args().command
+    parser.add_argument("--html", type=Path, help="write a new standalone impact report")
+    args = parser.parse_args()
+    command = args.command
+    if args.html and (command != "impact" or args.html.suffix != ".html"):
+        parser.error("--html requires impact and a new .html file")
     try:
-        result = dispatch(command, {} if command == "git" else json.load(sys.stdin))
+        data = {} if command == "git" else json.load(sys.stdin)
+        result = dispatch(command, data)
+        if args.html:
+            renderer = Path(__file__).with_name("review.mjs")
+            try:
+                html = subprocess.check_output(["node", str(renderer)], input=json.dumps(data),
+                                               text=True, stderr=subprocess.PIPE, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                sys.exit("Report failed. Check Node, npm ci --prefix scripts and Mermaid syntax.")
+            with args.html.open("x", encoding="utf-8") as output:
+                output.write(html)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.CalledProcessError) as exc:
         # Only fixed diagnostics can be shown. Some factory exceptions contain input.
         reasons = {"stale evidence", "wrong or dirty checkout", "unapproved scope",
