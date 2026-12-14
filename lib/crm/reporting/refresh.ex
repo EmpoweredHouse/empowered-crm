@@ -14,6 +14,7 @@ defmodule Crm.Reporting.ClientImpl do
     request =
       Req.new(
         url: Crm.Reporting.Feed.source(),
+        headers: [{"cache-control", "no-cache"}],
         redirect: false,
         retry: false,
         raw: true,
@@ -53,11 +54,7 @@ defmodule Crm.Reporting.Refresh do
 
   @spec refresh(module()) :: :ok | {:error, atom()}
   def refresh(client) do
-    started = EhosContract.Clock.now()
-
-    with {:ok, body} <- client.fetch(),
-         {:ok, _} <- Crm.Reporting.Import.ingest(body, started),
-         do: :ok
+    with {:ok, _} <- Crm.Reporting.Import.fetch(client), do: :ok
   end
 
   def failed? do

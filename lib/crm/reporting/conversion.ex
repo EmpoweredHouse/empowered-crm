@@ -16,11 +16,22 @@ defmodule Crm.Reporting.Conversion do
   end
 
   @spec line(term(), binary(), map()) :: integer() | :incomplete
-  def line(%{amount_micros: n, currency_code: source}, target, quotes)
-      when is_integer(n) and n in (-@max - 1)..@max//1 do
+  def line(value, target, quotes) do
+    case compute(value, target, quotes) do
+      n when is_integer(n) -> n
+      _ -> :incomplete
+    end
+  end
+
+  @spec compute(term(), binary(), map()) ::
+          integer() | :missing_amount | :unsupported | :missing_quote | :overflow
+  def compute(%{amount_micros: n, currency_code: source}, target, quotes) when is_integer(n) do
     cond do
       target not in Crm.Reporting.Setting.codes() or source not in Crm.Reporting.Setting.codes() ->
-        :incomplete
+        :unsupported
+
+      n not in (-@max - 1)..@max//1 ->
+        :overflow
 
       source == target ->
         n
@@ -29,11 +40,11 @@ defmodule Crm.Reporting.Conversion do
         rounded(n * quotes[target], quotes[source])
 
       true ->
-        :incomplete
+        :missing_quote
     end
   end
 
-  def line(_, _, _), do: :incomplete
+  def compute(_, _, _), do: :missing_amount
 
   defp rounded(n, d) do
     q = div(abs(n), d)
@@ -43,19 +54,21 @@ defmodule Crm.Reporting.Conversion do
   end
 
   defp bounded(n) when n in (-@max - 1)..@max//1, do: n
-  defp bounded(_), do: :incomplete
-  def total([], _, _), do: :empty
+  defp bounded(_), do: :overflow
 
-  def total(lines, target, quotes) do
-    Enum.reduce_while(lines, 0, fn value, sum ->
-      case line(value, target, quotes) do
-        :incomplete -> {:halt, :incomplete}
-        n -> {:cont, sum + n}
+  def total(lines, target, quotes), do: lines |> Enum.map(&line(&1, target, quotes)) |> sum()
+
+  @spec sum([integer() | :incomplete]) :: integer() | :incomplete | :empty
+  def sum([]), do: :empty
+
+  def sum(lines) do
+    if :incomplete in lines do
+      :incomplete
+    else
+      case bounded(Enum.sum(lines)) do
+        :overflow -> :incomplete
+        n -> n
       end
-    end)
-    |> finish()
+    end
   end
-
-  defp finish(:incomplete), do: :incomplete
-  defp finish(sum), do: bounded(sum)
 end

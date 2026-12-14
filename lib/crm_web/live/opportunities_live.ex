@@ -162,10 +162,18 @@ defmodule CrmWeb.OpportunitiesLive do
   attr :company_options, :list, required: true
   attr :person_options, :list, required: true
 
+  attr :change, :string, default: nil
+
   def opportunity_form(assigns) do
     ~H"""
     <.form_panel title="New opportunity">
-      <.form for={@form} id="opportunity-form" phx-submit="add" class="grid gap-x-4 sm:grid-cols-2">
+      <.form
+        for={@form}
+        id="opportunity-form"
+        phx-change={@change}
+        phx-submit="add"
+        class="grid gap-x-4 sm:grid-cols-2"
+      >
         <.input field={@form[:name]} label="Name" />
         <.input
           field={@form[:stage]}

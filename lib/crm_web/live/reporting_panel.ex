@@ -71,7 +71,7 @@ defmodule CrmWeb.ReportingPanel do
           <span class="ml-3 text-sm">Revision {@status.revision}</span>
           <p class="mt-4">ECB publication · {@status.publication_date || "No table available"}</p>
           <p :if={@status.refresh_failed} role="status">
-            Refresh failed. Automatic retries are scheduled.
+            Refresh failed. Check again after the next scheduled refresh.
           </p>
           <p :if={@status.delayed && @status.publication_date} role="status">
             Publication delayed. Conversions still use the dated table above.

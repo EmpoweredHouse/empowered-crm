@@ -38,6 +38,8 @@ defmodule Crm.Reporting.Forecast do
       revision: status.revision,
       policy: 1,
       observation: status.observation_id,
+      delayed: status.delayed,
+      failed: status.refresh_failed,
       sources: refs
     }
 
@@ -63,14 +65,14 @@ defmodule Crm.Reporting.Forecast do
 
   @spec explain(EhosContract.Actor.t(), map()) :: {:ok, map()} | {:error, atom()}
   def explain(actor, %{policy: 1, sources: refs} = pin) do
-    with {:ok, rows, status} <- authorized(actor),
+    with {:ok, rows, _} <- authorized(actor),
          active = MapSet.new(rows, & &1.opportunity_id),
          true <- Enum.all?(Map.keys(refs), &MapSet.member?(active, &1)),
          %{policy_version: 1} = setting <- Status.historical(pin.revision),
          amounts = values(refs),
          true <- map_size(amounts) == map_size(refs),
          true <- is_nil(pin.observation) or not is_nil(Tables.get(pin.observation)) do
-      {:ok, calculate(pin, Map.merge(status, setting), amounts)}
+      {:ok, calculate(pin, setting, amounts)}
     else
       _ -> {:error, :unavailable}
     end
@@ -138,16 +140,24 @@ defmodule Crm.Reporting.Forecast do
     table = Tables.get(pin.observation)
     quotes = Conversion.quotes(table)
     target = status.currency_code
-    lines = Map.new(amounts, fn {id, value} -> {id, Conversion.line(value, target, quotes)} end)
+
+    computed =
+      Map.new(amounts, fn {id, value} -> {id, Conversion.compute(value, target, quotes)} end)
+
+    lines =
+      Map.new(computed, fn {id, value} ->
+        {id, if(is_integer(value), do: value, else: :incomplete)}
+      end)
 
     %{
       pin: pin,
       lines: lines,
+      issues: Map.reject(computed, fn {_, value} -> is_integer(value) end),
       currency: target,
       date: table && table.publication_date,
-      delayed: status.delayed,
-      failed: status.refresh_failed,
-      total: Conversion.total(Map.values(amounts), target, quotes)
+      delayed: Map.get(pin, :delayed),
+      failed: Map.get(pin, :failed),
+      total: Conversion.sum(Map.values(lines))
     }
   end
 end

@@ -12,7 +12,16 @@ supported currencies and corrections. Enter both amount and currency, or leave
 both blank. Pipeline cards keep the original amount. The board is a forecast.
 It confers no confirmation, activates no metric and counts no booked value.
 A missing amount or quote withholds the affected total. An unset choice
-withholds reporting totals. Same-currency lines require no table.
+withholds reporting totals. Blank amounts count as neither currencies nor
+conversions. Same-currency lines require no table. The board distinguishes
+missing amounts, missing rates, unsupported codes and out-of-range values.
+Only totals with a supported foreign amount show publication warnings.
+
+An open board rechecks grants and recalculates every 15 seconds and on
+reconnect. Losing reporting access removes totals. Losing pipeline access
+removes cards. A draft can recover while creation is still permitted.
+Historical explanations retain the delay and failure flags at calculation
+time and require current access to the underlying records.
 
 The [schedule](../config/config.exs) runs in UTC, with extra attempts around
 publication. The worker allows four attempts per job and twenty seconds per
@@ -26,17 +35,31 @@ The [calendar](../lib/crm/reporting/calendar.ex) assumes current EU summer time
 rules. Review it if those rules or TARGET closures change.
 
 If refresh fails, check the default queue, Oban attempts, proxy access, TLS,
-clock and ECB publication date. Check for feed format changes or a reverted
-correction. Keep the last good observation. Let the next job retry and use
-**Refresh status** to verify recovery. Escalate a superseded digest or a
-changed feed format for review. Never patch quotes, change prior events or
-combine publications. Only an accepted correction advances the pointer for
-the same date.
+clock and ECB publication date. Keep the last good observation. Let the next
+job retry and use **Refresh status** to verify recovery. Investigate repeated
+overlapping requests or a changed feed format. Never patch quotes, change
+prior events or combine publications. Only an accepted correction advances
+the pointer for the same date.
 
 For projection recovery, pause refreshes, rebuild both reporting read models
 through EHOS and verify their subscriptions are current. Compare the latest
 observation ID, date and digest to the recorded evidence and verify the setting
 revision before resuming. Replay never fetches rates. Preserve only server-side
-pins for subsequent pages and historical explanations. Reload after a changed
-input or grant. A removed source blocks explanation. See the [recovery and
+pins for subsequent pages and historical explanations. Restart pagination
+after a changed input or grant. A removed source blocks explanation. See the [recovery and
 credential tests](../test/crm/reporting_test.exs).
+
+## Decisions
+
+The [importer](../lib/crm/reporting/import.ex) registers a request before HTTP
+and asks caches to revalidate. A later request supersedes a slower one even
+across workers. Under the event store lock, a validated repeat advances the
+last accepted fetch time without appending an event. Failed requests leave
+the last valid table intact. Request coordination survives projection rebuilds.
+
+A digest identifies content. Using it alone for uniqueness would discard a
+valid return to 4.20 after 4.25. For the same publication date each correction
+uses the previous observation ID and the new digest for idempotency. The
+[migration](../priv/repo/migrations/20261214160000_order_ecb_fetches.exs)
+preserves existing observations and removes digest uniqueness. Once a digest
+recurs, restoring that constraint fails safely. Roll forward in that case.

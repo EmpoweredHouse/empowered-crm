@@ -96,7 +96,7 @@ defmodule Crm.ReportingTest do
     assert {:ok, :recorded} =
              Import.ingest(String.replace(@xml, "4.3000", "4.2"), DateTime.add(@now, 1))
 
-    assert {:error, :superseded} = Import.ingest(@xml, DateTime.add(@now, 2))
+    assert {:error, :superseded} = Import.ingest(@xml, @now)
     assert {:error, :superseded} = Import.ingest(String.replace(@xml, "4.3000", "4.1"), @now)
     assert Crm.Reporting.Tables.get(Status.current().observation_id).corrects_id == first
     assert Crm.Reporting.Tables.get(first) == table
@@ -284,5 +284,147 @@ defmodule Crm.ReportingTest do
 
     assert latest == Status.current()
     assert original == Tables.get(latest.observation_id)
+  end
+
+  test "a fresh reversal is a third observation, including after rebuild" do
+    alias Crm.Reporting.{Forecast, Tables}
+
+    actor =
+      EhosContract.Actor.credential("reader", [
+        @read,
+        "crm.list_opportunities",
+        "crm.find_opportunity"
+      ])
+
+    token = member("editor")
+
+    create(
+      token,
+      "crm.create_opportunity",
+      %{name: "Order", amount: money(80_000_000_000, "EUR")},
+      "opportunity_id"
+    )
+
+    accepted(command(token, @write, @choice, Ecto.UUID.generate()))
+    before = count()
+
+    [a, b, c] =
+      for {rate, offset} <- [{"4.20", 0}, {"4.25", 1}, {"4.200", 2}] do
+        body = String.replace(@xml, "4.3000", rate)
+        at = DateTime.add(@now, offset)
+        assert {:ok, :recorded} = Import.ingest(body, at)
+        assert {:ok, :duplicate} = Import.ingest(body, at)
+        {:ok, result} = Forecast.current(actor)
+        result.pin
+      end
+
+    assert {:error, :superseded} =
+             Import.ingest(String.replace(@xml, "4.3000", "4.25"), DateTime.add(@now, 1))
+
+    assert count() == before + 3
+    assert {:error, :restart} = Forecast.page(actor, a, 0)
+    EhosContract.Subscription.register!(Crm.Repo)
+
+    for model <- ["ecb_tables", "reporting_status"] do
+      key = "crm.reporting_currency:read_model:" <> model
+      assert :ok = EhosContract.Subscription.rebuild(Crm.Repo, key)
+      assert %{failing: []} = EhosContract.Testing.drain(only: [key])
+    end
+
+    assert Tables.get(c.observation).corrects_id == b.observation
+    assert Tables.get(b.observation).corrects_id == a.observation
+    assert Tables.get(a.observation).digest == Tables.get(c.observation).digest
+    assert {:ok, %{total: 336_000_000_000, pin: ^c}} = Forecast.current(actor)
+    assert {:ok, %{total: 340_000_000_000}} = Forecast.explain(actor, b)
+    assert {:ok, %{total: 336_000_000_000}} = Forecast.explain(actor, a)
+  end
+
+  test "a later validated duplicate also fences a slower request" do
+    alias Crm.Reporting.{FeedMock, Refresh}
+    assert {:ok, :recorded} = Import.ingest(@xml, @now)
+    original = Status.current()
+    parent = self()
+
+    Hammox.expect(FeedMock, :fetch, fn ->
+      send(parent, :started)
+
+      receive do
+        :finish -> {:ok, String.replace(@xml, "4.3000", "4.25")}
+      end
+    end)
+
+    slow =
+      Task.async(fn ->
+        EhosContract.Clock.at(DateTime.add(@now, 1), fn -> Refresh.refresh(FeedMock) end)
+      end)
+
+    assert_receive :started, 2000
+    assert {:ok, :duplicate} = Import.ingest(@xml, DateTime.add(@now, 2))
+    send(slow.pid, :finish)
+    assert {:error, :superseded} = Task.await(slow)
+    assert Status.current() == original
+
+    assert {:ok, :recorded} =
+             Import.ingest(String.replace(@xml, "4.3000", "4.25"), DateTime.add(@now, 3))
+  end
+
+  test "later job failures do not change the warnings on a historical calculation" do
+    alias Crm.Reporting.{Forecast, Refresh}
+
+    actor =
+      EhosContract.Actor.credential("reader", [
+        @read,
+        "crm.list_opportunities",
+        "crm.find_opportunity"
+      ])
+
+    accepted(command(member("editor"), @write, @choice, Ecto.UUID.generate()))
+    assert {:ok, :recorded} = Import.ingest(@xml, @now)
+    {:ok, result} = EhosContract.Clock.at(@now, fn -> Forecast.current(actor) end)
+
+    Crm.Repo.insert!(%Oban.Job{
+      worker: Oban.Worker.to_string(Refresh),
+      args: %{},
+      state: "discarded",
+      attempted_at: @now
+    })
+
+    assert {:ok, %{failed: true, delayed: true}} = Forecast.current(actor)
+    assert {:ok, %{failed: false, delayed: false}} = Forecast.explain(actor, result.pin)
+  end
+
+  test "request order beats host clock skew when the first response finishes last" do
+    alias Crm.Reporting.{FeedMock, Refresh, Tables}
+    parent = self()
+
+    Hammox.expect(FeedMock, :fetch, fn ->
+      send(parent, :started)
+
+      receive do
+        :finish -> {:ok, @xml}
+      end
+    end)
+
+    slow =
+      Task.async(fn ->
+        EhosContract.Clock.at(DateTime.add(@now, 10), fn -> Refresh.refresh(FeedMock) end)
+      end)
+
+    assert_receive :started, 2000
+    Hammox.expect(FeedMock, :fetch, fn -> {:ok, String.replace(@xml, "4.3000", "4.25")} end)
+    assert :ok = EhosContract.Clock.at(@now, fn -> Refresh.refresh(FeedMock) end)
+    send(slow.pid, :finish)
+    assert {:error, :superseded} = Task.await(slow)
+    assert Tables.get(Status.current().observation_id).canonical_quotes == "PLN=4.25,USD=1.075"
+  end
+
+  test "incomplete lines distinguish unsupported codes, absent quotes and overflow" do
+    assert Conversion.compute(money(1, "XYZ"), "PLN", %{}) == :unsupported
+    assert Conversion.compute(money(1, "EUR"), "PLN", %{"EUR" => 1}) == :missing_quote
+
+    assert Conversion.compute(money(9_223_372_036_854_775_807, "EUR"), "PLN", %{
+             "EUR" => 1,
+             "PLN" => 4
+           }) == :overflow
   end
 end

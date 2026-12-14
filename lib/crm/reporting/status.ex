@@ -86,7 +86,6 @@ defmodule Crm.Reporting.Tables do
   @moduledoc "Canonical evidence retained for replay."
   use Crm.Contracts.ReportingCurrency, read_model: :ecb_tables
   alias Crm.ReadModels
-  import Ecto.Query
 
   defp table,
     do: %ReadModels{
@@ -99,7 +98,6 @@ defmodule Crm.Reporting.Tables do
 
   def get(nil), do: nil
   def get(id), do: ReadModels.get(table(), id)
-  def seen?(digest), do: Crm.Repo.exists?(from t in "ecb_tables", where: t.digest == ^digest)
   @impl true
   def ecb_reference_rates_observed(e),
     do:
