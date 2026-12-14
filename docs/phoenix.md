@@ -765,8 +765,8 @@ about a customer.
 latest draft from the active version, effective date and switch. Each accepted
 change advances revision. A first activation leaves the switch off. A successor
 preserves the switch. Restore copies an archived definition to a new draft.
-Only reviewed manual drafts can activate. No formula runs and no value is
-inferred. The installation can configure either, both or neither of the company
+Only reviewed manual drafts can activate. Settings never evaluates a formula
+or infers a value. The installation can configure either, both or neither of the company
 money keys `abv` and `arr`. Customer annual revenue remains independent.
 
 The public catalogue pages enabled active definitions by stable ID, up to 100
@@ -793,3 +793,47 @@ withdraw a publication. Losing edit access leaves it blocked until rights return
 or erasure releases it. Metric administration grants no override. See the
 [API lifecycle tests](../test/crm_web/organization_metrics_test.exs) and
 [mixed column tests](../test/crm_web/live/metrics_test.exs).
+
+### Internal formula checks
+
+[Formula](../lib/crm/metrics/formula.ex) accepts the same JSON for human and
+assisted drafts. Its caller supplies a pinned calculation, fresh evidence and
+a current verified credential at each use. These are trusted internal inputs.
+Never accept a snapshot or actor from a request, reuse an earlier permission
+decision or serve a cached result. The evaluator cannot discover a revocation
+from stale evidence. It has no endpoint, live reads, writes or activation path.
+
+Pin the exact expression bytes and revision, evaluator version, metric ID,
+version, revision, explicit grants scope and unit, record identity, kind,
+lifecycle and explicit ISO date. The input map names only terminal fields
+and parameters. Each field belongs to that record and pins its definition,
+lifecycle, value revision and state. A parameter key identifies one immutable
+version with a source, year, unit and inclusive period. Supply each version
+under a distinct key so a newer benchmark cannot replace an older one.
+At EUR 500/day, 20 days/month and three months, the pinned result stays
+EUR 30,000 even if the next benchmark uses 22 days.
+
+The v1 envelope has `format` equal to `"v1"` and one `root`. A node contains
+`unit` and `value`, a single `ref` key, or `op` and ordered `args`.
+Only terminal references are allowed, so a formula cannot call itself or
+another formula. Duplicate keys, extra keys and unused inputs are refused.
+The root counts toward depth 16 and the 128 nodes. At most 16 KiB and 32
+distinct inputs are admitted. Each node reserves one type check and one
+execution step within the 256-step budget, including both arms of `if`.
+
+[Quantities](../lib/crm/metrics/formula/quantity.ex) use decimal strings
+with at most 38 digits and 12 decimal places, JSON booleans and signed
+64-bit integer strings for money in millionths. A 15% factor is the ratio
+`"0.15"`. Products and quotients must resolve to a supported dimension.
+Use a single currency throughout. Conversion and rounding belong outside
+this boundary. Reduced fractions retain at most 38 digits per component.
+EUR 20,000 divided by three cannot be returned as exact millionths.
+
+A missing grant, stale version, disabled or erased input makes the entire
+answer unavailable, including inputs in unselected branches. Reauthorize
+and rebuild evidence before retrying. After validation, only the selected
+branch runs. An independent calculation error such as division by zero
+takes precedence over an unknown value. Never entered and cleared values
+give unknown when needed. Confirmed zero remains zero. Refusals include no
+amount, source identity or breakdown. The [examples](../test/crm/metrics/formula_test.exs)
+exercise these rules against signed synthetic credentials.

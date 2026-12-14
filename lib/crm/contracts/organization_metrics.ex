@@ -20,6 +20,48 @@ defmodule Crm.Contracts.OrganizationMetrics do
   a pending draft in place of the active version. A compatible change retaining
   table support can activate even when a shared column references the metric.
 
+  Local formula evaluation is internal and synchronous. It uses authorized
+  snapshots only, reads no live records and saves no formula or result. It
+  exposes no endpoint and grants no access. All formula drafts, including
+  earlier versions, stay inactive. Only manual versions can activate.
+
+  Human and assisted drafts share one validator and a closed, versioned
+  expression format. Allow only typed literals, references, arithmetic,
+  comparisons, conditions, minimum and maximum. Reject unknown or duplicate
+  keys, invalid references, cycles and unsupported operations. Limit each
+  expression to 16 KiB, 128 nodes, depth 16 and 32 distinct inputs, and each
+  evaluation to 256 steps. Bound precision and intermediate size before
+  costly operations. Never run supplied code, call a network or model, read
+  the clock or supply implicit defaults.
+
+  Bind each calculation to immutable versions of the expression, evaluator,
+  metric and source definitions, the input value revisions, an explicit date
+  and versioned parameters with unit, year, source and effective period.
+  Refuse missing or conflicting required parameter versions. A new benchmark
+  cannot change the result for the same authorized versions and inputs.
+
+  Type-check and authorize every branch before evaluating only the selected
+  branch. Before each use recheck metric scope and grants, unrestricted list
+  and find for the record kind, applicable field lookup and value grants,
+  lifecycle, versions and erasure for every input. If access or validity
+  cannot be confirmed, return unavailable without a result, breakdown or
+  source identity. Discard stale results and retry only after fresh
+  authorization. Diagnostics omit source values and hidden identifiers.
+
+  Use exact decimal arithmetic with explicit units and integer millionths
+  for money. A percentage is a ratio (15% is 0.15, so 15% of EUR 20,000 is
+  EUR 3,000). Comparisons, sums, differences, minimum and maximum require
+  compatible units. Products and quotients must respect dimensions. Reject
+  invalid units, money times money, mixed currencies and implicit conversion.
+  Currency conversion and its rounding occur separately before evaluation
+  and require explicit versioned inputs. Reject overflow and any final amount
+  that cannot be expressed exactly in millionths.
+
+  At EUR 20,000 per month, three months yield EUR 60,000 and confirmed zero
+  months yield EUR 0. An authorized but never entered or cleared value needed
+  by the calculation yields unknown. Division by zero is a calculation error.
+  Unknown, unavailable and error never yield an amount.
+
   Shared Companies table columns require find_metric, directory and view grants.
   Seal only the stable ID. No private copy, label, filter, sort or formula in the
   reference. Values remain unavailable without an authorized source. On disable
