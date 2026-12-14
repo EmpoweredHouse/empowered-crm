@@ -19,7 +19,9 @@ Only totals with a supported foreign amount show publication warnings.
 
 An open board rechecks grants and recalculates every 15 seconds and on
 reconnect. Losing reporting access removes totals. Losing pipeline access
-removes cards. A draft can recover while creation is still permitted.
+removes cards. On reconnect, the board restores a draft only for its
+original editor with current create access. Both the board and table check
+the editor again on save and discard the form if the editor changed.
 Historical explanations retain the delay and failure flags at calculation
 time and require current access to the underlying records.
 

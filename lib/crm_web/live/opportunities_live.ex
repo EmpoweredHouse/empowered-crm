@@ -10,6 +10,7 @@ defmodule CrmWeb.OpportunitiesLive do
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.{Labels, Records}
 
+  @editor_salt "opportunity form editor"
   @sorts ~w(name amount stage close company added)
 
   @impl true
@@ -94,17 +95,16 @@ defmodule CrmWeb.OpportunitiesLive do
   def handle_event("toggle_add", _params, socket),
     do: {:noreply, assign(socket, adding: !socket.assigns.adding, form: blank_form())}
 
-  def handle_event("add", %{"opportunity" => params}, socket) do
-    case ContractCall.command(socket, "crm.create_opportunity", input(params, socket)) do
+  def handle_event("add", event, socket) do
+    case create(socket, event) do
       {:ok, receipt} ->
         {:noreply,
          socket
          |> put_flash(:info, "Opportunity created")
          |> push_navigate(to: ~p"/opportunities/#{receipt.identity.opportunity_id}")}
 
-      {:error, message} ->
-        {:noreply,
-         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :opportunity))}
+      {:error, socket} ->
+        {:noreply, socket}
     end
   end
 
@@ -122,8 +122,52 @@ defmodule CrmWeb.OpportunitiesLive do
     end
   end
 
-  @doc "A new opportunity's command, from the form's `params`."
-  def input(params, socket) do
+  @doc "Checks the original editor against both the mounted page and the current grant."
+  @spec editor(Phoenix.LiveView.Socket.t(), map()) ::
+          {:ok, EhosContract.Actor.t()} | {:error, Phoenix.LiveView.Socket.t()}
+  def editor(socket, event) do
+    subject = socket.assigns.actor.subject
+
+    with {:ok, actor} <- ContractCall.actor(socket),
+         true <- actor.subject == subject and socket.assigns.navigation.can_create?,
+         true <- ContractCall.can?(actor, "crm.create_opportunity"),
+         token when is_binary(token) <- event["editor"],
+         {:ok, ^subject} <- Phoenix.Token.decrypt(socket, @editor_salt, token, max_age: :infinity) do
+      {:ok, actor}
+    else
+      {:error, reason} when reason in [:ehos_unavailable, :renewal_busy] ->
+        {:error,
+         put_flash(socket, :error, ContractCall.message("crm.create_opportunity", reason))}
+
+      _ ->
+        {:error,
+         socket
+         |> assign(adding: false, form: blank_form())
+         |> put_flash(:error, "This opportunity form is no longer available.")}
+    end
+  end
+
+  @doc "Creates an opportunity as the editor checked for this submission."
+  @spec create(Phoenix.LiveView.Socket.t(), map()) ::
+          {:ok, EhosContract.Receipt.t()} | {:error, Phoenix.LiveView.Socket.t()}
+  def create(socket, %{"opportunity" => params} = event) do
+    with {:ok, actor} <- editor(socket, event) do
+      submit(socket, actor, params)
+    end
+  end
+
+  defp submit(socket, actor, params) do
+    case ContractCall.command(actor, "crm.create_opportunity", input(params, actor)) do
+      {:ok, receipt} ->
+        {:ok, receipt}
+
+      {:error, message} ->
+        {:error,
+         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :opportunity))}
+    end
+  end
+
+  defp input(params, actor) do
     %{
       name: Records.blank(params["name"]),
       amount: Records.money(params["amount"], params["currency"]),
@@ -131,7 +175,7 @@ defmodule CrmWeb.OpportunitiesLive do
       stage: Labels.parse(:opportunity_stage, params["stage"]),
       company_id: Records.blank(params["company_id"]),
       point_of_contact_id: Records.blank(params["point_of_contact_id"]),
-      owner_id: if(params["mine"] == "true", do: socket.assigns.actor.subject)
+      owner_id: if(params["mine"] == "true", do: actor.subject)
     }
   end
 
@@ -157,11 +201,14 @@ defmodule CrmWeb.OpportunitiesLive do
     if query == "", do: ~p"/opportunities", else: "/opportunities?" <> query
   end
 
+  defp editor_marker(subject), do: Phoenix.Token.encrypt(CrmWeb.Endpoint, @editor_salt, subject)
+
   @doc "The form that creates an opportunity, here and on the board."
   attr :form, :any, required: true
   attr :company_options, :list, required: true
   attr :person_options, :list, required: true
 
+  attr :editor, :string, required: true
   attr :change, :string, default: nil
 
   def opportunity_form(assigns) do
@@ -174,6 +221,11 @@ defmodule CrmWeb.OpportunitiesLive do
         phx-submit="add"
         class="grid gap-x-4 sm:grid-cols-2"
       >
+        <input
+          type="hidden"
+          name="editor"
+          value={editor_marker(@editor)}
+        />
         <.input field={@form[:name]} label="Name" />
         <.input
           field={@form[:stage]}
@@ -269,6 +321,7 @@ defmodule CrmWeb.OpportunitiesLive do
 
       <.opportunity_form
         :if={@adding}
+        editor={@actor.subject}
         form={@form}
         company_options={@company_options}
         person_options={@person_options}

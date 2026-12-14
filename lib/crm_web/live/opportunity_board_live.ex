@@ -141,10 +141,16 @@ defmodule CrmWeb.OpportunityBoardLive do
   defp join(parts), do: parts |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
 
   @impl true
-  def handle_event("draft", %{"opportunity" => params}, socket) do
-    if socket.assigns.navigation.can_create?,
-      do: {:noreply, assign(socket, adding: true, form: to_form(params, as: :opportunity))},
-      else: {:noreply, socket}
+  def handle_event("draft", %{"opportunity" => params} = event, socket) do
+    socket = assign(socket, :reconnecting, false)
+
+    case OpportunitiesLive.editor(socket, event) do
+      {:ok, _actor} ->
+        {:noreply, assign(socket, adding: true, form: to_form(params, as: :opportunity))}
+
+      {:error, socket} ->
+        {:noreply, socket}
+    end
   end
 
   def handle_event("move", %{"opportunity_id" => id, "stage" => stage}, socket) do
@@ -168,12 +174,8 @@ defmodule CrmWeb.OpportunityBoardLive do
       {:noreply,
        assign(socket, adding: !socket.assigns.adding, form: OpportunitiesLive.blank_form())}
 
-  def handle_event("add", %{"opportunity" => params}, socket) do
-    case ContractCall.command(
-           socket,
-           "crm.create_opportunity",
-           OpportunitiesLive.input(params, socket)
-         ) do
+  def handle_event("add", event, socket) do
+    case OpportunitiesLive.create(socket, event) do
       {:ok, _receipt} ->
         {:noreply,
          socket
@@ -181,9 +183,8 @@ defmodule CrmWeb.OpportunityBoardLive do
          |> assign(adding: false, form: OpportunitiesLive.blank_form())
          |> load()}
 
-      {:error, message} ->
-        {:noreply,
-         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :opportunity))}
+      {:error, socket} ->
+        {:noreply, socket}
     end
   end
 
@@ -239,6 +240,7 @@ defmodule CrmWeb.OpportunityBoardLive do
       </form>
       <OpportunitiesLive.opportunity_form
         :if={@adding}
+        editor={@actor.subject}
         change="draft"
         form={@form}
         company_options={@company_options}

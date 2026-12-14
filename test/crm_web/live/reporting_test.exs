@@ -57,9 +57,15 @@ defmodule CrmWeb.ReportingTest do
       {:ok, view, _} = live(signed_in(conn), path)
       render_hook(view, "toggle_add", %{})
       params = %{"name" => "Example", key => "40", "currency" => ""}
-      assert render_hook(view, "add", %{kind => params}) =~ "three-letter currency"
 
-      assert render_hook(view, "add", %{kind => %{params | key => "broken", "currency" => "PLN"}}) =~
+      assert render_submit(form(view, "##{kind}-form", %{kind => params})) =~
+               "three-letter currency"
+
+      assert render_submit(
+               form(view, "##{kind}-form", %{
+                 kind => %{params | key => "broken", "currency" => "PLN"}
+               })
+             ) =~
                "three-letter currency"
     end
   end
