@@ -190,6 +190,7 @@ defmodule Crm.Domain do
   relation(:anticorruption_layer, upstream: :calendar_provider, downstream: :communication)
 
   relation(:anticorruption_layer, upstream: :ecb_feed, downstream: :directory)
+  relation(:anticorruption_layer, upstream: :formula_drafting, downstream: :directory)
 
   actor(:industry_administrator, :human, "Industry administrator", context: :directory)
   actor(:reporting_admin, :human, "Organization reporting administrator", context: :directory)
@@ -233,6 +234,12 @@ defmodule Crm.Domain do
     direction: :inbound,
     unavailable_looks_like:
       "Refresh fails. The last valid dated table remains in use with a warning when overdue"
+  )
+
+  external(:formula_drafting, "Metric formula drafting service",
+    direction: :bidirectional,
+    unavailable_looks_like:
+      "Formula suggestions are unavailable. Manual editing and active calculations continue"
   )
 
   external(:mailbox, "Mailbox provider (Google, Microsoft)",
