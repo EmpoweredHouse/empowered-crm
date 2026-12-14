@@ -16,6 +16,16 @@ defmodule Crm.Supplier do
   alias Crm.ReadModels
 
   @impl true
+  def supply(_, %{name: :define_metric, given: c}),
+    do: {:ok, %{key_available: Crm.Metrics.available?(c.definition)}}
+
+  def supply(_, %{name: :set_metric_enabled, given: %{enabled: false}}),
+    do: {:ok, %{reference: :unverifiable}}
+
+  def supply(_, %{name: action, given: c})
+      when action in [:activate_manual_metric, :set_metric_enabled],
+      do: {:ok, %{reference: Crm.Metrics.reference(c.metric_id)}}
+
   def supply(_, %{name: name, given: c})
       when name in [:define_custom_field, :revise_custom_field],
       do: {:ok, Crm.CustomFields.reservations(c)}

@@ -852,6 +852,137 @@
         stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}]
       ]
     },
+    "crm.organization_metrics.definition_created" => %{
+      1 => [
+        active_version: [type: :integer, optional: true],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date, optional: true],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.draft_revised" => %{
+      1 => [
+        active_version: [type: :integer, optional: true],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date, optional: true],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.enablement_changed" => %{
+      1 => [
+        active_version: [type: :integer],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.manual_version_activated" => %{
+      1 => [
+        active_version: [type: :integer],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.version_restored" => %{
+      1 => [
+        active_version: [type: :integer, optional: true],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date, optional: true],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        source_version: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
     "crm.people.added" => %{
       1 => [
         company_id: [type: :id, optional: true],

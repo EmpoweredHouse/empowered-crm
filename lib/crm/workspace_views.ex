@@ -61,14 +61,16 @@ defmodule Crm.WorkspaceViews do
 
   @doc "Under the append lock, reconcile every live stream with its sealed current revision."
   @spec clear?(String.t()) :: boolean()
-  def clear?(id) do
+  def clear?(id), do: reference("custom:" <> id) == :clear
+
+  def reference(column) do
     behind =
       from s in EhosContract.SubscriptionRecord,
         where:
           s.name == "crm.workspace_directory_views:read_model:workspace_views" and
             s.status != "running"
 
-    not repo().exists?(behind) and complete?(id)
+    if repo().exists?(behind), do: :unverifiable, else: complete?(column)
   end
 
   defp complete?(id) do
@@ -103,12 +105,12 @@ defmodule Crm.WorkspaceViews do
           do: {e["workspace_view_id"], {e["author_id"], e["kind"], e["revision"]}}
 
     actual = Map.new(rows, &{&1.workspace_view_id, {&1.author_id, &1.kind, &1.revision}})
-    expected == actual and unreferenced?(rows, id)
+    if expected == actual, do: references(rows, id), else: :unverifiable
   end
 
-  defp unreferenced?(rows, id) do
+  defp references(rows, column) do
     Enum.chunk_every(rows, 100)
-    |> Enum.all?(fn batch ->
+    |> Enum.reduce_while(:clear, fn batch, status ->
       keys =
         Personal.for_reading(
           repo(),
@@ -117,16 +119,19 @@ defmodule Crm.WorkspaceViews do
 
       open = Personal.opener(keys, @context)
 
-      Enum.all?(batch, fn row ->
-        with {:ok, json} <- unseal(row, open), true <- Definition.safe?(json) do
-          ("custom:" <> id) not in Jason.decode!(json)["columns"]
-        else
-          _ -> false
-        end
-      end)
+      result =
+        Enum.reduce_while(batch, status, fn row, acc ->
+          with {:ok, json} <- unseal(row, open), true <- Definition.safe?(json) do
+            {:cont, if(column in Jason.decode!(json)["columns"], do: :referenced, else: acc)}
+          else
+            _ -> {:halt, :unverifiable}
+          end
+        end)
+
+      if result == :unverifiable, do: {:halt, result}, else: {:cont, result}
     end)
   rescue
-    _ -> false
+    _ -> :unverifiable
   end
 
   defp current do

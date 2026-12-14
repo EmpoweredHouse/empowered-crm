@@ -68,6 +68,11 @@ defmodule Crm.WorkspaceViews.Definition do
 
   def valid?(_, _), do: false
 
+  defp column?("metric:" <> id, %{actor: actor, kind: :company}),
+    do: Crm.Metrics.table?(actor, id)
+
+  defp column?("metric:" <> id, @known), do: Crm.CustomFields.Rules.id?(id)
+
   defp column?("custom:" <> id, %{actor: actor, kind: kind}),
     do: Crm.CustomFields.active?(actor, kind, id)
 

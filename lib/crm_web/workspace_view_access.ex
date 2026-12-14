@@ -13,7 +13,7 @@ defmodule CrmWeb.WorkspaceViewAccess do
   def call(%{method: "GET", path_info: [api, queries, action]} = conn, _) do
     case Enum.map([api, queries, action], &URI.decode/1) do
       ["api", "queries", name]
-      when name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
+      when name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_metrics crm.find_metric crm.metric_dependencies crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
         conn |> EhosContract.Auth.Plug.call([]) |> authorize(name)
 
       _ ->
@@ -24,7 +24,7 @@ defmodule CrmWeb.WorkspaceViewAccess do
   def call(%{method: "POST", path_info: [api, commands, action]} = conn, _) do
     case Enum.map([api, commands, action], &URI.decode/1) do
       ["api", "commands", name]
-      when name in ~w(crm.define_custom_field crm.revise_custom_field crm.archive_custom_field) ->
+      when name in ~w(crm.define_metric crm.revise_metric crm.activate_manual_metric crm.set_metric_enabled crm.restore_metric_version crm.define_custom_field crm.revise_custom_field crm.archive_custom_field) ->
         register_before_send(conn, &check_duplicate(&1, name))
 
       _ ->
@@ -37,7 +37,9 @@ defmodule CrmWeb.WorkspaceViewAccess do
   # EHOS keys identify the original receipt even when the caller changes the body.
   defp check_duplicate(%{status: 200} = conn, name) do
     with {:ok, %{"duplicate" => true, "command_id" => id}} <- Jason.decode(conn.resp_body),
-         false <- Crm.CustomFields.matches?(id, name, conn.body_params) do
+         module =
+           if(String.ends_with?(name, "custom_field"), do: Crm.CustomFields, else: Crm.Metrics),
+         false <- module.matches?(id, name, conn.body_params) do
       %{conn | status: 409, resp_body: Jason.encode!(%{error: "idempotency_key_reused"})}
     else
       _ -> conn
@@ -53,6 +55,21 @@ defmodule CrmWeb.WorkspaceViewAccess do
     params = conn.query_params
 
     cond do
+      name in ~w(crm.list_metrics crm.find_metric crm.metric_dependencies) ->
+        cond do
+          not Crm.Metrics.permits?(actor, name) ->
+            deny(conn)
+
+          conn.private[:ambiguous_workspace_params] ->
+            respond(conn, 422, %{error: "ambiguous_parameters"})
+
+          Crm.Metrics.access?(actor, name, params) ->
+            conn
+
+          true ->
+            deny(conn)
+        end
+
       name in ~w(crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
         fields(conn, actor, name, params)
 

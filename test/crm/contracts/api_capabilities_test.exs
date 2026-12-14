@@ -11,6 +11,14 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.activate_manual_metric", :command, %{}),
+        entry("crm.define_metric", :command, %{}),
+        entry("crm.restore_metric_version", :command, %{}),
+        entry("crm.revise_metric", :command, %{}),
+        entry("crm.set_metric_enabled", :command, %{}),
+        entry("crm.find_metric", :query, %{metric_id: "metric-1"}),
+        entry("crm.list_metrics", :query, %{page: "1", page_size: "25", record_kind: "company"}),
+        entry("crm.metric_dependencies", :query, %{metric_id: "metric-1"}),
         entry("crm.archive_custom_field", :command, %{}),
         entry("crm.define_custom_field", :command, %{}),
         entry("crm.revise_custom_field", :command, %{}),

@@ -86,6 +86,7 @@ defmodule CrmWeb.Live.DirectoryList do
          true <- WorkspaceDirectory.current?(a, c),
          {:ok, custom} <- WorkspaceDirectory.columns(a, c),
          {:ok, page} <- Directory.load(a.session, actor, c),
+         {:ok, ^custom} <- WorkspaceDirectory.columns(a, c),
          true <- WorkspaceDirectory.current?(a, c),
          true <- SavedDirectory.current?(a) do
       socket
@@ -273,7 +274,8 @@ defmodule CrmWeb.Live.DirectoryList do
 
     (not Map.has_key?(params, "view") or
        Directory.resolve(a.session, actor, a.kind, params) == {:ok, a.controls}) and
-      Directory.options(a.kind, actor) == a.opts and WorkspaceDirectory.current?(a, a.controls)
+      Directory.options(a.kind, actor) == a.opts and WorkspaceDirectory.current?(a, a.controls) and
+      WorkspaceDirectory.columns(a, a.controls) == {:ok, a.custom_columns}
   end
 
   defp dispatch("workspace:" <> action, params, socket) do

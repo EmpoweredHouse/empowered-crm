@@ -17,6 +17,7 @@ defmodule CrmWeb.DirectoryComponents do
 
     columns =
       Enum.map_join(d["columns"], ", ", fn
+        "metric:" <> _ = key -> Map.fetch!(labels, key)
         "custom:" <> id -> Map.fetch!(labels, id)
         key -> Controls.label(key)
       end)
@@ -109,7 +110,8 @@ defmodule CrmWeb.DirectoryComponents do
         </div>
         <div
           :if={
-            (@shared.pinned != [] || @shared.fields != [] || @shared.cursor != "start") &&
+            (@shared.pinned != [] || @shared.fields != [] || @shared.cursor != "start" ||
+               @shared.next_cursor) &&
               (@shared.publish || @shared.revise) &&
               !@paused
           }

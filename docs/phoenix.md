@@ -716,3 +716,44 @@ with `start`, and returns at most 100 definitions. The requested query and unres
 list and find grants for the kind are independent of administration. Historical access
 uses today's grants. See [field settings](#field-settings) and
 [shared dependencies](operations.md#shared-field-dependencies).
+
+## Organization metrics
+
+[Settings](../lib/crm_web/live/metrics_panel.ex) opens with `section=metrics`.
+It requires an explicit administration action, both metric reads and unrestricted
+list and find for the selected record kind. Each button requires its own grant.
+The dependency read is separate. A missing grant hides the control. After a
+session change, reopen Settings with current grants and inspect the revision
+before repeating an uncertain submission. Names, abbreviations and meanings
+are permanent business configuration. Never include people, secrets or evidence
+about a customer.
+
+[Metric policy](../lib/crm/contracts/organization_metrics.ex) separates the
+latest draft from the active version, effective date and switch. Each accepted
+change advances revision. A first activation leaves the switch off. A successor
+preserves the switch. Restore copies an archived definition to a new draft.
+Only reviewed manual drafts can activate. No formula runs and no value is
+inferred. The installation can configure either, both or neither of the company
+money keys `abv` and `arr`. Customer annual revenue remains independent.
+
+The public catalogue pages enabled active definitions by stable ID, up to 100
+per page. A versioned Settings lookup checks current metric and record grants
+even for archived versions. Only the explicit grants scope is supported. There
+are no authorized input sources yet. Shared Companies columns use the active
+label, require current view, directory and metric lookup grants and show
+Unavailable. Their sealed definition holds only `metric:<uuid>`. This namespace
+is distinct from custom fields even for identical UUIDs. No metric becomes a
+private preference, sort key, filter or stored result. Reconnect and confirmation
+check the reviewed labels and active versions again.
+
+Under the append lock, [reference checks](../lib/crm/workspace_views.ex)
+reconcile current publications with their streams, erasures and sealed revisions.
+A reference blocks removal of table support. A lagging, incomplete or unreadable
+source blocks activation and re-enablement even for a compatible definition.
+Both appear as blocked without disclosing publication details. Disable always
+remains possible. Revalidation pauses affected views and clears results.
+A disabled metric keeps its references. An authorized author can replace or
+withdraw a publication. Losing edit access leaves it blocked until rights return
+or erasure releases it. Metric administration grants no override. See the
+[API lifecycle tests](../test/crm_web/organization_metrics_test.exs) and
+[mixed column tests](../test/crm_web/live/metrics_test.exs).

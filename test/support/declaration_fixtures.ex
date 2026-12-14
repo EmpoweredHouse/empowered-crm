@@ -299,6 +299,195 @@ defmodule Crm.DeclarationFixtures do
     }
   end
 
+  def requests("define_metric", _) do
+    a = metric_seed(%{})
+    p = metric_input(%{})
+    invalid = %{p | definition: %{p.definition | output_type: "percent"}}
+
+    %{
+      success: p,
+      rejection: invalid,
+      refusals: %{
+        "unique_metric_key" => %{p | definition: a.definition},
+        "valid_metric_definition" => invalid,
+        "permitted_metric_scope" => %{p | definition: %{p.definition | read_scope: "everyone"}}
+      }
+    }
+  end
+
+  def requests("revise_metric", _) do
+    a = metric_seed(%{})
+    p = Map.put(a, :expected_revision, 1)
+    stale = %{p | expected_revision: 2}
+
+    %{
+      success: p,
+      rejection: stale,
+      refusals: %{
+        "immutable_metric_identity" => %{p | definition: %{p.definition | key: "another"}},
+        "current_metric_revision" => stale,
+        "compatible_metric_revision" => %{p | definition: %{p.definition | output_type: "number"}}
+      }
+    }
+  end
+
+  def requests("activate_manual_metric", token) do
+    p = activation(metric_seed(%{}), 1, 1)
+    formula = activation(metric_seed(%{mode: "formula"}), 1, 1)
+    a = enabled_metric(%{})
+    publish_metric(token, a)
+
+    metric_command("revise_metric", %{
+      metric_id: a.metric_id,
+      expected_revision: 3,
+      definition: %{a.definition | surfaces: ["detail"]}
+    })
+
+    %{
+      success: p,
+      rejection: formula,
+      refusals: %{
+        "manual_metric_only" => formula,
+        "resolved_metric_dependencies" => activation(a, 4, 2)
+      }
+    }
+  end
+
+  def requests("set_metric_enabled", _) do
+    a = metric_seed(%{})
+    metric_command("activate_manual_metric", activation(a, 1, 1))
+    invalid = switch(metric_seed(%{}), 1)
+
+    %{
+      success: switch(a, 2),
+      rejection: invalid,
+      refusals: %{"activatable_metric_version" => invalid}
+    }
+  end
+
+  def requests("restore_metric_version", _) do
+    a = enabled_metric(%{})
+    metric_command("revise_metric", Map.put(a, :expected_revision, 3))
+    metric_command("activate_manual_metric", activation(a, 4, 2))
+    p = %{metric_id: a.metric_id, expected_revision: 5, source_version: 1}
+    invalid = %{p | source_version: 2}
+    %{success: p, rejection: invalid, refusals: %{"restorable_metric_version" => invalid}}
+  end
+
+  def requests("list_metrics", _) do
+    enabled_metric(%{})
+    metric_seed(%{record_kind: "opportunity"})
+    rows = for _ <- 1..2, do: metric_expected(enabled_metric(%{record_kind: "opportunity"}))
+
+    %{
+      success: %{record_kind: "opportunity", page: 1, page_size: 50},
+      expected: rows,
+      read_grants: ~w(crm.list_opportunities crm.find_opportunity)
+    }
+  end
+
+  def requests("find_metric", _) do
+    a = enabled_metric(%{})
+
+    %{
+      success: %{metric_id: a.metric_id, version: 1},
+      expected: metric_expected(a),
+      read_grants: ~w(crm.list_companies crm.find_company)
+    }
+  end
+
+  def requests("metric_dependencies", token) do
+    a = enabled_metric(%{})
+    publish_metric(token, a)
+
+    %{
+      success: %{metric_id: a.metric_id},
+      expected: %{"metric_id" => a.metric_id, "status" => "blocked"}
+    }
+  end
+
+  defp metric_expected(a),
+    do: %{
+      "metric_id" => a.metric_id,
+      "version" => 1,
+      "enabled" => true,
+      "active_version" => 1,
+      "revision" => 3,
+      "effective_date" => "2026-12-01"
+    }
+
+  defp metric_input(overrides) do
+    id = Ecto.UUID.generate()
+
+    d = %{
+      key: "bookings_" <> String.replace(id, "-", ""),
+      name: "Bookings",
+      abbreviation: "BKG",
+      meaning: "Confirmed orders",
+      record_kind: "company",
+      output_type: "money",
+      aggregation: "sum",
+      mode: "manual",
+      read_scope: "explicit_grants",
+      surfaces: ["table", "detail"]
+    }
+
+    %{metric_id: id, definition: Map.merge(d, overrides)}
+  end
+
+  defp metric_seed(overrides) do
+    p = metric_input(overrides)
+    token = EhosContract.Auth.Testing.credential("metric-manager", ["crm.define_metric"])
+    id = create(token, "crm.define_metric", p, "metric_id")
+    %{p | metric_id: id}
+  end
+
+  defp activation(a, r, v),
+    do: %{
+      metric_id: a.metric_id,
+      expected_revision: r,
+      version: v,
+      confirmed: true,
+      effective_date: "2026-12-01"
+    }
+
+  defp switch(a, r), do: %{metric_id: a.metric_id, expected_revision: r, enabled: true}
+
+  defp metric_command(name, p) do
+    action = "crm." <> name
+    token = EhosContract.Auth.Testing.credential("metric-manager", [action])
+    accepted(command(token, action, p, Ecto.UUID.generate()))
+  end
+
+  defp enabled_metric(overrides) do
+    a = metric_seed(overrides)
+    metric_command("activate_manual_metric", activation(a, 1, 1))
+    metric_command("set_metric_enabled", switch(a, 2))
+    a
+  end
+
+  defp publish_metric(token, a) do
+    json =
+      Jason.encode!(%{
+        "version" => 1,
+        "columns" => ["name", "metric:" <> a.metric_id],
+        "sort" => "name",
+        "dir" => "asc",
+        "filter" => nil
+      })
+
+    id =
+      create(
+        token,
+        "crm.publish_workspace_view",
+        %{kind: "company", definition: json},
+        "workspace_view_id"
+      )
+
+    %{"definition" => ^json} =
+      row(query(token, "crm.find_workspace_view", %{workspace_view_id: id}))
+  end
+
   defp choices(n),
     do: Jason.encode!(%{options: for(i <- 1..n, do: %{id: "option_#{i}", label: "Group #{i}"})})
 
