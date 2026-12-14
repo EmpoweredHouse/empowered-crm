@@ -189,6 +189,27 @@ defmodule CrmWeb.BookingsLiveTest do
     assert has_element?(v, "#order-accept", "1.2340 EUR")
   end
 
+  test "a qualification change keeps both lines until fresh review", %{conn: conn} do
+    {v, company, _} = open_order(conn)
+    add_project(v)
+    v |> form("#order-review") |> render_submit()
+
+    given("crm.set_company_icp", %{
+      company_id: company,
+      icp: false,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0
+    })
+
+    before = events()
+    v |> form("#order-accept", confirmed: "yes") |> render_submit()
+    recover(v)
+    assert events() == before
+    v |> form("#order-review") |> render_submit()
+    save(v)
+    assert events() == before + 1
+  end
+
   test "a company rename keeps both lines until fresh review", %{conn: conn} do
     {v, company, _} = open_order(conn)
     add_project(v)

@@ -25,6 +25,9 @@ defmodule CrmWeb.DirectoryControls do
 
   @type t :: %__MODULE__{}
   @labels %{
+    "icp" => "ICP",
+    "employee_count" => "Employees",
+    "industry_id" => "Industry",
     "domain" => "Domain",
     "owner" => "Account owner",
     "added" => "Added",
@@ -64,6 +67,8 @@ defmodule CrmWeb.DirectoryControls do
   def operators(field), do: operators_for(to_string(type(field)))
 
   @spec operators_for(String.t()) :: [String.t()]
+  def operators_for("count"), do: ~w(eq gt gte lt lte unknown)
+  def operators_for(t) when t in ["boolean", "choice"], do: ~w(eq unknown)
   def operators_for("money"), do: ~w(eq gt gte lt lte unknown)
   def operators_for("text"), do: ~w(contains eq unknown)
   def operators_for("identifier"), do: ~w(eq unknown)
@@ -153,7 +158,7 @@ defmodule CrmWeb.DirectoryControls do
 
   @spec query(t(), map()) :: {:ok, map()} | :invalid
   def query(c, opts) do
-    catalogue = %{c.kind => Map.new(opts.fields, &{&1, type(&1)})}
+    catalogue = %{c.kind => Map.new(opts.fields, &{&1, filter_type(&1, opts)})}
 
     params = %{
       page: c.page,
@@ -192,7 +197,12 @@ defmodule CrmWeb.DirectoryControls do
 
   def layout_allowed?(_, _), do: false
 
-  @spec type(String.t()) :: :money | :identifier | :text | :removed
+  defp filter_type("industry_id", opts), do: {:choice, Enum.map(opts.industries, &elem(&1, 1))}
+  defp filter_type(field, _), do: type(field)
+  @spec type(String.t()) :: atom()
+  def type("icp"), do: :boolean
+  def type("employee_count"), do: :count
+  def type("industry_id"), do: :choice
   def type("annual_revenue"), do: :money
   def type(key) when key in ~w(company_id account_owner_id), do: :identifier
   def type(key) when key in ~w(name domain_name job_title), do: :text
@@ -216,6 +226,12 @@ defmodule CrmWeb.DirectoryControls do
     if Regex.match?(~r/\A[0-9]{1,13}(?:\.[0-9]{1,6})?\z/, value) and
          Regex.match?(~r/\A[A-Za-z]{3}\z/, currency),
        do: Records.money(value, currency)
+  end
+
+  defp operand(%{field: "icp", value: value}), do: %{"true" => true, "false" => false}[value]
+
+  defp operand(%{field: "employee_count", value: value}) do
+    if Regex.match?(~r/\A[0-9]{1,19}\z/, value), do: String.to_integer(value)
   end
 
   defp operand(node), do: node.value

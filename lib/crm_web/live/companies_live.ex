@@ -229,6 +229,15 @@ defmodule CrmWeb.CompaniesLive do
             <:col :let={company} :if={"added" in @controls.columns} label="Added" sort="added" num>
               {Records.day(company.added_at)}
             </:col>
+            <:col
+              :let={record}
+              :for={
+                key <- Enum.filter(~w(icp employee_count industry_id), &(&1 in @controls.columns))
+              }
+              label={CrmWeb.DirectoryControls.label(key)}
+            >
+              {@qualifications[record.company_id][key]}
+            </:col>
             <:col :let={record} :for={field <- @custom_columns} label={field.name}>
               <span class="text-fg-secondary">{Map.get(
                 @value_cells,

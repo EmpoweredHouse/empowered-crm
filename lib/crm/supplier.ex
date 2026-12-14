@@ -18,7 +18,13 @@ defmodule Crm.Supplier do
   @value_commands for kind <- ~w(company person opportunity),
                       op <- ~w(set clear),
                       do: String.to_atom("#{op}_#{kind}_custom_value")
+  @qualifications Crm.Companies.Qualifications.commands()
   @impl true
+  def supply(_, %{name: name, given: c}) when name in @qualifications do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    {:ok, Crm.Companies.Qualifications.facts(name, c)}
+  end
+
   def supply(actor, %{name: name, given: c})
       when name in [:confirm_booking, :correct_booking, :withdraw_booking],
       do: {:ok, Crm.Bookings.facts(actor, name, c)}

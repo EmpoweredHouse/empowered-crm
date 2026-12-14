@@ -287,5 +287,9 @@ defmodule CrmWeb.SavedDirectory do
     if kept != [], do: %{n | children: kept}
   end
 
+  defp prune(%{field: "industry_id", op: "eq"} = n, opts) do
+    if Enum.any?(Map.get(opts, :industries, []), &(elem(&1, 1) == n.value)), do: n
+  end
+
   defp prune(n, opts), do: if(n.field in opts.fields, do: n)
 end

@@ -4,6 +4,82 @@ defmodule Crm.DeclarationFixtures do
 
   @formula_reads ~w(crm.list_metrics crm.find_metric crm.list_companies crm.find_company crm.find_custom_field crm.list_company_custom_values)
   @spec requests(String.t(), String.t()) :: map()
+  def requests("list_company_qualifications", t) do
+    a = qualification(t)
+    b = qualification(t)
+    trash = account(t)
+    qualify(t, "icp", Map.put(a, :icp, false))
+    qualify(t, "employee_count", Map.put(a, :employee_count, 0))
+
+    accepted(
+      command(t, "crm.delete_company", %{company_id: trash.company_id}, Ecto.UUID.generate())
+    )
+
+    %{
+      success: %{record_ids: Enum.join([b.company_id, trash.company_id, a.company_id], ",")},
+      read_grants: ~w(crm.list_companies crm.find_company),
+      expected: [qualification_row(a, false, 0, 1), qualification_row(b, nil, nil, 0)]
+    }
+  end
+
+  def requests("set_company_icp", t) do
+    stale = qualification(t)
+
+    for op <- ["delete", "restore"],
+        do:
+          accepted(
+            command(t, "crm.#{op}_company", %{company_id: stale.company_id}, Ecto.UUID.generate())
+          )
+
+    qualification_case(Map.put(qualification(t), :icp, false), %{
+      "company_qualification_revision_current" => Map.put(stale, :icp, true)
+    })
+  end
+
+  def requests("set_company_employee_count", t) do
+    p = Map.put(qualification(t), :employee_count, 0)
+    qualification_case(p, %{"valid_company_employee_count" => %{p | employee_count: -1}})
+  end
+
+  def requests("set_company_industry", t) do
+    old = qualification_node()
+    archive_node(industry_admin(), old.expected_tree_version, old.industry_id)
+    p = Map.merge(qualification(t), qualification_node())
+
+    qualification_case(
+      p,
+      %{
+        "company_industry_tree_current" => %{
+          p
+          | expected_tree_version: p.expected_tree_version - 1
+        },
+        "company_industry_available" => %{p | industry_id: old.industry_id}
+      },
+      true
+    )
+  end
+
+  def requests("clear_company_" <> field, t) when field in ~w(icp employee_count industry) do
+    p = qualification(t)
+
+    attrs =
+      case field do
+        "icp" -> %{icp: false}
+        "employee_count" -> %{employee_count: 0}
+        "industry" -> qualification_node()
+      end
+
+    qualify(t, field, Map.merge(p, attrs))
+
+    if field == "industry",
+      do: archive_node(industry_admin(), attrs.expected_tree_version, attrs.industry_id)
+
+    refusals =
+      if field == "icp", do: %{"company_qualification_present" => qualification(t)}, else: %{}
+
+    qualification_case(%{p | expected_revision: 1}, refusals, field == "industry")
+  end
+
   def requests("confirm_booking", token) do
     p = booking_order(token)
     used = booking_confirmed(token)
@@ -736,6 +812,43 @@ defmodule Crm.DeclarationFixtures do
   end
 
   def refusal(name, _, token), do: requests(name, token)
+
+  defp qualification(t), do: Map.put(account(t), :expected_lifecycle_revision, 0)
+  defp qualification_case(p, r), do: qualification_case(p, r, false)
+
+  defp qualification_case(p, r, tree) do
+    reads = ~w(crm.list_companies crm.find_company crm.list_company_qualifications)
+
+    %{
+      success: p,
+      rejection: %{},
+      refusals: r,
+      read_grants: if(tree, do: ["crm.get_industry_tree" | reads], else: reads)
+    }
+  end
+
+  defp qualify(t, field, p),
+    do: accepted(command(t, "crm.set_company_" <> field, p, Ecto.UUID.generate()))
+
+  defp qualification_node do
+    t = industry_admin()
+    v = industry_tree(t)["version"]
+    add_node(t, v, nil)
+    tree = industry_tree(t)
+    node = Enum.find(tree["industries"], &(&1["name"] == "Industry #{v + 1}"))
+    %{industry_id: node["industry_id"], expected_tree_version: tree["version"]}
+  end
+
+  defp qualification_row(p, icp, count, rev),
+    do: %{
+      "company_id" => p.company_id,
+      "icp" => icp,
+      "employee_count" => count,
+      "icp_revision" => rev,
+      "employee_count_revision" => rev,
+      "lifecycle_revision" => 0,
+      "industry_revision" => 0
+    }
 
   defp industry_admin,
     do:

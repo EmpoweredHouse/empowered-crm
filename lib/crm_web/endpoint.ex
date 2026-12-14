@@ -56,6 +56,7 @@ defmodule CrmWeb.Endpoint do
     plug Phoenix.Ecto.CheckRepoStatus, otp_app: :crm
   end
 
+  @qualifications Crm.Companies.Qualifications.writes()
   @values Crm.CustomValues.actions()
   plug :protect_directory_search
 
@@ -93,7 +94,7 @@ defmodule CrmWeb.Endpoint do
   defp protect_directory_search(%{path_info: [api, queries, name | _]} = conn, _opts) do
     case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
       {"api", "queries", name}
-      when name in ~w(crm.find_booking crm.find_booking_day_benchmark crm.find_company_abv) or
+      when name in ~w(crm.list_company_qualifications crm.find_booking crm.find_booking_day_benchmark crm.find_company_abv) or
              name in @values or
              name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_metrics crm.find_metric crm.find_metric_formula crm.metric_dependencies crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
         parsed = Plug.Conn.fetch_query_params(conn)
@@ -109,7 +110,7 @@ defmodule CrmWeb.Endpoint do
 
       {"api", "commands", action}
       when action in ~w(crm.confirm_booking crm.correct_booking crm.withdraw_booking crm.set_booking_day_benchmark) or
-             action in @values or
+             action in @values or action in @qualifications or
              action in ~w(crm.save_metric_formula crm.activate_metric_formula crm.define_metric crm.revise_metric crm.activate_manual_metric crm.set_metric_enabled crm.restore_metric_version crm.define_custom_field crm.revise_custom_field crm.archive_custom_field crm.set_account_brief crm.set_account_rating crm.clear_account_rating crm.set_account_tags) ->
         %{conn | query_string: ""}
 

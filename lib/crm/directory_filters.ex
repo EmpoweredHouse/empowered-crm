@@ -22,7 +22,10 @@ defmodule Crm.DirectoryFilters do
           | :rating
           | :count
           | {:choice, [String.t()]}
-  @type catalogue :: %{optional(:company | :person) => %{String.t() => field_type()}}
+  @type catalogue :: %{
+          optional(:company | :person) => %{String.t() => field_type()},
+          optional(:industry_nodes) => [struct()]
+        }
 
   @doc "Validates the whole tree before any fixture can be evaluated."
   @spec compile(:company | :person, term(), catalogue()) ::
@@ -40,13 +43,28 @@ defmodule Crm.DirectoryFilters do
   def validate(kind, filter, catalogue) when kind in [:company, :person] do
     with %{^kind => fields} when is_map(fields) <- catalogue,
          {:ok, tree, _remaining} <- parse(filter, fields, 1, @max_nodes) do
-      {:ok, tree}
+      {:ok, expand(tree, Map.get(catalogue, :industry_nodes))}
     else
       _ -> @invalid
     end
   end
 
   def validate(_, _, _), do: @invalid
+
+  # Expand only after every branch has passed the structural and value checks.
+  defp expand(tree, nil), do: tree
+  defp expand({op, children}, nodes), do: {op, Enum.map(children, &expand(&1, nodes))}
+
+  defp expand({:leaf, "industry_id", {:choice, _}, "eq", id}, nodes) do
+    root = Enum.find(nodes, &(&1.industry_id == id))
+
+    ids =
+      for {node, _} <- Crm.Industries.Tree.subtree(nodes, root), uniq: true, do: node.industry_id
+
+    {:leaf, "industry_id", :identifier, "in", ids}
+  end
+
+  defp expand(leaf, _), do: leaf
 
   defp parse(_, _, depth, budget) when depth > @max_depth or budget == 0, do: @invalid
 
@@ -139,6 +157,7 @@ defmodule Crm.DirectoryFilters do
   defp compare(actual, "contains", expected),
     do: String.contains?(String.downcase(actual), String.downcase(expected))
 
+  defp compare(actual, "in", ids), do: actual in ids
   defp compare(actual, "eq", expected), do: actual == expected
   defp compare(actual, "lt", expected), do: actual < expected
   defp compare(actual, "lte", expected), do: actual <= expected

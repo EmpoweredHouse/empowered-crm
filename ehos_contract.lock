@@ -512,6 +512,39 @@
         name: [type: :string, optional: true]
       ]
     },
+    "crm.companies.company_employee_count_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.company_employee_count_set" => %{
+      1 => [
+        company_id: [type: :id],
+        employee_count: [type: :integer]
+      ]
+    },
+    "crm.companies.company_icp_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.company_icp_set" => %{
+      1 => [
+        company_id: [type: :id],
+        icp: [type: :boolean]
+      ]
+    },
+    "crm.companies.company_industry_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.company_industry_set" => %{
+      1 => [
+        company_id: [type: :id],
+        industry_id: [type: :id]
+      ]
+    },
     "crm.companies.custom_value_cleared" => %{
       1 => [
         company_id: [type: :id],

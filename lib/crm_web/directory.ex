@@ -4,6 +4,20 @@ defmodule CrmWeb.Directory do
   alias CrmWeb.Live.Records
 
   @spec options(atom(), struct()) :: map()
+  def options(:company, actor) do
+    opts = Crm.DirectoryFields.qualify(DirectoryControls.options(:company, false), actor)
+
+    tree =
+      if "industry_id" in opts.fields and Crm.Companies.Qualifications.tree_ready?(),
+        do: CrmWeb.Live.IndustrySettings.load(actor)
+
+    if tree do
+      Map.merge(opts, %{industries: tree.options, nodes: tree.nodes, tree_version: tree.version})
+    else
+      %{opts | fields: opts.fields -- ["industry_id"], columns: opts.columns -- ["industry_id"]}
+    end
+  end
+
   def options(kind, actor) do
     picker =
       kind == :person and Crm.Authorizer.companies?(actor) and
@@ -46,12 +60,19 @@ defmodule CrmWeb.Directory do
   end
 
   @spec load(map(), struct(), DirectoryControls.t()) :: {:ok, map()} | :invalid
-  def load(session, actor, controls) do
+  def load(session, actor, %{kind: :company} = controls),
+    do: Crm.ReadModels.consistent(fn -> load_page(session, actor, controls) end)
+
+  def load(session, actor, controls), do: load_page(session, actor, controls)
+
+  defp load_page(session, actor, controls) do
     opts = options(controls.kind, actor)
     name = if controls.kind == :company, do: "crm.page_companies", else: "crm.page_people"
 
     with {:ok, params} <- DirectoryControls.query(controls, opts),
+         true <- available?(controls),
          {:ok, rows} <- read(actor, name, params),
+         {:ok, qualifications} <- qualifications(actor, opts, controls, rows),
          {:ok, next} <- more(actor, name, params, rows),
          {:ok, choices} <- choices(actor, opts, "", 1),
          {:ok, labels} <- labels(actor, opts, controls, rows, choices),
@@ -59,6 +80,7 @@ defmodule CrmWeb.Directory do
          {:ok, ^actor} <- ContractCall.actor(session) do
       {:ok,
        %{
+         qualifications: qualifications,
          controls: controls,
          opts: opts,
          rows: rows,
@@ -73,6 +95,42 @@ defmodule CrmWeb.Directory do
       _ -> :invalid
     end
   end
+
+  defp available?(%{kind: :company, filter: tree}) do
+    not Enum.any?(
+      DirectoryControls.nodes(tree),
+      &(&1[:field] in ~w(icp employee_count industry_id))
+    ) or Crm.Companies.Qualifications.complete?()
+  end
+
+  defp available?(_), do: true
+
+  defp qualifications(_, _, _, []), do: {:ok, %{}}
+
+  defp qualifications(actor, opts, %{kind: :company} = c, rows) do
+    ids = Enum.map(rows, & &1.company_id)
+
+    if Enum.any?(c.columns, &(&1 in ~w(icp employee_count industry_id))) do
+      with {:ok, values} <-
+             ContractCall.query(actor, "crm.list_company_qualifications", %{
+               record_ids: Enum.join(ids, ","),
+               in_trash: c.trash
+             }),
+           true <- Enum.map(values, & &1.company_id) == ids do
+        {:ok,
+         Map.new(
+           values,
+           &{&1.company_id, CrmWeb.QualificationPanel.display(&1, Map.get(opts, :nodes))}
+         )}
+      else
+        _ -> :invalid
+      end
+    else
+      {:ok, %{}}
+    end
+  end
+
+  defp qualifications(_, _, _, _), do: {:ok, %{}}
 
   defp more(actor, name, %{page: page} = params, rows) when length(rows) == 25 and page < 1000 do
     with {:ok, next} <- read(actor, name, %{params | page: page + 1}), do: {:ok, next != []}

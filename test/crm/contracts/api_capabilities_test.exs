@@ -11,6 +11,13 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.clear_company_employee_count", :command, %{}),
+        entry("crm.clear_company_icp", :command, %{}),
+        entry("crm.clear_company_industry", :command, %{}),
+        entry("crm.set_company_employee_count", :command, %{}),
+        entry("crm.set_company_icp", :command, %{}),
+        entry("crm.set_company_industry", :command, %{}),
+        entry("crm.list_company_qualifications", :query, %{record_ids: "company-1"}),
         entry("crm.confirm_booking", :command, %{}),
         entry("crm.correct_booking", :command, %{}),
         entry("crm.set_booking_day_benchmark", :command, %{}),
