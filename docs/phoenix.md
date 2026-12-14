@@ -688,7 +688,7 @@ and removable without taking a place on that page. An unavailable selection hide
 name and blocks publication until removed. Confirmation and recovery resolve current
 names for both definitions. A name change after review requires fresh confirmation.
 Opening a publication resolves the current name again.
-Cells show Unavailable until record values are supported. Saving a private view never
+[Record values](#record-values) appear only in authorized shared cells. Saving a private view never
 copies these columns. The [live tests](../test/crm_web/live/custom_fields_test.exs)
 exercise both directories and the signed-in lifecycle.
 
@@ -716,6 +716,39 @@ with `start`, and returns at most 100 definitions. The requested query and unres
 list and find grants for the kind are independent of administration. Historical access
 uses today's grants. See [field settings](#field-settings) and
 [shared dependencies](operations.md#shared-field-dependencies).
+
+## Record values
+
+On an active company, person or opportunity, **Custom fields** lists ten definitions
+at a time. This catalogue needs explicit list access to definitions. Direct reads
+of a known field need its lookup grant, unrestricted list and find on the record
+kind, and current value access. Each write also needs the record edit grant and its
+own set or clear grant. Delegated actors cannot use these actions. History has a
+separate grant and includes archived fields. The panel checks the session on
+submission and periodically while open. After a conflict, review the refreshed
+record before submitting a new change. The API accepts a retry key only for the
+same submitted fields and JSON string under current grants.
+
+A current read accepts one active field and one to 100 distinct comma-separated
+record UUIDs. A missing row means unavailable. Never entered has revision zero.
+Cleared has a positive revision and no value. False and zero are set. The current
+field version can differ from the version at the last change. History starts at
+`start`, then uses the last revision as an exclusive cursor, newest first. Each
+change records its original definition version. Values alone do not prevent archive.
+
+[Typed input](../lib/crm/custom_values/value.ex) is a JSON string containing only
+`type` and `value`. Numbers and bounds are exact JSON numbers. Money uses integer
+`amount_micros` and the definition's `currency_code`. The editor and bounds use
+currency units, so EUR 1.000001 stores 1000001 micros. No rounding is allowed.
+Use a choice ID, a real ISO calendar date, a JSON boolean or nonblank text for
+the other types. Respect the field limits. Keep secrets, private correspondence
+and personal details about others out of these fields. Erasing a person cannot
+remove copies on other records. See [retention and recovery](custom-values.md#record-value-recovery).
+
+The [shared table](../lib/crm_web/record_values.ex) reads only the displayed IDs
+under current directory, relationship and shared view permissions. Each field is
+independent of metrics, including when their UUIDs coincide. Private preferences,
+searches, filters, sorts, workflows and the timeline never receive these values.
 
 ## Organization metrics
 

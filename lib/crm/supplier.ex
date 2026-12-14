@@ -15,7 +15,15 @@ defmodule Crm.Supplier do
   alias Crm.Companies.DomainName
   alias Crm.ReadModels
 
+  @value_commands for kind <- ~w(company person opportunity),
+                      op <- ~w(set clear),
+                      do: String.to_atom("#{op}_#{kind}_custom_value")
   @impl true
+  def supply(actor, %{name: name, given: c}) when name in @value_commands do
+    {kind, op} = Crm.CustomValues.action("crm.#{name}")
+    {:ok, Crm.CustomValues.Store.facts(actor, kind, op, c)}
+  end
+
   def supply(_, %{name: :define_metric, given: c}),
     do: {:ok, %{key_available: Crm.Metrics.available?(c.definition)}}
 

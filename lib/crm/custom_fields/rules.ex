@@ -19,9 +19,10 @@ defmodule Crm.CustomFields.Rules do
       |> List.to_string()
 
   def valid?(type, json) when is_binary(json) and byte_size(json) <= 8192 do
-    with {:ok, %Jason.OrderedObject{} = object} <- Jason.decode(json, objects: :ordered_objects),
+    with {:ok, %Jason.OrderedObject{} = object} <-
+           Jason.decode(json, objects: :ordered_objects, floats: :decimals),
          true <- unique?(object) do
-      valid_object?(type, Jason.decode!(json))
+      valid_object?(type, Jason.decode!(json, floats: :decimals))
     else
       _ -> false
     end
@@ -52,11 +53,11 @@ defmodule Crm.CustomFields.Rules do
 
   defp valid_object?(type, data) when type in [:number, :date] do
     Map.keys(data) -- ~w(min max) == [] and Enum.all?(Map.values(data), &bound?(type, &1)) and
-      (is_nil(data["min"]) or is_nil(data["max"]) or data["min"] <= data["max"])
+      (is_nil(data["min"]) or is_nil(data["max"]) or ordered?(data["min"], data["max"]))
   end
 
   defp valid_object?(type, data), do: type in [:boolean, :text] and data == %{}
-  defp bound?(:number, n), do: is_number(n)
+  defp bound?(:number, n), do: is_integer(n) or is_struct(n, Decimal)
 
   defp bound?(:date, s),
     do: is_binary(s) and byte_size(s) == 10 and match?({:ok, _}, Date.from_iso8601(s))
@@ -65,10 +66,17 @@ defmodule Crm.CustomFields.Rules do
     do: map_size(m) == 2 and (key?(id) or id?(id)) and label?(label)
 
   defp option?(_), do: false
+  defp ordered?(a, b) when is_binary(a) and is_binary(b), do: a <= b
+  defp ordered?(a, b), do: Decimal.compare(a, b) != :gt
   defp distinct?(items, fun), do: Enum.uniq_by(items, fun) == items
 
   def compatible?(type, old, new),
-    do: compatible_data?(type, Jason.decode!(old), Jason.decode!(new))
+    do:
+      compatible_data?(
+        type,
+        Jason.decode!(old, floats: :decimals),
+        Jason.decode!(new, floats: :decimals)
+      )
 
   defp compatible_data?(:single_choice, a, b),
     do: Enum.all?(a["options"], fn opt -> Enum.any?(b["options"], &(&1["id"] == opt["id"])) end)
@@ -78,6 +86,7 @@ defmodule Crm.CustomFields.Rules do
       a["currency"] == b["currency"] and
         Enum.all?(~w(min max max_length), fn k ->
           is_nil(b[k]) or
-            (not is_nil(a[k]) and if(k == "min", do: b[k] <= a[k], else: b[k] >= a[k]))
+            (not is_nil(a[k]) and
+               if(k == "min", do: ordered?(b[k], a[k]), else: ordered?(a[k], b[k])))
         end)
 end

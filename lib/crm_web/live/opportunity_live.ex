@@ -312,6 +312,12 @@ defmodule CrmWeb.OpportunityLive do
               </span>
             </:field>
           </.fields>
+          <CrmWeb.Live.ValuePanel.panel
+            :if={!@deleted}
+            state={@values}
+            submission={@value_key}
+            message={@value_message}
+          />
         </:aside>
 
         <RecordTabs.tabs

@@ -44,6 +44,91 @@ defmodule Crm.Contracts.People do
     invariant(:only_an_unowned_person, "Only a person without an owner can be claimed")
     invariant(:only_the_person_owner, "Only the current owner can release a person")
 
+    invariant(:person_custom_field_available, "The field must be active and defined for people")
+
+    invariant(
+      :person_custom_field_version_current,
+      "The reviewed definition version must still be current"
+    )
+
+    invariant(
+      :person_custom_value_revision_current,
+      "The field value revision and the record lifecycle revision must both match"
+    )
+
+    invariant(
+      :person_custom_value_valid,
+      "The complete typed value must match the field definition and its limits"
+    )
+
+    invariant(
+      :person_custom_value_present,
+      "Only a present value can be cleared, including zero and false"
+    )
+
+    command :set_person_custom_value, "Set a person custom value",
+      by: :member,
+      source: "GRO-241 v1",
+      description: """
+      Human members need this grant, crm.edit_person, unrestricted crm.list_person_custom_values,
+      crm.list_people, crm.find_person and crm.find_custom_field. Recheck on every retry.
+      Refuse changed retries. Under the append lock check availability, definition and
+      both revisions against edits, archive and lifecycle changes. Derive subject_id
+      from person_id. Advance only this value revision. Seal the closed typed JSON envelope.
+      """,
+      emits: :custom_value_set,
+      rejects: [
+        :only_an_active_person,
+        :person_custom_field_available,
+        :person_custom_field_version_current,
+        :person_custom_value_revision_current,
+        :person_custom_value_valid
+      ],
+      from: :active,
+      or_rejects: :only_an_active_person do
+      field(:field_id, {:id, :custom_field})
+      field(:expected_field_version, :integer)
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:subject_id, :id, subject: :person, supplied_by: :host)
+      field(:value_json, :string, personal: :subject_id)
+      field(:field_available, :boolean, supplied_by: :host)
+      field(:field_version_current, :boolean, supplied_by: :host)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:value_valid, :boolean, supplied_by: :host)
+    end
+
+    command :clear_person_custom_value, "Clear a person custom value",
+      by: :member,
+      source: "GRO-241 v1",
+      description: """
+      Human members need this grant, crm.edit_person, unrestricted crm.list_person_custom_values,
+      crm.list_people, crm.find_person and crm.find_custom_field. Recheck on every retry.
+      Refuse changed retries. Under the append lock check availability, definition and
+      both revisions against edits, archive and lifecycle changes. Derive subject_id
+      from person_id. Advance only this value revision. Require a present value.
+      """,
+      emits: :custom_value_cleared,
+      rejects: [
+        :only_an_active_person,
+        :person_custom_field_available,
+        :person_custom_field_version_current,
+        :person_custom_value_revision_current,
+        :person_custom_value_present
+      ],
+      from: :active,
+      or_rejects: :only_an_active_person do
+      field(:field_id, {:id, :custom_field})
+      field(:expected_field_version, :integer)
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:subject_id, :id, subject: :person, supplied_by: :host)
+      field(:field_available, :boolean, supplied_by: :host)
+      field(:field_version_current, :boolean, supplied_by: :host)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:value_present, :boolean, supplied_by: :host)
+    end
+
     command :add_person, "Add a person",
       by: [:member, :mail_sync, :calendar_sync, :workflow],
       creates: true,
@@ -134,6 +219,23 @@ defmodule Crm.Contracts.People do
       from: :deleted,
       or_rejects: :only_a_deleted_person do
       field(:expected_deletion_id, :id, optional: true, supplied_by: :host)
+    end
+
+    event :custom_value_set, "Person custom value set", source: "GRO-241 v1" do
+      field(:subject_id, :id, subject: :person)
+      field(:field_id, {:id, :custom_field})
+      field(:field_version, :integer)
+      field(:revision, :integer)
+      field(:lifecycle_revision, :integer)
+      field(:value_json, :string, personal: :subject_id)
+    end
+
+    event :custom_value_cleared, "Person custom value cleared", source: "GRO-241 v1" do
+      field(:subject_id, :id, subject: :person)
+      field(:field_id, {:id, :custom_field})
+      field(:field_version, :integer)
+      field(:revision, :integer)
+      field(:lifecycle_revision, :integer)
     end
 
     event :added, "Person added" do
@@ -298,6 +400,64 @@ defmodule Crm.Contracts.People do
     idempotency: [key: :event_id, owner: :self]
   )
 
+  read_model :person_custom_values, "Person custom value state",
+    delivery: :in_transaction,
+    projects: [:added, :deleted, :restored, :destroyed, :custom_value_set, :custom_value_cleared] do
+    field(:person_id, :id, subject: :person)
+    field(:field_id, {:id, :custom_field})
+    field(:field_version, :integer)
+    field(:revision, :integer)
+    field(:lifecycle_revision, :integer)
+    field(:status, {:enum, [:never_entered, :set, :cleared]})
+    field(:value_json, :string, optional: true, personal: :person_id)
+    field(:value_field_version, :integer, optional: true)
+  end
+
+  query :list_person_custom_values, "Read current person custom values",
+    reads: :person_custom_values,
+    by: :member,
+    source: "GRO-241 v1",
+    description: """
+    Human members need unrestricted crm.list_people, crm.find_person and crm.find_custom_field
+    and crm.list_person_custom_values on every read. Read one active field of this kind.
+    Reject batches outside 1 to 100 unique IDs. Return current field_version and the
+    last change's value_field_version separately. Start never entered at revision zero.
+    A clear has its own revision and no value. Zero and false remain set. Omit unavailable
+    records.
+    """ do
+    param(:record_ids, :string, label: "One to 100 distinct comma-separated record IDs")
+    param(:field_id, {:id, :custom_field})
+  end
+
+  read_model :person_custom_value_changes, "Person custom value history",
+    delivery: :in_transaction,
+    projects: [:added, :deleted, :restored, :destroyed, :custom_value_set, :custom_value_cleared] do
+    field(:person_id, :id, subject: :person)
+    field(:field_id, {:id, :custom_field})
+    field(:field_version, :integer)
+    field(:revision, :integer)
+    field(:lifecycle_revision, :integer)
+    field(:status, {:enum, [:set, :cleared]})
+    field(:value_json, :string, optional: true, personal: :person_id)
+  end
+
+  query :person_custom_value_history, "Read historical person custom values",
+    reads: :person_custom_value_changes,
+    by: :member,
+    source: "GRO-241 v1",
+    description: """
+    Human members need unrestricted crm.list_people, crm.find_person and crm.find_custom_field
+    and crm.list_person_custom_values on every read. Also require this history grant.
+    Include archived fields and link revisions to their original definition versions.
+    Read newest first, strictly below the cursor after page one. Retain sealed history
+    through replacement, clear and archive until record erasure. Values alone never block archive.
+    """ do
+    param(:person_id, {:id, :person})
+    param(:field_id, {:id, :custom_field})
+    param(:cursor, :string, label: "start or the last returned revision")
+    param(:limit, :integer, label: "Page size from 1 to 100")
+  end
+
   process_manager :empty_trash, "A person's time in the trash" do
     correlate(:person_id)
 
@@ -310,6 +470,168 @@ defmodule Crm.Contracts.People do
     on(:deleted, sets: :purge)
     timer(:purge, "The end of its time in the trash", wait: {30, :day}, issues: :destroy_person)
     ends_on(:destroyed)
+  end
+
+  scenario "a member sets false on the person at revision one" do
+    actor(:member)
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+
+    command(:set_person_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "person-1",
+      value_json: ~s|{"type":"boolean","value":false}|,
+      field_available: true,
+      field_version_current: true,
+      revision_current: true,
+      value_valid: true
+    })
+
+    expect(:custom_value_set, %{
+      subject_id: "person-1",
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      field_version: 1,
+      revision: 1,
+      lifecycle_revision: 0,
+      value_json: ~s|{"type":"boolean","value":false}|
+    })
+  end
+
+  scenario "a member clears the person value after entering false" do
+    actor(:member)
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+
+    given(:custom_value_set, %{
+      subject_id: "person-1",
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      field_version: 1,
+      revision: 1,
+      lifecycle_revision: 0,
+      value_json: ~s|{"type":"boolean","value":false}|
+    })
+
+    command(:clear_person_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 1,
+      expected_lifecycle_revision: 0,
+      subject_id: "person-1",
+      field_available: true,
+      field_version_current: true,
+      revision_current: true,
+      value_present: true
+    })
+
+    expect(:custom_value_cleared, %{
+      subject_id: "person-1",
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      field_version: 1,
+      revision: 2,
+      lifecycle_revision: 0
+    })
+  end
+
+  scenario "an archived field refuses a person value" do
+    actor(:member)
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+
+    command(:set_person_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "person-1",
+      value_json: ~s|{"type":"boolean","value":false}|,
+      field_available: false,
+      field_version_current: true,
+      revision_current: true,
+      value_valid: true
+    })
+
+    rejected(:person_custom_field_available)
+  end
+
+  scenario "a changed field definition invalidates the person edit" do
+    actor(:member)
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+
+    command(:set_person_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "person-1",
+      value_json: ~s|{"type":"boolean","value":false}|,
+      field_available: true,
+      field_version_current: false,
+      revision_current: true,
+      value_valid: true
+    })
+
+    rejected(:person_custom_field_version_current)
+  end
+
+  scenario "restoring the person invalidates an open value edit" do
+    actor(:member)
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+    given(:deleted)
+    given(:restored)
+
+    command(:set_person_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "person-1",
+      value_json: ~s|{"type":"boolean","value":false}|,
+      field_available: true,
+      field_version_current: true,
+      revision_current: false,
+      value_valid: true
+    })
+
+    rejected(:person_custom_value_revision_current)
+  end
+
+  scenario "a null value fails the person field rules" do
+    actor(:member)
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+
+    command(:set_person_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "person-1",
+      value_json: ~s|{"type":"boolean","value":null}|,
+      field_available: true,
+      field_version_current: true,
+      revision_current: true,
+      value_valid: false
+    })
+
+    rejected(:person_custom_value_valid)
+  end
+
+  scenario "a never entered person value cannot be cleared" do
+    actor(:member)
+    given(:added, %{person_id: "person-1", subject_id: "person-1"})
+
+    command(:clear_person_custom_value, %{
+      field_id: "6a350ae8-9194-47b6-a682-1f808ef95c19",
+      expected_field_version: 1,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      subject_id: "person-1",
+      field_available: true,
+      field_version_current: true,
+      revision_current: true,
+      value_present: false
+    })
+
+    rejected(:person_custom_value_present)
   end
 
   scenario "a member adds a person" do

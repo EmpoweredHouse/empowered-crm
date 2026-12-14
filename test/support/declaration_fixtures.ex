@@ -406,6 +406,92 @@ defmodule Crm.DeclarationFixtures do
     }
   end
 
+  @value ~s|{"type":"single_choice","value":"option_1"}|
+  for {kind, create_action, plural} <- [
+        {"company", "add_company", "companies"},
+        {"person", "add_person", "people"},
+        {"opportunity", "create_opportunity", "opportunities"}
+      ] do
+    for {op, name} <- [
+          set: "set_#{kind}_custom_value",
+          clear: "clear_#{kind}_custom_value",
+          current: "list_#{kind}_custom_values",
+          history: "#{kind}_custom_value_history"
+        ] do
+      def requests(unquote(name), token) do
+        value_request(token, unquote(kind), unquote(create_action), unquote(plural), unquote(op))
+      end
+    end
+  end
+
+  defp value_request(token, kind, action, plural, op) do
+    field = seed_field(kind)
+    key = kind <> "_id"
+    id = create(token, "crm." <> action, %{}, key)
+    other = create(token, "crm." <> action, %{}, key)
+
+    base = %{
+      key => id,
+      "field_id" => field.field_id,
+      "expected_revision" => 0,
+      "expected_field_version" => 1,
+      "expected_lifecycle_revision" => 0
+    }
+
+    set = Map.put(base, "value_json", @value)
+    reads = ["crm.list_" <> plural, "crm.find_" <> kind, "crm.find_custom_field"]
+    if op != :set, do: accepted(command(token, "crm.set_#{kind}_custom_value", set))
+
+    if op in [:current, :history],
+      do: accepted(command(token, "crm.set_#{kind}_custom_value", Map.put(set, key, other)))
+
+    expected = %{
+      key => id,
+      "field_id" => field.field_id,
+      "field_version" => 1,
+      "revision" => 1,
+      "lifecycle_revision" => 0,
+      "status" => "set",
+      "value_json" => @value
+    }
+
+    case op do
+      :set ->
+        %{
+          success: set,
+          rejection: %{},
+          refusals: %{
+            "#{kind}_custom_field_available" => Map.put(set, "field_id", Ecto.UUID.generate()),
+            "#{kind}_custom_field_version_current" => Map.put(set, "expected_field_version", 2),
+            "#{kind}_custom_value_revision_current" => Map.put(set, "expected_revision", 1),
+            "#{kind}_custom_value_valid" =>
+              Map.put(set, "value_json", ~s|{"type":"single_choice","value":null}|)
+          }
+        }
+
+      :clear ->
+        %{
+          success: Map.put(base, "expected_revision", 1),
+          rejection: %{},
+          refusals: %{"#{kind}_custom_value_present" => Map.put(base, key, other)}
+        }
+
+      :current ->
+        %{
+          success: %{field_id: field.field_id, record_ids: id},
+          expected: [Map.put(expected, "value_field_version", 1)],
+          read_grants: reads
+        }
+
+      :history ->
+        %{
+          success: %{key => id, "field_id" => field.field_id, "cursor" => "start", "limit" => 10},
+          expected: [expected],
+          read_grants: ["crm.list_#{kind}_custom_values" | reads]
+        }
+    end
+  end
+
   defp metric_expected(a),
     do: %{
       "metric_id" => a.metric_id,

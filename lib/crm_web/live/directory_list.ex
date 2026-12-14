@@ -27,6 +27,7 @@ defmodule CrmWeb.Live.DirectoryList do
       kind: kind,
       base: path,
       custom_columns: [],
+      value_cells: %{},
       shared: nil,
       submission: nil,
       shared_error: false,
@@ -86,6 +87,7 @@ defmodule CrmWeb.Live.DirectoryList do
          true <- WorkspaceDirectory.current?(a, c),
          {:ok, custom} <- WorkspaceDirectory.columns(a, c),
          {:ok, page} <- Directory.load(a.session, actor, c),
+         cells = CrmWeb.RecordValues.cells(a, custom, page.rows),
          {:ok, ^custom} <- WorkspaceDirectory.columns(a, c),
          true <- WorkspaceDirectory.current?(a, c),
          true <- SavedDirectory.current?(a) do
@@ -94,6 +96,7 @@ defmodule CrmWeb.Live.DirectoryList do
       |> assign(page)
       |> assign(
         custom_columns: custom,
+        value_cells: cells,
         shared: if(c.workspace, do: WorkspaceDirectory.menu(%{a | custom_columns: custom}, 1)),
         submission: nil,
         shared_error: false,
@@ -173,6 +176,7 @@ defmodule CrmWeb.Live.DirectoryList do
       search_error: false,
       lookup_error: false,
       custom_columns: [],
+      value_cells: %{},
       rows: [],
       calendar: nil,
       more: false,
@@ -205,7 +209,12 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp refresh_shared(socket) do
     a = socket.assigns
-    socket = assign(socket, :shared, WorkspaceDirectory.field_page(a, a.shared.cursor))
+
+    socket =
+      assign(socket,
+        shared: WorkspaceDirectory.field_page(a, a.shared.cursor),
+        value_cells: CrmWeb.RecordValues.cells(a, a.custom_columns, a.rows)
+      )
 
     if a.submission && WorkspaceDirectory.recover(a, a.submission.token) != {:ok, a.submission},
       do: assign(socket, submission: nil, shared_error: true),

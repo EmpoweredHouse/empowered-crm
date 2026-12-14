@@ -275,10 +275,18 @@ defmodule CrmWeb.AccountContextApiTest do
     accepted(command(t, "crm.destroy_company", %{company_id: id}))
     assert sealed(id) == nil
     assert key?(id)
-    job = Repo.one!(from j in Oban.Job, where: j.worker == "EhosContract.EffectJob")
+
+    job =
+      Repo.one!(
+        from j in Oban.Job,
+          where:
+            j.worker == "EhosContract.EffectJob" and
+              j.args["effect"] == "crm.companies:effect:erase_destroyed_account_context"
+      )
+
     assert job.args["effect"] == "crm.companies:effect:erase_destroyed_account_context"
     assert job.args["event_id"] == List.last(events(id)).id
-    assert %{success: 1} = Oban.drain_queue(queue: :events)
+    assert %{success: 2} = Oban.drain_queue(queue: :events)
     refute key?(id)
     before = count()
     assert EffectJob.perform(job) == :ok

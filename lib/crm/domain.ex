@@ -10,6 +10,27 @@ defmodule Crm.Domain do
   The model follows Twenty's standard objects (twentyhq/twenty): its composite field types are
   the values below, its select fields the enums, and its workspace members the people EHOS
   signs in, whom the CRM points at and never owns.
+
+  A custom value is one closed JSON object with exactly type and value. Match the definition
+  and its limits without coercion, duplicate keys, unknown members or nulls at any depth.
+  For text require a nonblank string up to 100,000 characters, for number an exact decimal
+  JSON number, for boolean true or false, for date a canonical ISO date string and for
+  single_choice a stable option ID string. For money accept only an object with integer
+  amount_micros and matching currency_code, without rounding. Before entry warn against
+  secrets, private correspondence and personal details about others.
+
+  Seal the whole envelope in events and both projections with the owning record's key.
+  A person's key covers only that person's own record. Companies and opportunities have
+  separate custom value keys. Trash hides both reads. Restore retains value revisions.
+  Advance lifecycle revision from zero on every trash and restore. Fail affected reads and
+  writes if data is unreadable. On destruction immediately drop both projections and queue
+  key erasure. Forget erased rows. Replay in order without backfill or recreating erased
+  keys. Reconcile erasure jobs and backups before reopening.
+
+  No implicit access for owners, administrators or automation. Shared directory columns
+  also require current directory, relationship and shared view grants. Keep private
+  preferences isolated. No filtering, sorting, grouping, dashboard, timeline, workflow,
+  import, AI or metric exposure.
   """
 
   use EhosContract.Domain, name: :crm, language: :en
@@ -188,6 +209,8 @@ defmodule Crm.Domain do
 
   subject(:person, "Person")
   subject(:company_account_context, "Company account context")
+  subject(:company_custom_values, "Company custom values")
+  subject(:opportunity_custom_values, "Opportunity custom values")
   subject(:workspace_member, "Workspace member")
   subject(:correspondent, "Correspondent")
 

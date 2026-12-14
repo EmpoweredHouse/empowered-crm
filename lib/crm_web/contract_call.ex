@@ -74,6 +74,10 @@ defmodule CrmWeb.ContractCall do
       (name == "crm.archive_custom_field" or data["description"] == params["description"])
   end
 
+  @values Crm.CustomValues.actions()
+  defp same_record?(name, [event], params) when name in @values,
+    do: Crm.CustomValues.matches?(event, params)
+
   defp same_record?(_name, _events, _params), do: true
 
   @doc "Asks the query `name` (`crm.<query>`) with `params`, as `as`."
