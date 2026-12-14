@@ -1,5 +1,6 @@
 Hammox.defmock(CrmWeb.RecordCommandMock, for: CrmWeb.RecordCommand)
 Hammox.defmock(CrmWeb.RecordQueryMock, for: CrmWeb.RecordQuery)
+Hammox.defmock(Crm.Metrics.DraftingMock, for: Crm.Metrics.Drafting)
 
 defmodule Crm.Mocks do
   @moduledoc """

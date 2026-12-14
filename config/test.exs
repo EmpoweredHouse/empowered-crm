@@ -59,3 +59,10 @@ config :crm, Crm.Accounts.Providers,
 config :crm, Crm.Accounts.Tokens, key: "nTyf8KczWAxZQ4gn9xPXC5tY8WTAo8m2o6T0OWwOVeQ="
 
 config :crm, Crm.Campaigns.Sender, mailer: Crm.Campaigns.TestMailer
+
+config :crm, Crm.Metrics.Drafting, Crm.Metrics.DraftingMock
+
+config :crm, Crm.Metrics.DraftingImpl,
+  enabled: true,
+  key: "synthetic",
+  req_options: [plug: {Req.Test, Crm.Metrics.DraftingImpl}]

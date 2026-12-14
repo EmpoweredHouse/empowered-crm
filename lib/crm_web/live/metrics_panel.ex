@@ -1,9 +1,18 @@
 defmodule CrmWeb.MetricsPanel do
   @moduledoc "Organization policy editor. Business configuration has no customer values."
   use CrmWeb, :live_component
-  alias CrmWeb.Live.MetricSettings
+  alias CrmWeb.Live.{FormulaAdvice, MetricSettings}
+
+  @timeout_ms 15_000
 
   @impl true
+  def update(%{expired: token}, socket) do
+    case socket.assigns[:advice] do
+      %{phase: :waiting, token: ^token} -> {:ok, failed(socket)}
+      _ -> {:ok, socket}
+    end
+  end
+
   def update(assigns, socket) do
     socket = assign(socket, assigns)
     if Map.has_key?(socket.assigns, :s), do: {:ok, socket}, else: {:ok, load(socket, %{})}
@@ -12,7 +21,14 @@ defmodule CrmWeb.MetricsPanel do
   defp load(socket, opts), do: put(socket, MetricSettings.load(socket.assigns.session, opts))
 
   defp put(socket, s),
-    do: assign(socket, s: s, m: s && s.current, v: s && s.selected, message: nil)
+    do:
+      assign(clear(socket),
+        choices: FormulaAdvice.choices(s),
+        s: s,
+        m: s && s.current,
+        v: s && s.selected,
+        message: nil
+      )
 
   @impl true
   def handle_event(event, p, socket) do
@@ -24,6 +40,115 @@ defmodule CrmWeb.MetricsPanel do
       {:noreply, load(socket, %{})}
     end
   end
+
+  defp clear(socket) do
+    case socket.assigns[:advice] do
+      %{phase: :waiting, token: token} -> cancel_async(socket, {:advice, token})
+      _ -> socket
+    end
+    |> assign(advice: nil, message: nil)
+  end
+
+  defp submitted(socket, nil), do: failed(socket)
+  defp submitted(socket, {:proposal, a}), do: assign(socket, :advice, a)
+
+  defp submitted(socket, {:copy, next}) do
+    put(socket, next) |> assign(:message, "Copied to the unsaved draft. Run tests before saving.")
+  end
+
+  defp failed(socket),
+    do:
+      assign(
+        clear(socket),
+        :message,
+        "Suggestion unavailable. Check access and the latest draft, or preview again. Manual editing remains available."
+      )
+
+  @impl true
+  def handle_async({:advice, token}, result, socket) do
+    case socket.assigns.advice do
+      %{phase: :waiting, token: ^token} = a -> {:noreply, finish(socket, a, result)}
+      _ -> {:noreply, socket}
+    end
+  end
+
+  defp finish(%{assigns: %{session: session, s: s}} = socket, a, result) do
+    with :authorized <-
+           if(CrmWeb.ContractCall.actor(session) == {:ok, s.actor},
+             do: :authorized,
+             else: :revoked
+           ),
+         true <- System.monotonic_time(:millisecond) < a.deadline,
+         {:ok, {:ok, reply}} <- result,
+         %{} = proposal <- FormulaAdvice.receive_reply(session, s, a, reply) do
+      assign(socket, :advice, proposal)
+    else
+      :revoked -> load(socket, %{})
+      _ -> failed(socket)
+    end
+  end
+
+  defp dispatch(
+         "ask_advice",
+         %{"submission" => key} = p,
+         %{key: key, formula: %{fields: %{}}, selected: %{definition: %{output_type: :money}}} = s,
+         socket
+       ) do
+    case FormulaAdvice.preview(socket.assigns.session, s, socket.assigns.choices, p) do
+      nil -> failed(socket)
+      a -> assign(clear(socket), :advice, a)
+    end
+  end
+
+  defp dispatch(
+         "confirm_advice",
+         %{"token" => t},
+         s,
+         %{assigns: %{advice: %{phase: :preview, token: t} = a, session: session}} = socket
+       ) do
+    if FormulaAdvice.current?(session, s, a) do
+      send_update_after(socket.assigns.myself, [expired: t], @timeout_ms)
+
+      pending =
+        Map.merge(a, %{
+          phase: :waiting,
+          deadline: System.monotonic_time(:millisecond) + @timeout_ms
+        })
+
+      socket
+      |> assign(:advice, pending)
+      |> start_async({:advice, t}, fn -> FormulaAdvice.request(session, s, pending) end)
+    else
+      failed(socket)
+    end
+  end
+
+  defp dispatch(
+         event,
+         %{"token" => t, "proposal" => attrs},
+         s,
+         %{assigns: %{advice: %{phase: :proposal, token: t, key: key} = a}} = socket
+       )
+       when (event == "check_advice" and key not in ~w(abv arr)) or
+              (event == "copy_advice" and key in ~w(abv arr)) do
+    submitted(socket, FormulaAdvice.submit(socket.assigns.session, s, a, attrs))
+  end
+
+  defp dispatch(
+         "copy_advice",
+         %{"token" => t} = params,
+         s,
+         %{assigns: %{advice: %{phase: :checked, token: t} = a}} = socket
+       )
+       when map_size(params) == 1 do
+    submitted(socket, FormulaAdvice.copy_checked(socket.assigns.session, s, a))
+  end
+
+  defp dispatch("cancel_advice", _, _, socket), do: clear(socket)
+
+  defp dispatch(event, _, _, socket)
+       when event in ~w(ask_advice confirm_advice check_advice copy_advice),
+       do: socket
 
   defp dispatch("kind", %{"kind" => k}, _, socket),
     do: load(socket, %{kind: Crm.CustomFields.Rules.kind(k)})
@@ -247,7 +372,24 @@ defmodule CrmWeb.MetricsPanel do
                   No formula is available to review here. Editing requires the latest unsaved draft and save access. Saved rules require formula lookup and access to their sources.
                 </p>
                 <div :if={@s.formula} class="min-w-0 space-y-3">
-                  <CrmWeb.FormulaPanel.editor s={@s} target={@myself} />
+                  <CrmWeb.FormulaPanel.advice
+                    :if={@s.formula.fields && @v.definition.output_type == :money}
+                    s={@s}
+                    target={@myself}
+                    a={@advice}
+                    choices={@choices}
+                  />
+                  <CrmWeb.FormulaPanel.editor
+                    :if={
+                      !match?(
+                        %{phase: phase, key: key}
+                        when phase in [:proposal, :checked] and key not in ~w(abv arr),
+                        @advice
+                      )
+                    }
+                    s={@s}
+                    target={@myself}
+                  />
                   <form
                     :if={@s.formula.activate}
                     id="activate-formula"

@@ -2,6 +2,146 @@ defmodule CrmWeb.FormulaPanel do
   @moduledoc "Rule editing and review for synthetic examples."
   use CrmWeb, :html
   alias CrmWeb.Live.FormulaEditor, as: Editor
+  @spec advice(map()) :: Phoenix.LiveView.Rendered.t()
+  def advice(assigns) do
+    ~H"""
+    <section
+      aria-labelledby="advice-title"
+      class="min-w-0 space-y-3 rounded-md border border-border p-3"
+    >
+      <h4 id="advice-title" class="font-semibold">Optional draft assistance · EUR monthly rules</h4>
+      <p class="text-sm">
+        OpenRouter · Azure GPT-6.1 Terra. Off unless provisioned. Only the displayed request leaves CRM. Manual tests stay local.
+      </p>
+      <form
+        :if={!@a}
+        id="ask-advice"
+        phx-submit="ask_advice"
+        phx-target={@target}
+        class="min-w-0 space-y-3"
+      >
+        <input type="hidden" name="submission" value={@s.key} />
+        <label class="block min-w-0">
+          Describe the rule
+          <select name="description" required class="select block w-full min-w-0">
+            <option value="">Choose a synthetic description</option>
+            <option :for={label <- Crm.Metrics.Proposal.goals()} value={label}>{label}</option>
+          </select>
+        </label>
+        <label class="block min-w-0">
+          Coverage period
+          <select name="period" required class="select block w-full min-w-0">
+            <option value="">Choose how long to count charges</option>
+            <option
+              :for={period <- Crm.Metrics.Proposal.periods(@s.selected.definition.key)}
+              value={period}
+            >
+              {period}
+            </option>
+          </select>
+        </label>
+        <div
+          :if={@s.selected.definition.key not in ~w(abv arr)}
+          class="grid min-w-0 gap-2 sm:grid-cols-2"
+        >
+          <label :for={{name, unit} <- [{"rate", "EUR/month"}, {"months", "month"}]} class="min-w-0">
+            Approve {name} · {unit}
+            <select name={name} class="select block w-full min-w-0">
+              <option value="">Synthetic constant</option>
+              <option
+                :for={{token, source} <- @choices}
+                :if={source.binding["unit"] == unit}
+                value={token}
+              >
+                {source.name}
+              </option>
+            </select>
+          </label>
+          <p class="text-sm">For annual rules leave months as a synthetic constant.</p>
+        </div>
+        <button class="btn btn-sm">Preview request</button>
+      </form>
+      <div :if={@a} class="min-w-0 space-y-2" aria-live="polite">
+        <div :if={@a.phase == :preview}>
+          <p>Exact request body · confirm once to send</p>
+          <pre
+            id="outbound"
+            class="my-2 max-h-64 overflow-auto text-xs break-all whitespace-pre-wrap"
+            tabindex="0"
+          >{@a.body}</pre>
+          <button
+            class="btn btn-primary"
+            id="confirm-advice"
+            phx-click="confirm_advice"
+            phx-value-token={@a.token}
+            phx-target={@target}
+          >Confirm and send</button>
+        </div>
+        <p :if={@a.phase == :waiting} role="status">Waiting for a suggestion…</p>
+        <.proposal :if={@a.phase == :proposal} a={@a} f={@a.fields} target={@target} />
+        <form :if={@a.phase == :checked} id="proposal" phx-submit="copy_advice" phx-target={@target}>
+          <input type="hidden" name="token" value={@a.token} />
+          <p class="break-words">{rule(@a.fields, "r")}</p>
+          <p role="status">Your expected total matches the local calculation of {@a.display}.</p>
+          <p>Copy replaces unsaved edits and clears previous tests. It does not save or activate.</p>
+          <button class="btn btn-primary">Copy to draft</button>
+        </form>
+        <button class="btn btn-sm" phx-click="cancel_advice" phx-target={@target}>Cancel</button>
+      </div>
+    </section>
+    """
+  end
+
+  defp proposal(assigns) do
+    ~H"""
+    <form
+      id="proposal"
+      phx-submit={if @a.key in ~w(abv arr), do: "copy_advice", else: "check_advice"}
+      phx-target={@target}
+      class="min-w-0 space-y-3"
+    >
+      <input type="hidden" name="token" value={@a.token} />
+      <h5 class="font-semibold">Suggested rule · unsaved</h5>
+      <p class="break-words">{rule(@f, "r")}</p>
+      <p>{@a.question}</p>
+      <p :for={{k, v} <- @a.example_inputs} :if={@a.key in ~w(abv arr)}>
+        {Editor.label(@f, k)} · {@a.bindings[k]["unit"]} · {v}
+      </p>
+      <p :if={@a.display}>Original example · calculated locally · {@a.display}</p>
+      <p :if={@a.key not in ~w(abv arr)}>
+        Calculate the expected total independently. Check it locally or cancel to return to your unchanged draft.
+      </p>
+      <p :if={@a.key in ~w(abv arr)}>
+        Only required local test cases are copied. These inputs are synthetic.
+      </p>
+      <.entry
+        :for={
+          {path, %{"choice" => "constant"} = node} <-
+            Enum.filter(@f.nodes, fn {_, n} -> n["choice"] == "constant" end)
+        }
+        label={"#{position(path)} · #{node["unit"]}"}
+        name={"proposal[nodes][#{path}][value]"}
+        value={node["value"]}
+      />
+      <fieldset :for={{c, i} <- Enum.with_index(@f.cases)} class="min-w-0">
+        <legend>Synthetic case {i + 1}</legend>
+        <.example
+          f={@f}
+          c={c}
+          prefix={"proposal[cases][#{i}]"}
+          bindings={Editor.bindings(@f)}
+          expected
+        />
+      </fieldset>
+      <p :if={@a.error} role="alert" class="text-error break-words">{@a.error}</p>
+      <button :if={@a.key not in ~w(abv arr)} class="btn btn-primary">Check total</button>
+      <div :if={@a.key in ~w(abv arr)}>
+        <p>Copy replaces unsaved edits and clears previous tests. It does not save or activate.</p>
+        <button class="btn btn-primary">Copy to draft</button>
+      </div>
+    </form>
+    """
+  end
 
   def editor(assigns) do
     formula = assigns.s.formula
