@@ -50,14 +50,13 @@ code,pre{font:13px/1.5 ui-monospace,monospace}
 @media print{body{background:white}main{padding:0}figure{overflow:visible}.history{break-before:page}}
 `
 
-function round(event, index) {
+function round({ event, label }) {
   const entry = event.impactLog
   const pass = event.outcome === 'pass'
-  const stage = event.stage === 'contract_review' ? 'Contract review' : 'Code review'
   const field = (label, text) => `<div><h2>${label}</h2><p>${escape(text)}</p></div>`
   return `<article>
     <div class="meta"><strong class="${pass ? '' : 'open'}">${pass ? 'Passed' : event.outcome === 'pending' ? 'In review' : 'Open'}</strong>
-      ${stage} · Round ${index + 1} · ${escape(entry.risk)} impact · <code>${escape(event.sha.slice(0, 10))}</code></div>
+      ${label} · ${escape(entry.risk)} impact · <code>${escape(event.sha.slice(0, 10))}</code></div>
     <section>${field('What changed', entry.changes)}</section>
     <section class="grid">${field('Decision', entry.decision)}${field('Consequences', entry.consequences)}</section>
     <section>${field('Blast radius', entry.radius)}${diagram(entry.diagram)}</section>
@@ -70,17 +69,21 @@ function round(event, index) {
 }
 
 export function report(run) {
-  const reviews = run.events.filter(e => ['review', 'contract_review'].includes(e.stage))
+  const counts = { review: 0, contract_review: 0 }
+  const reviews = run.events.filter(e => Object.hasOwn(counts, e.stage)).map(event => {
+    const stage = event.stage === 'contract_review' ? 'Contract review' : 'Code review'
+    return { event, label: `${stage} · Round ${++counts[event.stage]}` }
+  })
   const latest = reviews.pop()
-  const history = reviews.map((event, i) => `<details class="history">
-    <summary>Earlier round ${i+1} · ${escape(event.outcome)} · ${escape(event.sha.slice(0, 10))}</summary>
-    ${round(event, i)}</details>`).reverse().join('')
+  const history = reviews.map(item => `<details class="history">
+    <summary>${item.label} · ${escape(item.event.outcome)} · ${escape(item.event.sha.slice(0, 10))}</summary>
+    ${round(item)}</details>`).reverse().join('')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${escape(run.issue)} · Review &amp; impact</title><style>${styles}</style></head>
     <body><main><header><b>${escape(run.milestone)} &nbsp; / &nbsp; ${escape(run.issue)}</b>
-    ${link(latest.impactLog.log, 'Linear evidence')}</header>
-    <h1>Review &amp; impact</h1>${round(latest, reviews.length)}${history}</main></body></html>`
+    ${link(latest.event.impactLog.log, 'Linear evidence')}</header>
+    <h1>Review &amp; impact</h1>${round(latest)}${history}</main></body></html>`
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

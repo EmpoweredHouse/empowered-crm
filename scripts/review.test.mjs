@@ -25,3 +25,11 @@ test('links an unchanged diagram back to the original evidence', () => {
   const html = report({ ...run, events: [{...first, impactLog: {...entry, diagram}}] })
   assert.ok(html.includes('href="' + diagram + '"'))
 })
+
+test('numbers contract and code reviews separately in the report and history', () => {
+  const contract = { ...first, stage: 'contract_review', outcome: 'pass' }
+  const html = report({ ...run, events: [contract, first, { ...first, outcome: 'pass' }] })
+  assert.ok(html.split('<details class="history">')[0].includes('Code review · Round 2 · local impact'))
+  assert.ok(html.includes('<summary>Code review · Round 1 · fail'))
+  assert.ok(html.includes('<summary>Contract review · Round 1 · pass'))
+})
