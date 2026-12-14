@@ -106,10 +106,14 @@ config :phoenix, :json_library, Jason
 
 config :phoenix,
        :filter_parameters,
-       ~w(amount currency revenue value_json custom_value password token name title body markdown due submission term q filter company record_ids definition workspace_view_id kind page brief tags rating account_context field description constraints key cursor choices)
+       ~w(amount currency revenue value_json custom_value password token name title body markdown due submission term q filter company record_ids definition workspace_view_id kind page brief tags rating account_context field description constraints key cursor choices formula advice proposal rate months)
 
 # Campaigns send through EHOS's mail API; the tests give a stand-in.
 config :crm, Crm.Campaigns.Sender, mailer: EhosContract.Auth.Mail, links: CrmWeb.CampaignLinks
+
+if config_env() == :test do
+  config :crm, Crm.Metrics.Drafting, Crm.Metrics.DraftingMock
+end
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.

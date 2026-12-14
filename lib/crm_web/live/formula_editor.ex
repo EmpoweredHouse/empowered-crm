@@ -109,6 +109,13 @@ defmodule CrmWeb.Live.FormulaEditor do
   defdelegate decimal(unit, value), to: Quantity, as: :editable
   defdelegate display(unit, value), to: Quantity
 
+  @spec valid_amount?(binary(), binary()) :: boolean()
+  def valid_amount?(unit, text) do
+    Quantity.parse(Quantity.unit(unit), value(unit, text)) != :invalid
+  catch
+    :invalid -> false
+  end
+
   defp value("boolean", "true"), do: true
   defp value("boolean", "false"), do: false
 
