@@ -193,7 +193,7 @@ and final human acceptance.
 
 ## Verify the B1 tooling transition
 
-[GRO-251](https://linear.app/empoweredhouse/issue/GRO-251) is the single assessed
+[GRO-251](https://linear.app/empoweredhouse/issue/GRO-251) is the first assessed
 tooling change after GRO-252. The lead keeps a trusted copy of the pre-change factory
 and the assessed path inventory outside the worker. Use that factory for `authorize`
 on the clean parent before each attempt and `next` at each clean submitted build.
@@ -242,6 +242,34 @@ rerun cumulative replay, including later declarations. If evidence is missing or
 a check failed, stop integration. Recover original evidence or reauthorize on the
 last parent and submit a fresh build with independent checks. Never edit a failure
 into a pass or reuse a digest after a retry.
+
+### Signed scenario data and GRO-268
+
+A scenario can exercise a refusal with `%{employee_count: -1}` and acceptance with
+`%{employee_count: 0}`. Only direct scenario data values may use a minus sign on
+an integer literal from 1 through 9223372036854775808. The guard follows nested
+maps and lists. It rejects signed zero, underflow, negative floats, nested signs,
+variables, calls and arithmetic as operands. Defaults, options, map keys and
+other declarations retain their previous syntax. The guard never evaluates or
+rewrites the reviewed source. Model and receipt digests use the existing format.
+
+For [GRO-268](https://linear.app/empoweredhouse/issue/GRO-268) retain the original
+`GRO_251_MANIFEST` unchanged. The lead supplies a separate absolute external
+`GRO_268_MANIFEST` using the same schema, five successful checks and fresh
+independent review and playtest events bound to the new digest and the trusted
+pre-change factory's `protectedDiff`. Verify impact separately. The B1 assessment
+pins base `154a5463aecb8376f00c2b63604c32a29de3d376` and tree
+`58693f1f1f78e0ab434b8ae40f74e276f72d9e9d`. Its sole direct child modifies
+exactly the five `SIGNED_TOOLING` paths as regular 100644 blobs.
+
+Replay both transitions once with all intervening and later declaration histories.
+GRO-251 paths stay frozen through the GRO-268 base. Only the verified child may
+change the assessed files. Both inventories stay frozen thereafter, including
+edits reverted before handoff. Without GRO-268 the original freeze extends to HEAD.
+The disposable proof exercises the isolated package, scenarios and authenticated
+API. It checks the named 422 refusal without an append, a 200 with an append for
+zero, and failure when either boundary moves. Repeat on the real GRO-71 package
+at its own checkpoint.
 
 ## Decisions
 

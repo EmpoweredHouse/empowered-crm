@@ -13,7 +13,8 @@ defmodule DeclarationModel do
     {:__block__, _, forms} = body
     {uses, rest} = Enum.split_with(forms, &match?({:use, _, _}, &1))
     [{:use, _, [{:__aliases__, _, [:EhosContract, ^kind]}, options]}] = uses
-    Macro.prewalk([options | rest], &allowed/1)
+    Macro.prewalk(options, &allowed/1)
+    Enum.each(rest, &guard_form(kind, &1))
     module
   end
 
@@ -23,6 +24,52 @@ defmodule DeclarationModel do
     true = file == Macro.underscore(Atom.to_string(name)) <> ".ex"
     :Contract
   end
+
+  # Only direct scenario steps get data syntax. Walk every other subtree unchanged.
+  defp guard_form(:Contract, {:scenario, meta, [title, options, [do: body]]}) do
+    Macro.prewalk(options, &allowed/1)
+    guard_form(:Contract, {:scenario, meta, [title, [do: body]]})
+  end
+
+  defp guard_form(:Contract, {:scenario, _, [title, [do: body]]}) do
+    Macro.prewalk(title, &allowed/1)
+
+    steps =
+      case body do
+        {:__block__, _, forms} -> forms
+        step -> [step]
+      end
+
+    Enum.each(steps, &guard_step/1)
+  end
+
+  defp guard_form(_, form), do: Macro.prewalk(form, &allowed/1)
+
+  defp guard_step({step, _, [name, {:%{}, _, _} = data]})
+       when step in [:given, :command, :expect, :query, :on, :record, :issues] and is_atom(name),
+       do: guard_data(data)
+
+  defp guard_step({step, _, [{:%{}, _, _} = data]}) when step in [:state, :answers],
+    do: guard_data(data)
+
+  defp guard_step({:answers, _, [rows]}) when is_list(rows), do: guard_data(rows)
+  defp guard_step(step), do: Macro.prewalk(step, &allowed/1)
+
+  defp guard_data({:-, _, [n]}) when is_integer(n) and n in 1..9_223_372_036_854_775_808, do: :ok
+
+  defp guard_data({:%{}, _, entries}) do
+    Enum.each(entries, fn
+      {key, value} ->
+        Macro.prewalk(key, &allowed/1)
+        guard_data(value)
+
+      other ->
+        Macro.prewalk(other, &allowed/1)
+    end)
+  end
+
+  defp guard_data(items) when is_list(items), do: Enum.each(items, &guard_data/1)
+  defp guard_data(other), do: Macro.prewalk(other, &allowed/1)
 
   defp allowed({:@, _, [{name, _, _}]} = node) when name in [:moduledoc, :steps], do: node
 

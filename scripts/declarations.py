@@ -472,15 +472,24 @@ TOOLING = {
 }
 
 
-def tooling_changes(parent, candidate):
+SIGNED_BASE = "154a5463aecb8376f00c2b63604c32a29de3d376"
+SIGNED_TREE = "58693f1f1f78e0ab434b8ae40f74e276f72d9e9d"
+SIGNED_TOOLING = dict.fromkeys((
+    "scripts/declaration_model.exs", "scripts/declarations.py", "scripts/prove_declaration.py",
+    "scripts/test_declarations.py", "docs/milestone-dispatch/declarations.md",
+), "M")
+TOOLING_ISSUES = {"GRO-251", "GRO-268"}
+
+
+def tooling_changes(parent, candidate, inventory=TOOLING):
     raw = subprocess.check_output(["git", "diff", "--raw", "--no-abbrev", "--no-renames",
                                    "-z", parent, candidate, "--"]).decode().split("\0")
     require(raw.pop() == "" and raw and len(raw) % 2 == 0, "missing tooling changes")
     changes = {}
     for header, path in zip(raw[::2], raw[1::2]):
         old, new, before, after, status = header.removeprefix(":").split()
-        expected = TOOLING.get(path) if parent == TOOLING_BASE else "M"
-        require(path in TOOLING and status == expected and new == "100644"
+        expected = inventory.get(path) if parent == TOOLING_BASE else "M"
+        require(path in inventory and path not in changes and status == expected and new == "100644"
                 and old == ("000000" if status == "A" else "100644"), "unexpected tooling change")
         changes[path] = [old, new, before, after, status]
     return changes
@@ -488,32 +497,43 @@ def tooling_changes(parent, candidate):
 
 def tooling_manifest(record):
     base = assessment(record)
-    require(record["issue"] == "GRO-251" and record["milestone"] == "B1" and base == TOOLING_BASE
+    issue = record["issue"]
+    signed = issue == "GRO-268"
+    inventory = SIGNED_TOOLING if signed else TOOLING
+    require(issue in TOOLING_ISSUES and record["milestone"] == "B1"
+            and base == (SIGNED_BASE if signed else TOOLING_BASE)
             and record["events"][1]["changes"] == [], "wrong tooling assessment")
+    if signed:
+        require(git("rev-parse", base + "^{tree}") == SIGNED_TREE
+                and [event["stage"] for event in record["events"][:3]] == ["prepare", "impact", "build"]
+                and sum(event["stage"] == "build" for event in record["events"]) == 1,
+                "wrong signed tooling base or build history")
     parent = base
     ancestry = []
     for build in record["events"]:
         if build["stage"] != "build":
             continue
         sha = build["sha"]
-        require(build["contractBase"] == base and git("show", "-s", "--format=%P", sha) == parent,
+        require(re.fullmatch("[0-9a-f]{40}", sha) and build["contractBase"] == base
+                and git("show", "-s", "--format=%P", sha) == parent,
                 "missing tooling build or wrong parent")
         ancestry.append(dict(parent=parent, sha=sha, tree=git("rev-parse", sha + "^{tree}"),
-                             changes=tooling_changes(parent, sha)))
+                             changes=tooling_changes(parent, sha, inventory)))
         parent = sha
     require(ancestry and parent == record["events"][-1]["sha"], "wrong tooling candidate")
-    changes = tooling_changes(base, parent)
-    require(changes.keys() == TOOLING.keys(), "incomplete tooling transition")
+    changes = tooling_changes(base, parent, inventory)
+    require(changes.keys() == inventory.keys(), "incomplete tooling transition")
     diff = subprocess.check_output(["git", "diff", "--binary", "--full-index", "--no-renames",
                                     "--no-ext-diff", "--no-textconv", base, parent, "--"])
-    return dict(issue="GRO-251", milestone="B1", base=base, baseTree=git("rev-parse", base + "^{tree}"),
-                candidate=parent, ancestry=ancestry, allowlist=TOOLING, changes=changes,
+    return dict(issue=issue, milestone="B1", base=base, baseTree=git("rev-parse", base + "^{tree}"),
+                candidate=parent, ancestry=ancestry, allowlist=inventory, changes=changes,
                 diff=hashlib.sha256(diff).hexdigest(), protectedDiff=protected_diff(base, parent))
 
 
 def verify_tooling(record):
     manifest = tooling_manifest(record)
-    path = Path(os.environ.get("GRO_251_MANIFEST", ""))
+    key = "GRO_268_MANIFEST" if record["issue"] == "GRO-268" else "GRO_251_MANIFEST"
+    path = Path(os.environ.get(key, ""))
     require(path.is_absolute() and path.is_file() and not path.resolve().is_relative_to(Path.cwd()),
             "missing external tooling manifest")
     proof = json.loads(path.read_text())
@@ -536,7 +556,7 @@ def verify_tooling(record):
 
 
 def normal_revision(record):
-    if record.get("issue") == "GRO-251":
+    if record.get("issue") in TOOLING_ISSUES:
         verify_tooling(record)
         return None
     base = assessment(record)
@@ -602,11 +622,16 @@ def reviewed(record, previous, retained):
 
 def integrated(records, head):
     patches = [r for r in records if opted_in(r)]
-    tooling = [r for r in records if r.get("issue") == "GRO-251"]
-    if tooling:
-        require(len(tooling) == 1 and patches and not opted_in(tooling[0])
-                and tooling[0]["events"][-1]["stage"] != "decision",
-                "expected tooling transition after declarations")
+    tooling = {}
+    for record in records:
+        issue = record.get("issue")
+        if issue in TOOLING_ISSUES:
+            require(issue not in tooling and patches and not opted_in(record)
+                    and record["events"][-1]["stage"] != "decision",
+                    "expected tooling transition after declarations")
+            tooling[issue] = record
+    if "GRO-268" in tooling:
+        require("GRO-251" in tooling, "missing earlier tooling transition")
     if not patches:
         return
     clean(head)
@@ -619,13 +644,21 @@ def integrated(records, head):
             continue
         candidate = record["events"][-1]["sha"]
         if git("merge-base", candidate, first) == candidate:
-            require(record["issue"] != "GRO-251", "missing earlier declaration evidence")
+            require(record["issue"] not in TOOLING_ISSUES, "missing earlier declaration evidence")
             continue
         require(git("merge-base", candidate, head) == candidate, "unrelated implementation candidate")
         revision = normal_revision(record)
-        if record["issue"] == "GRO-251":
-            require(not git("diff", "--name-only", candidate, head, "--", *TOOLING),
-                    "tooling changed after independent verification")
+        if record["issue"] in TOOLING_ISSUES:
+            if "GRO-268" in tooling:
+                # Reject edits even if another commit restores the original blobs.
+                end = SIGNED_BASE if record["issue"] == "GRO-251" else head
+                frozen = TOOLING if end == SIGNED_BASE else TOOLING | SIGNED_TOOLING
+                require(git("merge-base", candidate, end) == candidate and
+                        not git("rev-list", "--full-history", candidate + ".." + end, "--", *frozen),
+                        "tooling changed outside verified transition")
+            else:
+                require(not git("diff", "--name-only", candidate, head, "--", *TOOLING),
+                        "tooling changed after independent verification")
         if revision or protected_diff(assessment(record), candidate):
             changes.append(record)
             revisions[record["issue"]] = revision
