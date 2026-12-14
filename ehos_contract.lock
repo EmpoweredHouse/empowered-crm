@@ -1210,6 +1210,26 @@
         person_id: [type: :id]
       ]
     },
+    "crm.reporting_currency.ecb_reference_rates_observed" => %{
+      1 => [
+        canonical_quotes: [type: :string],
+        corrects_id: [type: :id, optional: true],
+        digest: [type: :string],
+        format_version: [type: :integer],
+        observation_id: [type: :id],
+        publication_date: [type: :date],
+        retrieved_at: [type: :timestamp],
+        source: [type: :string]
+      ]
+    },
+    "crm.reporting_currency.reporting_currency_set" => %{
+      1 => [
+        currency_code: [type: :string],
+        policy_version: [type: :integer],
+        reporting_id: [type: :id],
+        revision: [type: :integer]
+      ]
+    },
     "crm.tasks.assigned" => %{
       1 => [
         assignee_id: [type: :id, optional: true],

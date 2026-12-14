@@ -134,7 +134,7 @@ defmodule CrmWeb.OpportunityLive do
       %{
         "name" => opportunity.name,
         "amount" => Records.amount(opportunity.amount),
-        "currency" => Records.get(opportunity.amount, :currency_code) || "USD",
+        "currency" => Records.get(opportunity.amount, :currency_code) || "",
         "close_date" => Records.day(opportunity.close_date),
         "company_id" => opportunity.company_id || "",
         "point_of_contact_id" => opportunity.point_of_contact_id || ""
@@ -209,7 +209,12 @@ defmodule CrmWeb.OpportunityLive do
                 <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
               </div>
               <div class="w-24">
-                <.input field={@form[:currency]} label="Currency" maxlength="3" />
+                <.input
+                  field={@form[:currency]}
+                  label="Currency for amount"
+                  placeholder="EUR"
+                  maxlength="3"
+                />
               </div>
             </div>
             <.input

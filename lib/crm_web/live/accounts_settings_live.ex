@@ -13,6 +13,11 @@ defmodule CrmWeb.AccountsSettingsLive do
   alias CrmWeb.Live.{AccountSettings, Labels, Records}
 
   @impl true
+  def mount(%{"section" => "reporting"}, _, socket) do
+    if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
+    {:ok, assign(socket, page_title: "Reporting currency", fields: true, reporting: true)}
+  end
+
   def mount(%{"section" => "metrics"}, _session, socket) do
     if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
     {:ok, assign(socket, page_title: "Organization metrics", fields: true, metrics: true)}
@@ -41,10 +46,11 @@ defmodule CrmWeb.AccountsSettingsLive do
       {:noreply,
        redirect(socket,
          to:
-           if(socket.assigns[:metrics],
-             do: "/settings/accounts?section=metrics",
-             else: "/settings/accounts?section=fields"
-           )
+           cond do
+             socket.assigns[:reporting] -> "/settings/accounts?section=reporting"
+             socket.assigns[:metrics] -> "/settings/accounts?section=metrics"
+             true -> "/settings/accounts?section=fields"
+           end
        )}
     end
   end
@@ -260,6 +266,15 @@ defmodule CrmWeb.AccountsSettingsLive do
   end
 
   @impl true
+  def render(%{reporting: true} = assigns) do
+    ~H"""
+    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
+      <:title icon="hero-adjustments-horizontal">Settings</:title>
+      <.live_component module={CrmWeb.ReportingPanel} id="reporting-panel" session={@session} />
+    </Layouts.crm>
+    """
+  end
+
   def render(%{fields: true} = assigns) do
     ~H"""
     <Layouts.crm
@@ -319,6 +334,11 @@ defmodule CrmWeb.AccountsSettingsLive do
               <.icon name="hero-arrow-left" class="size-4" /> Back to home
             </.link>
             <h1 class="mt-2 text-lg font-medium">Settings</h1>
+            <.link
+              :if={Crm.Authorizer.direct?(@actor, "crm.find_reporting_currency")}
+              href={~p"/settings/accounts?section=reporting"}
+              class="btn btn-sm mt-4"
+            >Reporting currency</.link>
             <.link
               :if={Crm.Metrics.admin?(@actor)}
               href="/settings/accounts?section=metrics"

@@ -31,6 +31,9 @@ defmodule CrmWeb.Navigation do
       Enum.any?(entry.read, &ContractCall.can?(actor, &1)) ->
         entry
 
+      entry.key == :settings and Crm.Authorizer.direct?(actor, "crm.find_reporting_currency") ->
+        %{entry | path: "/settings/accounts?section=reporting"}
+
       entry.key == :settings and actor != nil and CrmWeb.Live.FieldSettings.admin?(actor) ->
         %{entry | path: "/settings/accounts?section=fields"}
 

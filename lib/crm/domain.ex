@@ -189,6 +189,15 @@ defmodule Crm.Domain do
   relation(:anticorruption_layer, upstream: :mailbox, downstream: :communication)
   relation(:anticorruption_layer, upstream: :calendar_provider, downstream: :communication)
 
+  relation(:anticorruption_layer, upstream: :ecb_feed, downstream: :directory)
+
+  actor(:reporting_admin, :human, "Organization reporting administrator", context: :directory)
+
+  actor(:ecb_sync, :system, "ECB reference rate import",
+    backed_by: :ecb_feed,
+    context: :directory
+  )
+
   actor(:member, :human, "Workspace member")
   actor(:field_admin, :human, "Custom field administrator")
   actor(:metric_admin, :human, "Organization metric administrator")
@@ -217,6 +226,12 @@ defmodule Crm.Domain do
   entity(:workspace_member, "Workspace member",
     context: :directory,
     identity: :workspace_member_id
+  )
+
+  external(:ecb_feed, "ECB daily reference rates",
+    direction: :inbound,
+    unavailable_looks_like:
+      "Refresh fails. The last valid dated table remains in use with a warning when overdue"
   )
 
   external(:mailbox, "Mailbox provider (Google, Microsoft)",

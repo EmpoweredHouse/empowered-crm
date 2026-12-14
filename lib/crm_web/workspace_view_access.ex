@@ -31,7 +31,7 @@ defmodule CrmWeb.WorkspaceViewAccess do
         conn |> EhosContract.Auth.Plug.call([]) |> value_access(name)
 
       ["api", "commands", name]
-      when name in ~w(crm.define_metric crm.revise_metric crm.activate_manual_metric crm.set_metric_enabled crm.restore_metric_version crm.define_custom_field crm.revise_custom_field crm.archive_custom_field) ->
+      when name in ~w(crm.set_reporting_currency crm.define_metric crm.revise_metric crm.activate_manual_metric crm.set_metric_enabled crm.restore_metric_version crm.define_custom_field crm.revise_custom_field crm.archive_custom_field) ->
         register_before_send(conn, &check_duplicate(&1, name))
 
       _ ->
@@ -74,6 +74,7 @@ defmodule CrmWeb.WorkspaceViewAccess do
     end
   end
 
+  defp verifier("crm.set_reporting_currency"), do: Crm.Reporting.Status
   defp verifier(name) when name in @values, do: Crm.CustomValues.Store
 
   defp verifier(name),

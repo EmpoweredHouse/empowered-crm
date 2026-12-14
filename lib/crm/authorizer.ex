@@ -16,6 +16,18 @@ defmodule Crm.Authorizer do
     if Crm.CustomValues.allowed?(actor, kind, op), do: :ok, else: {:error, :missing_capability}
   end
 
+  def authorize(actor, %{contract: Crm.Contracts.ReportingCurrency} = request) do
+    # A reporting grant cannot be delegated or scoped. Audit refusals through EHOS too.
+    if direct?(actor, request.capability) do
+      Auth.authorize(actor, request)
+    else
+      Auth.authorize(
+        %{actor | capabilities: MapSet.delete(actor.capabilities, request.capability)},
+        request
+      )
+    end
+  end
+
   def authorize(actor, %{contract: Crm.Contracts.OrganizationMetrics} = r),
     do: check(actor, r, "metric_id", Model.capabilities(r.contract))
 
@@ -87,6 +99,13 @@ defmodule Crm.Authorizer do
     do: search(actor, request, "opportunity_id", "crm.list_opportunities", "crm.find_opportunity")
 
   def authorize(actor, request), do: Auth.authorize(actor, request)
+
+  @spec direct?(term(), String.t()) :: boolean()
+  def direct?(%Actor{kind: :credential, act: nil, subject: subject} = actor, name)
+      when is_binary(subject) and subject != "",
+      do: MapSet.member?(actor.capabilities, name) and not Map.has_key?(actor.scopes, name)
+
+  def direct?(_, _), do: false
 
   @doc "Check both company grants before using the relationship in a people page."
   @spec companies?(Actor.t()) :: boolean()

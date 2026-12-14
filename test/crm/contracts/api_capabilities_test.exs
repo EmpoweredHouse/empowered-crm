@@ -11,6 +11,8 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.set_reporting_currency", :command, %{}),
+        entry("crm.find_reporting_currency", :query, %{}),
         entry("crm.clear_company_custom_value", :command, %{}),
         entry("crm.clear_opportunity_custom_value", :command, %{}),
         entry("crm.clear_person_custom_value", :command, %{}),

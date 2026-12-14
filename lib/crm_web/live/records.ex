@@ -62,9 +62,18 @@ defmodule CrmWeb.Live.Records do
 
   def money(%{amount_micros: micros, currency_code: code}) when is_integer(micros) do
     whole = div(micros, 1_000_000)
-    cents = micros |> rem(1_000_000) |> abs() |> div(10_000)
+
+    fraction =
+      micros
+      |> rem(1_000_000)
+      |> abs()
+      |> Integer.to_string()
+      |> String.pad_leading(6, "0")
+      |> String.trim_trailing("0")
+      |> String.pad_trailing(2, "0")
+
     sign = if micros < 0 and whole == 0, do: "-", else: ""
-    "#{sign}#{group(whole)}.#{String.pad_leading(Integer.to_string(cents), 2, "0")} #{code}"
+    "#{sign}#{group(whole)}.#{fraction} #{code}"
   end
 
   def money(_other), do: nil
@@ -103,25 +112,38 @@ defmodule CrmWeb.Live.Records do
     end
   end
 
-  @doc "An amount from a form's number and currency, or nil without a number."
-  @spec money(String.t() | nil, String.t() | nil) :: map() | nil
-  def money(amount, currency) do
-    with amount when is_binary(amount) <- blank(amount),
-         {decimal, ""} <- Decimal.parse(amount) do
-      micros = decimal |> Decimal.mult(1_000_000) |> Decimal.round(0) |> Decimal.to_integer()
-      %{amount_micros: micros, currency_code: blank(currency) |> upcase()}
+  @doc "A blank pair is optional. Invalid pairs must not clear an existing value."
+  @spec money(term(), term()) :: map() | nil | :invalid_money
+  def money(amount, currency)
+      when (is_nil(amount) or is_binary(amount)) and (is_nil(currency) or is_binary(currency)) do
+    parse_money(blank(amount), blank(currency))
+  end
+
+  def money(_, _), do: :invalid_money
+  defp parse_money(nil, nil), do: nil
+
+  defp parse_money(amount, code) when is_binary(amount) and is_binary(code) do
+    with true <- Regex.match?(~r/\A-?[0-9]{1,13}(?:\.[0-9]{1,6})?\z/, amount),
+         true <- Regex.match?(~r/\A[a-zA-Z]{3}\z/, code),
+         micros = amount |> Decimal.new() |> Decimal.mult(1_000_000) |> Decimal.to_integer(),
+         true <- micros in -9_223_372_036_854_775_808..9_223_372_036_854_775_807 do
+      %{amount_micros: micros, currency_code: String.upcase(code)}
     else
-      _none -> nil
+      _ -> :invalid_money
     end
   end
 
-  defp upcase(nil), do: "USD"
-  defp upcase(code), do: String.upcase(code)
+  defp parse_money(_, _), do: :invalid_money
 
   @doc "A form's amount, as its number: `1250.5` for 1,250.50."
   @spec amount(map() | nil) :: String.t() | nil
   def amount(%{amount_micros: micros}) when is_integer(micros),
-    do: micros |> Decimal.new() |> Decimal.div(1_000_000) |> Decimal.normalize() |> to_string()
+    do:
+      micros
+      |> Decimal.new()
+      |> Decimal.div(1_000_000)
+      |> Decimal.normalize()
+      |> Decimal.to_string(:normal)
 
   def amount(_none), do: nil
 

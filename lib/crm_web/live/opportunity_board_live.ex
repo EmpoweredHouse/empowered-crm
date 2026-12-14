@@ -14,17 +14,60 @@ defmodule CrmWeb.OpportunityBoardLive do
 
   @impl true
   def mount(_params, _session, socket) do
+    schedule_refresh(socket)
+
     {:ok,
      socket
      |> assign(:page_title, "Opportunities by stage")
      |> assign(:adding, false)
      |> assign(:form, OpportunitiesLive.blank_form())
-     |> OpportunitiesLive.assign_choices()
+     |> assign(
+       :reconnecting,
+       match?(%{"_mounts" => n} when is_integer(n) and n > 0, get_connect_params(socket))
+     )
      |> load()}
   end
 
+  defp schedule_refresh(socket) do
+    if connected?(socket), do: Process.send_after(self(), :refresh_board, 15_000)
+  end
+
+  @impl true
+  def handle_info(:refresh_board, socket) do
+    schedule_refresh(socket)
+    {:noreply, load(socket)}
+  end
+
   defp load(socket) do
-    rows = ContractCall.rows(socket, "crm.list_opportunities")
+    case ContractCall.actor(socket) do
+      {:ok, actor} when actor.subject == socket.assigns.actor.subject ->
+        socket
+        |> refresh_access(actor)
+        |> OpportunitiesLive.assign_choices()
+        |> board(Crm.Reporting.Forecast.board(actor))
+
+      _ ->
+        redirect(socket, to: "/auth/ehos/sign-in")
+    end
+  end
+
+  defp refresh_access(socket, actor) when actor == socket.assigns.actor, do: socket
+
+  defp refresh_access(socket, actor) do
+    navigation = CrmWeb.Navigation.for_view(actor, __MODULE__)
+
+    socket =
+      socket
+      |> cancel_async(:palette)
+      |> assign(actor: actor, navigation: navigation, palette: nil)
+      |> CrmWeb.Live.SignedIn.load_favorites()
+
+    if navigation.can_create?,
+      do: socket,
+      else: assign(socket, adding: false, form: OpportunitiesLive.blank_form())
+  end
+
+  defp board(socket, {rows, forecast}) do
     by_stage = Enum.group_by(rows, & &1.stage)
 
     stages = Labels.choices(:opportunity_stage)
@@ -38,7 +81,7 @@ defmodule CrmWeb.OpportunityBoardLive do
           label: label,
           cards: cards,
           count: length(cards),
-          total: total(cards),
+          total: total(cards, forecast),
           position: position,
           of: length(stages)
         }
@@ -46,29 +89,70 @@ defmodule CrmWeb.OpportunityBoardLive do
 
     socket
     |> assign(:columns, columns)
-    |> assign(:summary, %{count: length(rows), total: total(rows)})
+    |> assign(:summary, %{count: length(rows), total: total(rows, forecast)})
   end
 
-  # The cards' amounts added up, when they are all in one currency; amounts in several are not
-  # added, and the board says so rather than showing nothing.
-  defp total(cards) do
-    case cards |> Enum.map(& &1.amount) |> Enum.reject(&is_nil/1) do
-      [] ->
-        "—"
+  defp total([], _), do: "—"
 
-      amounts ->
-        sum(amounts, amounts |> Enum.map(&Records.get(&1, :currency_code)) |> Enum.uniq())
+  defp total(cards, {:ok, result}) do
+    ids = Enum.map(cards, & &1.opportunity_id)
+    issues = result.issues |> Map.take(ids) |> Map.values() |> Enum.uniq() |> Enum.sort()
+
+    fx =
+      Enum.any?(cards, fn card ->
+        code = Records.get(card.amount, :currency_code)
+        code in Crm.Reporting.Setting.codes() and code != result.currency
+      end)
+
+    [
+      amount(ids, issues, result),
+      if(fx && result.date, do: "ECB #{result.date}"),
+      if(fx && result.delayed, do: "Publication delayed"),
+      if(fx && result.failed, do: "Refresh failed")
+    ]
+    |> join()
+  end
+
+  defp total(cards, {:error, :unset}) do
+    codes = cards |> Enum.map(&Records.get(&1.amount, :currency_code)) |> Enum.uniq()
+
+    [
+      if(nil in codes, do: "Missing amount"),
+      if(match?([_, _ | _], List.delete(codes, nil)), do: "Several currencies"),
+      "Reporting currency not set"
+    ]
+    |> join()
+  end
+
+  defp total(_, _), do: "Reporting unavailable"
+
+  defp amount(ids, [], result) do
+    case Crm.Reporting.Conversion.sum(Enum.map(ids, &Map.fetch!(result.lines, &1))) do
+      :incomplete -> "Incomplete · Total out of range"
+      sum -> Records.money(%{amount_micros: sum, currency_code: result.currency})
     end
   end
 
-  defp sum(amounts, [code]) do
-    micros = amounts |> Enum.map(&Records.get(&1, :amount_micros)) |> Enum.sum()
-    Records.money(%{amount_micros: micros, currency_code: code})
-  end
-
-  defp sum(_amounts, _several), do: "Several currencies"
+  defp amount(_, issues, _), do: join(["Incomplete" | Enum.map(issues, &reason/1)])
+  defp reason(:missing_amount), do: "Missing amount"
+  defp reason(:missing_quote), do: "Missing exchange rate"
+  defp reason(:unsupported), do: "Unsupported currency"
+  defp reason(:overflow), do: "Amount out of range"
+  defp join(parts), do: parts |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
 
   @impl true
+  def handle_event("draft", %{"opportunity" => params} = event, socket) do
+    socket = assign(socket, :reconnecting, false)
+
+    case OpportunitiesLive.editor(socket, event) do
+      {:ok, _actor} ->
+        {:noreply, assign(socket, adding: true, form: to_form(params, as: :opportunity))}
+
+      {:error, socket} ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("move", %{"opportunity_id" => id, "stage" => stage}, socket) do
     case Labels.parse(:opportunity_stage, stage) do
       nil ->
@@ -90,12 +174,8 @@ defmodule CrmWeb.OpportunityBoardLive do
       {:noreply,
        assign(socket, adding: !socket.assigns.adding, form: OpportunitiesLive.blank_form())}
 
-  def handle_event("add", %{"opportunity" => params}, socket) do
-    case ContractCall.command(
-           socket,
-           "crm.create_opportunity",
-           OpportunitiesLive.input(params, socket)
-         ) do
+  def handle_event("add", event, socket) do
+    case OpportunitiesLive.create(socket, event) do
       {:ok, _receipt} ->
         {:noreply,
          socket
@@ -103,9 +183,8 @@ defmodule CrmWeb.OpportunityBoardLive do
          |> assign(adding: false, form: OpportunitiesLive.blank_form())
          |> load()}
 
-      {:error, message} ->
-        {:noreply,
-         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :opportunity))}
+      {:error, socket} ->
+        {:noreply, socket}
     end
   end
 
@@ -142,17 +221,27 @@ defmodule CrmWeb.OpportunityBoardLive do
           </div>
           <div class="flex flex-col gap-1">
             <dt>
-              <.group_label>Total amount</.group_label>
+              <.group_label>Total amount · Forecast</.group_label>
             </dt>
-            <dd class="text-[22px] font-medium tracking-[-.01em]">
+            <dd class="text-sm font-medium">
               {@summary.total}
             </dd>
           </div>
         </dl>
       </:toolbar>
 
+      <%!-- LiveView matches the previous open draft by form id during reconnect. --%>
+      <form
+        :if={@reconnecting && !@adding && @navigation.can_create?}
+        id="opportunity-form"
+        phx-change="draft"
+        hidden
+      >
+      </form>
       <OpportunitiesLive.opportunity_form
         :if={@adding}
+        editor={@actor.subject}
+        change="draft"
         form={@form}
         company_options={@company_options}
         person_options={@person_options}
@@ -218,6 +307,7 @@ defmodule CrmWeb.OpportunityBoardLive do
                 for={%{}}
                 id={"move-#{card.opportunity_id}"}
                 phx-change="move"
+                phx-auto-recover="ignore"
                 class="[&_.fieldset]:mb-0 [&_.fieldset]:py-0"
               >
                 <input type="hidden" name="opportunity_id" value={card.opportunity_id} />

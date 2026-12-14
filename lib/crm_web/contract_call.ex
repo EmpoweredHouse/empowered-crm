@@ -26,6 +26,9 @@ defmodule CrmWeb.ContractCall do
   @doc "Sends one submission. Keep its key for retries and issue a new one for the next submission."
   @spec command(as(), String.t(), map(), String.t()) ::
           {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
+  def command(_, _, %{amount: :invalid_money}, _), do: invalid_money()
+  def command(_, _, %{annual_revenue: :invalid_money}, _), do: invalid_money()
+
   def command(as, name, input, key) do
     with {:ok, actor} <- actor(as),
          true <- is_binary(key),
@@ -40,6 +43,11 @@ defmodule CrmWeb.ContractCall do
     end
   end
 
+  defp invalid_money,
+    do:
+      {:error,
+       "Enter an amount with up to six decimal places and a three-letter currency, or leave both blank."}
+
   # EHOS checks the actor and command but returns the first receipt regardless of new fields.
   defp same_target?(%{duplicate: false}, _name, _params), do: true
 
@@ -47,6 +55,11 @@ defmodule CrmWeb.ContractCall do
     Enum.all?(receipt.identity, fn {field, id} -> Map.get(params, to_string(field), id) == id end) and
       same_record?(name, receipt.events, params)
   end
+
+  defp same_record?("crm.set_reporting_currency", [event], params),
+    do:
+      event.revision == params["expected_revision"] + 1 and
+        event.currency_code == params["currency_code"]
 
   defp same_record?(name, events, params)
        when name in ~w(crm.link_task crm.unlink_task crm.link_note crm.unlink_note) do

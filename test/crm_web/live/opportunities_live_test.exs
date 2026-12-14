@@ -23,6 +23,44 @@ defmodule CrmWeb.OpportunitiesLiveTest do
     assert render(view) =~ "1,250.50 USD"
   end
 
+  test "the board recovers unsaved fields only for the same editor with create access", %{
+    conn: conn
+  } do
+    path = "/opportunities/board"
+    draft = disconnected_form(conn, path)
+    {:ok, same, _} = live(signed_in(conn), path)
+    render_change(same, "draft", draft)
+    assert has_element?(same, "#opportunity_name[value=Renewal]")
+    assert has_element?(same, "#opportunity_currency[value=PLN]")
+
+    for other <- [
+          signed_in(conn, "member-ann"),
+          signed_in(conn, "member-tim", without(["crm.create_opportunity"]))
+        ] do
+      {:ok, view, _} = live(other, path)
+      render_change(view, "draft", draft)
+      refute has_element?(view, "#opportunity_name")
+      refute render(view) =~ "Renewal"
+    end
+  end
+
+  test "a pending save from the previous editor is discarded even before another change", %{
+    conn: conn
+  } do
+    for path <- ["/opportunities/board", "/opportunities"] do
+      draft = disconnected_form(conn, path)
+      other = signed_in(conn, "member-ann")
+      {:ok, view, _} = live(other, path)
+      render_click(element(view, "#add-opportunity"))
+      render_submit(view, "add", draft)
+      refute has_element?(view, "#opportunity_name")
+      render_click(element(view, "#add-opportunity"))
+      assert has_element?(view, "#opportunity_name[value='']")
+      {:ok, _, html} = live(other, path)
+      refute html =~ "Renewal"
+    end
+  end
+
   test "the table filters by stage", %{conn: conn} do
     new = given("crm.create_opportunity", %{name: "New one"}, :opportunity_id)
     won = given("crm.create_opportunity", %{name: "Won", stage: "customer"}, :opportunity_id)
@@ -84,5 +122,27 @@ defmodule CrmWeb.OpportunitiesLiveTest do
     assert summary =~ "Total amount"
     assert summary =~ "Several currencies"
     assert view |> element("#column-new") |> render() =~ "Several currencies"
+  end
+
+  defp disconnected_form(conn, path) do
+    {:ok, view, _} = live(signed_in(conn), path)
+    render_click(element(view, "#add-opportunity"))
+
+    [editor] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#opportunity-form input[type=hidden][name=editor]")
+      |> LazyHTML.attribute("value")
+
+    %{
+      "editor" => editor,
+      "opportunity" => %{
+        "name" => "Renewal",
+        "amount" => "12",
+        "currency" => "PLN",
+        "stage" => "new"
+      }
+    }
   end
 end

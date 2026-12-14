@@ -112,7 +112,7 @@ defmodule CrmWeb.CompaniesLive do
           "domain" => "",
           "linkedin" => "",
           "revenue" => "",
-          "currency" => "USD",
+          "currency" => "",
           "mine" => "true"
         },
         as: :company
@@ -174,7 +174,12 @@ defmodule CrmWeb.CompaniesLive do
               <.input field={@form[:revenue]} label="Annual revenue" inputmode="decimal" />
             </div>
             <div class="w-24">
-              <.input field={@form[:currency]} label="Currency" maxlength="3" />
+              <.input
+                field={@form[:currency]}
+                label="Currency for amount"
+                placeholder="EUR"
+                maxlength="3"
+              />
             </div>
           </div>
           <.input field={@form[:mine]} type="checkbox" label="I am its account owner" />
