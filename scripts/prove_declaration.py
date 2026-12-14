@@ -155,6 +155,8 @@ def prove_queries(base, spec):
     reject_change(authorizer, combined, "people?(actor)", "allowed without crm.list_companies")
     reject_change(authorizer, combined, "companies?(actor)", "allowed without crm.list_people")
 
+    reject_change(Path(d.FIXTURE), "read_grants: ~w(crm.list_companies",
+                  "read_grants: ~w(crm.probe_company crm.list_companies", "invalid companion grant")
     many = Path("lib/crm/companies/probe_companies.ex")
     reject_change(many, ' and like(r.name, "Selected %")', "", "unexpected query rows")
     print("Rejected extra unselected row", flush=True)
@@ -170,13 +172,44 @@ def prove_queries(base, spec):
     reject_change(many, "deleted = false", "deleted = true", "unexpected query rows")
     print("Rejected wrong result for probe_companies", flush=True)
     d.mix(".", "test", api, "--warnings-as-errors", env=env)
-    d.require(Path(env["DECLARATION_RECEIPT"]).is_file(), "missing query proof")
+    d.require(json.loads(Path(env["DECLARATION_RECEIPT"]).read_text()) ==
+              ["success", [], sorted(spec["queries"])], "missing query proof")
     print("Verified combined member grants, each grant denial, required 422 and exact one/many 200 without writes", flush=True)
+
+    # Exercise both administrator paths without weakening the single-action proof.
+    contract, fixture = Path(COMPANIES), Path(d.FIXTURE)
+    saved = {path: path.read_text() for path in (contract, fixture, authorizer)}
+    contract.write_text(saved[contract].replace('query :probe_company, "Probe one", reads: :companies, by: :member',
+                                                'query :probe_company, "Probe one", reads: :companies, by: :administrator'))
+    authorizer.write_text(saved[authorizer].replace('%{kind: :query, capability: "crm.probe_company"} = request) do',
+        '%{capability: cap} = request) when cap in ~w(crm.probe_company crm.add_probe) do'))
+    grants = "~w(crm.list_companies crm.find_company crm.list_people crm.find_person)"
+    fixture.write_text(saved[fixture].replace('success: %{name: "allowed"}',
+                                              'read_grants: ' + grants + ', success: %{name: "allowed"}'))
+    d.require(all(path.read_text() != original for path, original in saved.items()), "admin setup drift")
+    env.update(DECLARATION_RECEIPT=str(Path("_build/admin-passed").resolve()),
+               DECLARATION_COMMANDS='["add_probe"]')
+    for bad, reason in [("crm.find_company", "Enum.uniq(reads)"), ("crm.add_probe", "invalid companion"),
+                        ("crm.invented", "invalid companion"), ("crm.add_company", "invalid companion"),
+                        ("crm.find_company:scoped", "invalid companion")]:
+        reject_change(fixture, grants, grants[:-1] + " " + bad + ")", reason)
+    reject_change(authorizer, combined, "people?(actor)", "allowed without crm.list_companies")
+    d.mix(".", "test", api, "--warnings-as-errors", env=env)
+    d.require(json.loads(Path(env["DECLARATION_RECEIPT"]).read_text()) ==
+              ["success", ["add_probe"], sorted(spec["queries"])], "missing admin proof")
+    for path, original in saved.items():
+        path.write_text(original)
+    print("Verified exact administrator command and query grants and each omission", flush=True)
+
+
+def inject(fixture, probes):
+    marker = "  def requests("
+    return fixture.replace(marker, probes + "\n" + marker, 1)
 
 
 def existing(source, name="probe_owner"):
     start = source.index("    command :assign_account_owner")
-    end = source.index("    command(:delete_company")
+    end = source.index("    end\n", start) + len("    end\n\n")
     new = source[start:end].replace("assign_account_owner", name).replace(
         "rejects: :only_an_active_company,", "rejects: [:only_an_active_company, :owner_required],", 1)
     title = "a member probes" if name == "probe_owner" else "a member verifies"
@@ -266,9 +299,8 @@ def prove(root):
   def probe_owner""")
     company.write_text(implementation[:start] + handler + implementation[start:])
     (root / d.CAPABILITIES).write_text(d.capabilities("HEAD", {"commands": ["probe_owner"]}))
-    fixture.write_text('''defmodule Crm.DeclarationFixtures do
-  import CrmWeb.ApiCase
-
+    original = fixture.read_text()
+    fixture.write_text(inject(original, '''
   def requests("probe_owner", token) do
     active = create(token, "crm.add_company", %{name: "Active"}, "company_id")
     deleted = create(token, "crm.add_company", %{name: "Deleted"}, "company_id")
@@ -279,8 +311,7 @@ def prove(root):
       refusals: %{"owner_required" => %{company_id: active}}
     }
   end
-end
-''')
+'''))
     env.update(DECLARATION_REFUSALS=json.dumps({"probe_owner": ["owner_required"]}),
                DECLARATION_COMMANDS=json.dumps(["probe_owner"]), DECLARATION_RECEIPT=str(root / "passed"))
     company.write_text(implementation[:start] + handler.replace("command.account_owner_id", "nil")
@@ -289,22 +320,31 @@ end
     company.write_text(implementation[:start] + handler + implementation[start:])
     check("test", "test/crm/contracts", "--warnings-as-errors")
     check("test", api, "--warnings-as-errors")
-    (root / "passed").unlink()
+    receipt = root / "passed"
+
+    def incomplete():
+        if receipt.exists():
+            results = receipt.read_text().splitlines()
+            receipt.unlink()
+            return sorted(results) != ['["probe_owner","owner_required"]', '["success",["probe_owner"],[]]']
+        return True
+
+    d.require(not incomplete(), "missing API case")
     good = fixture.read_text()
     fixture.write_text(good.replace("active = create(token,", 'active = create(EhosContract.Auth.Testing.credential("reader", []),'))
     check("test", api, "--warnings-as-errors", failure="403")
-    d.require(not (root / "passed").exists(), "wrong credentials passed")
+    d.require(incomplete(), "wrong credentials passed")
     fixture.write_text(good.replace('"owner_required" => %{company_id: active}', '"owner_required" => %{}'))
     check("test", api, "--warnings-as-errors", failure="invalid")
-    d.require(not (root / "passed").exists(), "malformed refusal passed")
+    d.require(incomplete(), "malformed refusal passed")
     fixture.write_text(good.replace('"owner_required" => %{company_id: active}',
                                     '"owner_required" => %{company_id: deleted}'))
     check("test", api, "--warnings-as-errors", failure="only_an_active_company")
-    d.require(not (root / "passed").exists(), "wrong business refusal passed")
+    d.require(incomplete(), "wrong business refusal passed")
     fixture.write_text(good.replace("rejection: %{company_id: deleted}",
                                     'rejection: %{company_id: active, account_owner_id: "member-tim"}'))
     check("test", api, "--warnings-as-errors", failure="right: 422")
-    d.require(not (root / "passed").exists(), "failed API run issued a receipt")
+    d.require(incomplete(), "failed API run issued a receipt")
 
     fixture.write_text(good)
     successive(root, source, implementation, handler, good)
@@ -433,7 +473,7 @@ def successive(root, source, implementation, handler, fixture):
             exclude.write("\n/deps\n")
         Path(COMPANIES).write_text(source)
         company.write_text(implementation)
-        support.unlink()
+        support.write_bytes(subprocess.check_output(["git", "-C", d.ROOT, "show", "HEAD:" + d.FIXTURE]))
         Path(d.CAPABILITIES).write_bytes(subprocess.check_output(
             ["git", "-C", d.ROOT, "show", "HEAD:" + d.CAPABILITIES]))
         (Path("patch") / PROBE).unlink()
@@ -452,7 +492,7 @@ def successive(root, source, implementation, handler, fixture):
                 spec.update(QUERIES)
                 files[COMPANIES] = contract.rsplit("end", 1)[0] + QUERY_SOURCE + "end\n"
                 query_handlers()
-                fixture = fixture.rsplit("end", 1)[0] + QUERY_REQUESTS + "end\n"
+                fixture = inject(fixture, QUERY_REQUESTS)
                 spec["commands"].append("add_probe")
                 spec["invariants"].append("valid_probe")
                 cases["success"]["add_probe"] = "an administrator adds a probe"
@@ -462,7 +502,7 @@ def successive(root, source, implementation, handler, fixture):
                 files[PROBE] = ADMIN_UNIT
                 files[TEST] = PROBE_TEST
                 Path("lib/crm/probe.ex").write_text(PROBE_HANDLER)
-                fixture = fixture.rsplit("end", 1)[0] + PROBE_REQUESTS
+                fixture = inject(fixture, PROBE_REQUESTS.rsplit("end", 1)[0])
             files[d.CAPABILITIES] = d.capabilities(base, spec)
             for path, content in d.registrations(base, files).items():
                 Path(path).write_text(content)
@@ -486,7 +526,9 @@ def successive(root, source, implementation, handler, fixture):
                       env=dict(os.environ, DECLARATION_COMMANDS='["add_probe"]',
                                DECLARATION_REFUSALS='{"add_probe":["valid_probe"]}',
                                DECLARATION_RECEIPT=str(Path("_build/probe-passed").resolve())))
-                d.require(Path("_build/probe-passed").is_file(), "missing new-unit API proof")
+                d.require(sorted(Path("_build/probe-passed").read_text().splitlines()) ==
+                          ['["add_probe","valid_probe"]', '["success",["add_probe"],[]]'],
+                          "missing new-unit API proof")
                 print("Verified new administrator unit and ordinary member denial", flush=True)
             files[COMPANIES] = Path(COMPANIES).read_text()
             cases["patch"] = d.digest(files)
@@ -571,7 +613,108 @@ def snapshot():
     return d.git("rev-parse", "HEAD")
 
 
+INDUSTRIES = """
+defmodule Crm.Contracts.Probe do
+  use EhosContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.probe"
+
+  aggregate :probe, "Retained industries" do
+    identity(:probe_id)
+    state do
+      field(:retained, :integer, default: 0)
+    end
+    invariant(:bounded_industry_count, "Retain up to 1000 industries including archived entries")
+    command :add_industries, "Add industries", by: :member, emits: :industries_added,
+      rejects: :bounded_industry_count do
+      field(:active, {:list, :string})
+      field(:archived, {:list, :string})
+    end
+    event :industries_added, "Industries added" do
+      field(:active, {:list, :string})
+      field(:archived, {:list, :string})
+    end
+  end
+
+  scenario "the next addition exceeds the retained limit" do
+    given(:industries_added, %{probe_id: "singleton", active: ACTIVE_NAMES, archived: ["archive"]})
+    command(:add_industries, %{probe_id: "singleton", active: ["next"], archived: []})
+    rejected(:bounded_industry_count)
+  end
+
+  scenario "add the first industry" do
+    command(:add_industries, %{probe_id: "singleton", active: ["first"], archived: []})
+    expect(:industries_added, %{probe_id: "singleton", active: ["first"], archived: []})
+  end
+end
+""".replace("ACTIVE_NAMES", json.dumps(list(map(str, range(1, 1000)))))
+
+INDUSTRY_HANDLER = """
+defmodule Crm.Probe do
+  use Crm.Contracts.Probe, aggregate: :probe
+
+  @impl true
+  def add_industries(c, state) do
+    if state.retained + length(c.active) + length(c.archived) > 1000,
+      do: reject(:bounded_industry_count),
+      else: emit(%IndustriesAdded{probe_id: c.probe_id, active: c.active, archived: c.archived})
+  end
+
+  @impl true
+  def evolve(s, e), do: %{s | retained: s.retained + length(e.active) + length(e.archived)}
+end
+"""
+
+INDUSTRY_REQUESTS = """
+  def requests("add_industries", token), do: industries(token, 999)
+"""
+INDUSTRY_SETUP = """
+  def refusal("add_industries", "bounded_industry_count", token), do: industries(token, 1000)
+  def refusal(name, _, token), do: requests(name, token)
+
+  defp industries(token, count) do
+    seed = %{probe_id: "singleton", active: Enum.map(1..(count - 1), &to_string/1), archived: ["archive"]}
+    before = Crm.Repo.aggregate("ehos_contract_events", :count)
+    accepted(command(token, "crm.add_industries", seed, Ecto.UUID.generate()))
+    true = Crm.Repo.aggregate("ehos_contract_events", :count) == before + 1
+    request = %{probe_id: "singleton", active: ["next"], archived: []}
+    %{success: request, rejection: %{}, refusals: %{"bounded_industry_count" => request}}
+  end
+end
+"""
+
+
+def prove_limit(root):
+    archive = subprocess.check_output(["git", "archive", "HEAD"])
+    subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
+    d.link_dependencies(root, "test")
+    (root / PROBE).write_text(INDUSTRIES)
+    (root / "lib/crm/probe.ex").write_text(INDUSTRY_HANDLER)
+    for path, content in d.registrations("HEAD", [PROBE]).items():
+        (root / path).write_text(content)
+    support = root / d.FIXTURE
+    fixture = inject(support.read_text(), INDUSTRY_REQUESTS).rsplit("end", 1)[0] + INDUSTRY_SETUP
+    api = "scripts/declaration_api_test.exs"
+    (root / api).write_bytes(Path(api).read_bytes())
+    env = dict(os.environ, MIX_ENV="test", MIX_DEPS_PATH=str(Path("deps").resolve()),
+               DECLARATION_COMMANDS='["add_industries"]', DECLARATION_QUERIES="{}",
+               DECLARATION_REFUSALS='{"add_industries":["bounded_industry_count"]}')
+    # A full singleton cannot also accept the same addition, even in a new transaction.
+    support.write_text(fixture.replace("industries(token, 999)", "industries(token, 1000)"))
+    result = subprocess.run(["mise", "exec", "--", "mix", "test", api], cwd=root,
+                            env=dict(env, DECLARATION_RECEIPT=str(root / "failed")),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    d.require(result.returncode and "left:  422" in result.stdout and "right: 200" in result.stdout,
+              "expected full singleton failure: " + result.stdout[-1500:])
+    support.write_text(fixture)
+    receipt = root / "limit"
+    d.mix(root, "test", api, "--warnings-as-errors", env=dict(env, DECLARATION_RECEIPT=str(receipt)))
+    d.require(sorted(receipt.read_text().splitlines()) ==
+              ['["add_industries","bounded_industry_count"]', '["success",["add_industries"],[]]'], "missing limit evidence")
+    print("Verified 999 + 1 and independent 1000 + 1 refusal, including archived industry", flush=True)
+
+
 if __name__ == "__main__":
     d.CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
+        prove_limit(Path(folder))
     with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
         prove(Path(folder))

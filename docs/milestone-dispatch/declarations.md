@@ -69,12 +69,23 @@ handlers, normal tests and `Crm.DeclarationFixtures` in `test/support/declaratio
 `%{success: params, rejection: invalid_params}` for that command using synthetic data.
 The supplied token has only capabilities granted to `crm.member` by the compiled contracts.
 Create prerequisites through the authenticated API. The gate checks 401, 403, 422 and no
-event append on refusals, then 200 and an append on success. For each new invariant
+event append on refusals, plus 200 and an append on success. For each new invariant
 include a `refusals` map alongside `success` and `rejection`. Key it by the invariant's
 string name and supply a well-formed request to the command in the reviewed refusal
 scenario. The authenticated 422 body must name that invariant under `rejected`, and the
 event count must stay unchanged. Malformed input alone cannot cover an invariant.
 Keep the business refusal in the normal API tests as well.
+
+Each named refusal runs in its own non-async API sandbox. Successful commands and
+their queries share one test so a query sees the writes it depends on. For separate
+setup, implement `refusal(command_name, invariant_name, member_token)` returning
+`%{refusals: %{invariant_name => params}}` and any required `read_grants`. Include
+a last clause delegating all other cases to `requests/2`. Without this callback the
+checker calls `requests/2` afresh for each refusal. Seed through authenticated requests.
+For example, prepare 999 retained industries including one archived entry for success
+and 1,000 including one archived entry for the bounded refusal. Neither test clears data.
+The checker requires a zero test exit and exactly one fresh receipt entry for each
+named refusal and the entire successful command and query test. A partial run fails.
 
 For every new query, `requests/2` returns the valid input and all expected rows.
 Use the IDs returned by authenticated setup. A single row can use
@@ -95,8 +106,11 @@ For a member query that also needs both directory reads, a fixture can return
 Include every additional required member read in `read_grants`. Omit it for a standalone
 query. The checker uses the compiled member grants for success and removes the action
 and each listed grant in turn, requiring 403 each time. It checks 401 without a credential
-and 403 with no grants. For administrator-only queries it requires member denial and
-uses just the action for success. Each missing required key must give a 422 naming that
+and 403 with no grants. For administrator-only commands and queries it requires ordinary member denial and
+uses exactly the action plus the listed reads. Include the same prerequisites on separate
+refusal fixtures. Omitting any one grant must give 403 without writing. An empty list
+checks the action alone. Only distinct compiled query capabilities with the member role
+and no scope qualify. The action itself, unknown names and write grants fail. Each missing required key must give a 422 naming that
 key. Valid input must give 200. Every query request leaves the event count unchanged.
 
 Use one or more distinct expected rows with the same nonempty set of string keys.
@@ -176,6 +190,58 @@ ordinary reviewed revisions and preserves earlier declaration additions, includi
 inputs and expectations. It compares the integrated model with the last reviewed model
 and executes the credential checks for all declarations. Keep integrated `ehosctl verify`
 and final human acceptance.
+
+## Verify the B1 tooling transition
+
+[GRO-251](https://linear.app/empoweredhouse/issue/GRO-251) is the single assessed
+tooling change after GRO-252. The lead keeps a trusted copy of the pre-change factory
+and the assessed path inventory outside the worker. Use that factory for `authorize`
+on the clean parent before each attempt and `next` at each clean submitted build.
+Keep the original assessment at `f2ee9cc3c5a9f6885104e12d49703123f4f145da`.
+Each build is one direct child of the preceding candidate or that base. Preserve each
+commit on integration. Never let a candidate generate its own approval.
+
+Independently construct the following JSON object from Git and the assessment. Use
+full lowercase object IDs. For all JSON digests use SHA-256 hex of UTF-8 Python
+`json.dumps(value, sort_keys=True, separators=(",", ":"))` without a newline.
+
+- `issue` is `GRO-251`, `milestone` is `B1`, `base` is the assessment SHA,
+  `baseTree` is its tree and `candidate` is the last build SHA.
+- `allowlist` maps each of the twelve [assessed paths](https://linear.app/empoweredhouse/issue/GRO-251)
+  to its expected status. Add the compact commands guide, dispatchctl and its test
+  with `A`. All nine existing files have `M`. Compare with `TOOLING` in
+  `scripts/declarations.py`. Every result is a regular 100644 blob.
+- `changes` maps each exact path to the five strings
+  `[oldMode,newMode,oldOid,newOid,status]` from
+  `git diff --raw --no-abbrev --no-renames -z BASE CANDIDATE --`.
+  Preserve Git's zero mode and zero object ID for additions. Include every path.
+- `ancestry` is an oldest-first array of objects with `parent`, `sha`, `tree`
+  (the child tree) and `changes` calculated as above for that edge. Include every
+  build. A retry may modify assessed files only. Reject gaps, merges and unrelated
+  changes even if reverted.
+- `diff` is SHA-256 hex of the exact stdout bytes, including final newline, of
+  `git diff --binary --full-index --no-renames --no-ext-diff --no-textconv BASE CANDIDATE --`.
+  `protectedDiff` is the unchanged digest from trusted `next` at the candidate.
+
+Give the independent reviewer and playtester this object's JSON digest. On both
+passing events include that digest as `manifest`, the same `protectedDiff` and
+`fixtureReview` linking their fixture checks, alongside normal fields including
+`sha` and fresh distinct `session`. Verify identities, results and logs in Linear.
+
+For cumulative replay set `GRO_251_MANIFEST` to an absolute file outside the checkout
+under lead control. Its JSON has `manifest` (the object above), `authorized` (the
+trusted boolean), `review` and `playtest` (exact final event objects) and `checks`.
+The latter maps exactly `trustedNext`, `unittest`, `proof`, `precommit` and
+`fixtures` to actual integer exit codes for the trusted build check, Python suite,
+disposable proof, precommit and prior credentialed fixture replay. Require all zero.
+This file is a trusted input. An unsigned digest cannot establish who wrote it.
+
+Recover the lead's verified file, histories, original commits and eight prior patches.
+Recompute and compare the manifest, restore patches to `_build/declarations` and
+rerun cumulative replay, including later declarations. If evidence is missing or
+a check failed, stop integration. Recover original evidence or reauthorize on the
+last parent and submit a fresh build with independent checks. Never edit a failure
+into a pass or reuse a digest after a retry.
 
 ## Decisions
 

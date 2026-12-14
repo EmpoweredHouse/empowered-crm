@@ -174,7 +174,7 @@ class DeclarationTest(unittest.TestCase):
         def verify(_, command, *args, env):
             self.assertEqual(command, "test")
             self.assertEqual(json.loads(env["DECLARATION_REFUSALS"]), {"submit": ["active"]})
-            Path(env["DECLARATION_RECEIPT"]).touch()
+            Path(env["DECLARATION_RECEIPT"]).write_text('["success",["submit"],[]]\n["submit","active"]\n')
 
         with tempfile.TemporaryDirectory() as folder, patch.object(d, "mix", verify):
             d.check_requests(record, self.model, Path(folder))
@@ -352,3 +352,130 @@ class DeclarationTest(unittest.TestCase):
             events[-1]["sha"] = base
             with self.assertRaisesRegex(ValueError, "unrelated implementation"):
                 d.normal_revision(record)
+
+    def test_extract_only_owner(self):
+        from prove_declaration import existing, COMPANIES
+        source = Path(COMPANIES).read_text()
+        for name in ("probe_owner", "verify_owner"):
+            self.assertEqual(existing(source, name).count("    command :"), source.count("    command :") + 1)
+
+    def test_incomplete_or_failed_case_cannot_reuse_success(self):
+        import subprocess
+        import tempfile
+        from unittest.mock import patch
+        record = {"events": [dict(stage="specify", **self.spec), dict(stage="owner"),
+                             dict(stage="scenarios", **self.cases)]}
+        complete = '["success",["submit"],[]]\n["submit","active"]\n'
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, d.digest(record)).write_text(complete)
+            for data in (None, "", '["success",["submit"],[]]', '["submit","active"]', complete * 2,
+                         complete.replace("active", "other"), complete.replace('["submit"]', '[]'), complete):
+                def incomplete(*args, env):
+                    if data is not None:
+                        Path(env["DECLARATION_RECEIPT"]).write_text(data)
+                    if data == complete:
+                        raise subprocess.CalledProcessError(1, "mix")
+                with self.subTest(data=data), patch.object(d, "mix", incomplete), self.assertRaises(
+                        subprocess.CalledProcessError if data == complete else ValueError):
+                    d.check_requests(record, self.model, Path(folder))
+
+    def test_external_tooling_transition_is_exact(self):
+        import os
+        import tempfile
+        from contextlib import chdir
+        from unittest.mock import patch
+        from prove_declaration import ordinary, snapshot
+
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+            root = Path(folder, "repo")
+            root.mkdir()
+            os.chdir(root)
+            d.git("init", "-q")
+            Path("anchor").write_text("before")
+            first = snapshot()
+            for path, status in d.TOOLING.items():
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                if status == "M":
+                    Path(path).write_text("before")
+            base = snapshot()
+            for path in d.TOOLING:
+                Path(path).write_text("after")
+            candidate = snapshot()
+            records = []
+            ordinary(records, candidate)
+            record = records[0]
+            record["issue"] = "GRO-251"
+            with patch.object(d, "TOOLING_BASE", base), patch.dict(os.environ, {}, clear=False):
+                manifest = d.tooling_manifest(record)
+                external = Path(folder, "lead.json")
+                os.environ["GRO_251_MANIFEST"] = str(external)
+                review, play = record["events"][-2:]
+                for event in (review, play):
+                    event.update(manifest=d.digest(manifest), fixtureReview="fixture-" + event["stage"],
+                                 protectedDiff=manifest["protectedDiff"])
+                proof = dict(manifest=manifest, review=review, playtest=play, authorized=True,
+                             checks=dict.fromkeys(d.TOOLING_CHECKS, 0))
+                external.write_text(json.dumps(proof))
+                d.normal_revision(record)
+                for key in ("base", "candidate", "ancestry", "allowlist", "changes", "diff", "protectedDiff"):
+                    altered = copy.deepcopy(proof)
+                    altered["manifest"][key] = "wrong"
+                    external.write_text(json.dumps(altered))
+                    with self.assertRaises(ValueError):
+                        d.normal_revision(record)
+                for key, value in [("authorized", False), ("checks", {}), ("checks", dict.fromkeys(d.TOOLING_CHECKS, 1))]:
+                    external.write_text(json.dumps({**proof, key: value}))
+                    with self.assertRaises(ValueError):
+                        d.normal_revision(record)
+                for index in (-1, -2):
+                    for key, value in [("session", "builder"), ("manifest", ""), ("outcome", "fail"),
+                                       ("fixtureReview", ""), ("protectedDiff", ""), ("sha", base)]:
+                        event = record["events"][index]
+                        old = event[key]
+                        event[key] = value
+                        external.write_text(json.dumps(proof))
+                        with self.assertRaises(ValueError):
+                            d.normal_revision(record)
+                        event[key] = old
+                external.write_text(json.dumps(proof))
+                Path(d.FIXTURE).parent.mkdir(parents=True)
+                Path(d.FIXTURE).write_text("later declaration fixture")
+                later = snapshot()
+
+                def declaration(issue, start, end):
+                    return dict(flow="issue", issue=issue, events=[
+                        dict(stage="impact", base=start), dict(stage="specify", mode="declaration"),
+                        dict(stage="handoff", sha=end)])
+
+                prior = declaration("GRO-252", first, base)
+                following = declaration("GRO-239", candidate, later)
+                with patch.object(d, "reviewed", side_effect=["prior", "following"]) as reviewed, \
+                        patch.object(d, "executable") as executable:
+                    d.integrated([following, record, prior], later)
+                    self.assertEqual([call.args[0] for call in reviewed.call_args_list], [prior, following])
+                    self.assertEqual(reviewed.call_args.args[1], "prior")
+                    executable.assert_called_once_with([following, prior], committed=True, expected="following")
+                    with self.assertRaisesRegex(ValueError, "unreviewed"):
+                        d.integrated([prior, following], later)
+                    external.unlink()
+                    with self.assertRaisesRegex(ValueError, "external"):
+                        d.integrated([prior, record, following], later)
+                # A later declaration cannot be concealed in a tooling retry.
+                with self.assertRaisesRegex(ValueError, "unexpected tooling change"):
+                    d.tooling_changes(candidate, later)
+                edit = Path("scripts/factory.py")
+                edit.write_text("retry")
+                retry = snapshot()
+                self.assertEqual(set(d.tooling_changes(later, retry)), {str(edit)})
+                edit.chmod(0o755)
+                mode = snapshot()
+                with self.assertRaisesRegex(ValueError, "unexpected tooling change"):
+                    d.tooling_changes(retry, mode)
+                Path("other").write_text("unrelated")
+                bad = snapshot()
+                with self.assertRaisesRegex(ValueError, "unexpected tooling change"):
+                    d.tooling_changes(mode, bad)
+                Path("other").unlink()
+                record["events"][2]["sha"] = snapshot()
+                with self.assertRaisesRegex(ValueError, "wrong parent"):
+                    d.tooling_manifest(record)
