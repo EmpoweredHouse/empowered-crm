@@ -16,6 +16,52 @@ class DeclarationTest(unittest.TestCase):
         self.spec = dict(commands=["submit"], invariants=["active"])
         self.cases = dict(success={"submit": "sent"}, rejected={"active": "closed"})
 
+    def test_signed_scenario_data(self):
+        import subprocess
+        import tempfile
+        from prove_declaration import PROBE, UNIT
+
+        # Run the real parser once, capturing each independent guard result.
+        with tempfile.TemporaryDirectory() as folder:
+            source = UNIT.replace("command(:add_probe)", "command(:add_probe, %{n: VALUE})")
+            valid = [source.replace("VALUE", value) for value in
+                     ("-1", "-9223372036854775808", "0", "[%{count: -2}]")]
+            signed = source.replace("VALUE", "-1")
+            valid += [signed.replace('probe" do', 'probe", actor: :member do'),
+                      signed.replace("expect(:probe_added)", "answers([%{amount: -5}])")]
+            invalid = [source.replace("VALUE", value) for value in
+                       ("-0", "-9223372036854775809", "-1.0", "-(-1)", "1 - 2", "-(1 + 1)",
+                        "-variable", "-foo()", "foo(-1)", "+1", "<<-1>>", "field(:x, -1)")]
+            invalid += [UNIT.replace("generated: :uuid", "default: -1"),
+                        signed.replace('probe" do', 'probe", actor: -1 do'),
+                        signed.replace("n: -1", "-1 => 0"),
+                        UNIT.replace('"a member adds a probe"', "-1"),
+                        UNIT.replace("expect(:probe_added)", "field(:n, :integer, default: -1)")]
+            for index, content in enumerate(valid + invalid):
+                path = Path(folder, str(index), PROBE)
+                path.parent.mkdir(parents=True)
+                path.write_text(content)
+            script = """
+            [guard | dirs] = System.argv()
+            System.argv(["guard"])
+            Code.compiler_options(no_warn_undefined: :all)
+            Code.require_file(guard)
+            for dir <- dirs do
+              File.cd!(dir, fn ->
+                try do
+                  DeclarationModel.guard_source("lib/crm/contracts/probe.ex")
+                  IO.puts("accepted")
+                rescue
+                  RuntimeError -> IO.puts("refused")
+                end
+              end)
+            end
+            """
+            result = subprocess.check_output(
+                ["mise", "exec", "--", "elixir", "-e", script, "--", d.ROOT / "declaration_model.exs",
+                 *(Path(folder, str(i)) for i in range(len(valid + invalid)))], text=True)
+            self.assertEqual(result.splitlines(), ["accepted"] * len(valid) + ["refused"] * len(invalid))
+
     def test_compiled_delta_and_coverage(self):
         d.coverage(self.base, self.model, self.spec, self.cases)
         for key, value in [("commands", []), ("invariants", []), ("values", "changed"),
@@ -479,3 +525,99 @@ class DeclarationTest(unittest.TestCase):
                 record["events"][2]["sha"] = snapshot()
                 with self.assertRaisesRegex(ValueError, "wrong parent"):
                     d.tooling_manifest(record)
+
+    def test_signed_transition_keeps_both_freezes_and_later_reviews(self):
+        import os
+        import tempfile
+        from contextlib import chdir
+        from unittest.mock import patch
+        from prove_declaration import ordinary, snapshot
+
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ))
+        root = Path(folder, "repo")
+        root.mkdir()
+        self.enterContext(chdir(root))
+        d.git("init", "-q")
+        Path("anchor").write_text("before")
+        first = snapshot()
+        for path, status in (d.TOOLING | d.SIGNED_TOOLING).items():
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            if status == "M":
+                Path(path).write_text("base")
+        base = snapshot()
+
+        def transition(issue, inventory):
+            for path in inventory:
+                Path(path).write_text(issue)
+            records = []
+            ordinary(records, snapshot())
+            record = records[0]
+            record["issue"] = issue
+            manifest = d.tooling_manifest(record)
+            review, play = record["events"][-2:]
+            for event in (review, play):
+                event.update(manifest=d.digest(manifest), fixtureReview="fixture-" + event["stage"],
+                             protectedDiff=manifest["protectedDiff"])
+            proof = dict(manifest=manifest, review=review, playtest=play, authorized=True,
+                         checks=dict.fromkeys(d.TOOLING_CHECKS, 0))
+            external = Path(folder, issue + ".json")
+            external.write_text(json.dumps(proof))
+            os.environ[issue.replace("-", "_") + "_MANIFEST"] = str(external)
+            return record, external
+
+        def declaration(issue, start, end):
+            return dict(flow="issue", issue=issue, events=[
+                dict(stage="impact", base=start), dict(stage="specify", mode="declaration"),
+                dict(stage="handoff", sha=end)])
+
+        prior = declaration("GRO-252", first, base)
+        self.enterContext(patch.object(d, "TOOLING_BASE", base))
+        original, historical = transition("GRO-251", d.TOOLING)
+        Path(d.FIXTURE).parent.mkdir(parents=True)
+        Path(d.FIXTURE).write_text("another declaration")
+        middle = snapshot()
+        between = declaration("GRO-72", original["events"][-1]["sha"], middle)
+        tree = d.git("rev-parse", middle + "^{tree}")
+        self.enterContext(patch.object(d, "SIGNED_BASE", middle))
+        self.enterContext(patch.object(d, "SIGNED_TREE", tree))
+        signed, external = transition("GRO-268", d.SIGNED_TOOLING)
+        candidate = signed["events"][-1]["sha"]
+        Path(d.FIXTURE).write_text("later declaration")
+        later = snapshot()
+        following = declaration("GRO-71", candidate, later)
+        records = [following, original, between, signed, prior]
+        with patch.object(d, "reviewed", side_effect=["first", "middle", "last"]) as reviewed, \
+                patch.object(d, "executable") as executable:
+            d.integrated(records, later)
+            self.assertEqual([call.args[:2] for call in reviewed.call_args_list],
+                             [(prior, None), (between, "first"), (following, "middle")])
+            executable.assert_called_once_with([following, between, prior], committed=True, expected="last")
+        for missing in (original, between, signed):
+            with self.assertRaises(ValueError):
+                d.integrated([r for r in records if r != missing], later)
+        for extra in (original, signed):
+            with self.assertRaises(ValueError):
+                d.integrated(records + [extra], later)
+        proof = json.loads(external.read_text())
+        external.unlink()
+        with self.assertRaisesRegex(ValueError, "external"):
+            d.normal_revision(signed)
+        for bad in (json.loads(historical.read_text()),
+                    {**proof, "checks": {**proof["checks"], "trustedNext": False}},
+                    {**proof, "manifest": {**proof["manifest"], "changes": {}}},
+                    {**proof, "review": proof["playtest"]}):
+            external.write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):
+                d.normal_revision(signed)
+        external.write_text(json.dumps(proof))
+        for path in ("scripts/factory.py", "scripts/declaration_model.exs"):
+            edit = Path(path)
+            saved = edit.read_text()
+            edit.write_text("hidden change")
+            drift = snapshot()
+            with self.assertRaisesRegex(ValueError, "outside verified"):
+                d.integrated(records, drift)
+            edit.write_text(saved)
+            with self.assertRaisesRegex(ValueError, "outside verified"):
+                d.integrated(records, snapshot())

@@ -613,6 +613,93 @@ def snapshot():
     return d.git("rev-parse", "HEAD")
 
 
+EMPLOYEE = """defmodule Crm.Contracts.Probe do
+  use EhosContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.probe"
+
+  aggregate :probe, "Employee count example" do
+    identity(:probe_id, generated: :uuid)
+    invariant(:valid_company_employee_count, "Employee count cannot be negative")
+
+    command :set_company_employee_count, "Set employee count", by: :member, creates: true,
+      emits: :employee_count_set, rejects: :valid_company_employee_count do
+      field(:employee_count, :integer)
+    end
+
+    event :employee_count_set, "Employee count set" do
+      field(:employee_count, :integer)
+    end
+  end
+
+  scenario "zero is a valid count" do
+    command(:set_company_employee_count, %{employee_count: 0})
+    expect(:employee_count_set, %{employee_count: 0})
+  end
+
+  scenario "negative count refused" do
+    command(:set_company_employee_count, %{employee_count: -1})
+    rejected(:valid_company_employee_count)
+  end
+end
+"""
+
+EMPLOYEE_HANDLER = """defmodule Crm.Probe do
+  use Crm.Contracts.Probe, aggregate: :probe
+
+  @impl true
+  def set_company_employee_count(%SetCompanyEmployeeCount{employee_count: n}, _) when n < 0,
+    do: reject(:valid_company_employee_count)
+
+  def set_company_employee_count(c, _),
+    do: emit(%EmployeeCountSet{probe_id: c.probe_id, employee_count: c.employee_count})
+end
+"""
+
+EMPLOYEE_REQUESTS = """
+  def requests("set_company_employee_count", _) do
+    %{success: %{employee_count: 0}, rejection: %{},
+      refusals: %{"valid_company_employee_count" => %{employee_count: -1}}}
+  end
+"""
+
+
+def prove_employee(root):
+    command = "set_company_employee_count"
+    rule = "valid_company_employee_count"
+    api = "scripts/declaration_api_test.exs"
+    archive = subprocess.check_output(["git", "archive", "HEAD"])
+    subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
+    d.link_dependencies(root, "test")
+    (root / PROBE).write_text(EMPLOYEE)
+    (root / TEST).write_text(PROBE_TEST)
+    handler = root / "lib/crm/probe.ex"
+    handler.write_text(EMPLOYEE_HANDLER)
+    for path, content in d.registrations("HEAD", [PROBE]).items():
+        (root / path).write_text(content)
+    support = root / d.FIXTURE
+    support.write_text(inject(support.read_text(), EMPLOYEE_REQUESTS))
+    receipt = root / "counts"
+    env = dict(os.environ, MIX_ENV="test", MIX_DEPS_PATH=str(Path("deps").resolve()),
+               DECLARATION_COMMANDS=json.dumps([command]), DECLARATION_QUERIES="{}",
+               DECLARATION_REFUSALS=json.dumps({command: [rule]}), DECLARATION_RECEIPT=str(receipt))
+    d.mix(root, "ehos_contract.schema", env=env)
+    files = {path: (root / path).read_text() for path in (PROBE, TEST, d.LOCK)}
+    d.paths(files)
+    d.isolated("HEAD", files, dict(commands=[command], invariants=[rule]),
+               dict(success={command: "zero is a valid count"}, rejected={rule: "negative count refused"}))
+    d.mix(root, "test", TEST, api, "--warnings-as-errors", env=env)
+    expected = sorted([[command, rule], ["success", [command], []]])
+    d.require(sorted(map(json.loads, receipt.read_text().splitlines())) == expected, "wrong employee receipts")
+    for bound, status, missing in [("-1", "expected response with status 422, got: 200", [command, rule]), ("1", "left:  422", ["success", [command], []])]:
+        receipt.unlink()
+        handler.write_text(EMPLOYEE_HANDLER.replace("n < 0", "n < " + bound))
+        result = subprocess.run(["mise", "exec", "--", "mix", "test", api], cwd=root, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        d.require(result.returncode and status in result.stdout
+                  and list(map(json.loads, receipt.read_text().splitlines())) == [r for r in expected if r != missing],
+                  "missed employee boundary mutation: " + result.stdout[-1500:])
+    print("Verified -1 named 422 without append, zero 200 with append and both boundary mutations", flush=True)
+
+
 INDUSTRIES = """
 defmodule Crm.Contracts.Probe do
   use EhosContract.Contract, domain: Crm.Domain, context: :directory, id: "crm.probe"
@@ -668,7 +755,7 @@ INDUSTRY_REQUESTS = """
 """
 INDUSTRY_SETUP = """
   def refusal("add_industries", "bounded_industry_count", token), do: industries(token, 1000)
-  def refusal(name, _, token), do: requests(name, token)
+
 
   defp industries(token, count) do
     seed = %{probe_id: "singleton", active: Enum.map(1..(count - 1), &to_string/1), archived: ["archive"]}
@@ -691,7 +778,10 @@ def prove_limit(root):
     for path, content in d.registrations("HEAD", [PROBE]).items():
         (root / path).write_text(content)
     support = root / d.FIXTURE
-    fixture = inject(support.read_text(), INDUSTRY_REQUESTS).rsplit("end", 1)[0] + INDUSTRY_SETUP
+    catchall = "  def refusal(name, _, token), do: requests(name, token)"
+    refusal, helper = INDUSTRY_SETUP.split("  defp industries", 1)
+    fixture = inject(support.read_text(), INDUSTRY_REQUESTS).replace(catchall, refusal + catchall)
+    fixture = fixture.rsplit("end", 1)[0] + "  defp industries" + helper
     api = "scripts/declaration_api_test.exs"
     (root / api).write_bytes(Path(api).read_bytes())
     env = dict(os.environ, MIX_ENV="test", MIX_DEPS_PATH=str(Path("deps").resolve()),
@@ -714,6 +804,8 @@ def prove_limit(root):
 
 if __name__ == "__main__":
     d.CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
+        prove_employee(Path(folder))
     with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
         prove_limit(Path(folder))
     with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
