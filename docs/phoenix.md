@@ -939,11 +939,13 @@ exercise these rules against signed synthetic credentials.
 
 On the destination company, use **Accepted orders** to look up the permanent
 register number. Choose the linked opportunity and enter the actual confirmation
-date. Each space-separated line has a stable line ID, type, ISO start date,
-rate basis, amount, currency and contracted months. For a synthetic project,
-`p1 fixed_project 2026-11-01 monthly 20000 EUR 4` yields EUR 80,000.
-A full-time position can use `ta_position`, a daily rate and `indefinite`
-in place of months. Review all positions and benchmark revisions before
+date. Add a row for each project or full-time position. Give each a stable,
+unique line ID, start date, rate, currency and duration. Projects use monthly
+rates and fixed months. Positions also allow daily rates or indefinite duration.
+Spaces group thousands. A comma or point always separates decimals, with up to
+six digits. For example, four months at EUR `20 000,50` yield EUR 80,002.
+Review the normalized amounts and annual plan revisions. Back preserves the
+draft, and each invalid field shows its own error. Check every line before
 attesting. Corrections replace every line and can transfer the order. Withdrawal
 is final. After a stale submission look up the number again.
 

@@ -96,6 +96,41 @@ defmodule CrmWeb.BookingsApiTest do
     assert r["state"] == "incomplete" and is_nil(r["total_micros"])
   end
 
+  test "only pages using conversion restart on a same-day ECB correction" do
+    t = member("orders")
+    domestic = setup_policy(t).success.company_id
+    actor = EhosContract.Actor.credential("orders", CrmWeb.LiveCase.member_capabilities())
+    foreign = change(order(t), %{"currency_code" => "EUR"})
+    book(t, foreign)
+    assert {:ok, :recorded} = Crm.Reporting.Import.ingest(@xml, @now)
+
+    read = fn company ->
+      Crm.Bookings.Abv.page(actor, nil, fn false ->
+        CrmWeb.ContractCall.row(actor, "crm.find_company_abv", %{
+          company_id: company,
+          surface: "table"
+        })
+      end)
+    end
+
+    {_, domestic_cut} = read.(domestic)
+    {%{total_micros: 344_000_000_000}, foreign_cut} = read.(foreign.company_id)
+    corrected = String.replace(@xml, "4.3000", "4.4000")
+    assert {:ok, :recorded} = Crm.Reporting.Import.ingest(corrected, DateTime.add(@now, 1))
+    refute Crm.Bookings.Abv.stale?(actor, domestic_cut)
+    assert Crm.Bookings.Abv.stale?(actor, foreign_cut)
+    assert {%{total_micros: 352_000_000_000}, _} = read.(foreign.company_id)
+
+    accepted(
+      command(t, "crm.edit_opportunity", %{
+        opportunity_id: foreign.opportunity_id,
+        company_id: domestic
+      })
+    )
+
+    assert Crm.Bookings.Abv.stale?(actor, domestic_cut)
+  end
+
   test "moving A to B keeps B after erasing A and never falls back when B loses its opportunity" do
     t = member("orders")
     setup_policy(t)

@@ -4,7 +4,7 @@ defmodule Crm.Bookings.Find do
   @impl true
   def find_booking(p, %{actor: actor}) do
     if Crm.Bookings.allowed?(actor, "crm.find_booking") do
-      Crm.Bookings.locked(fn ->
+      Crm.ReadModels.consistent(fn ->
         with %{} = r <- Crm.Bookings.find(p.booking_id), do: struct!(Row, r)
       end)
     end
@@ -17,7 +17,7 @@ defmodule Crm.Bookings.FindPlan do
   @impl true
   def find_booking_day_benchmark(p, %{actor: actor}) do
     if Crm.Bookings.allowed?(actor, "crm.find_booking_day_benchmark") do
-      Crm.Bookings.locked(fn ->
+      Crm.ReadModels.consistent(fn ->
         with true <- Crm.Bookings.ready?(),
              %{} = r <- Crm.Bookings.Plans.get(p.benchmark_id),
              do: struct!(Row, r),
@@ -28,7 +28,7 @@ defmodule Crm.Bookings.FindPlan do
 end
 
 defmodule Crm.Bookings.Abv do
-  @moduledoc "One locked cut of confirmed orders, metric policy and a single local FX publication."
+  @moduledoc "One consistent snapshot of confirmed orders, metric policy and a single local FX publication."
   use Crm.Contracts.Bookings, query: :find_company_abv
   alias Crm.Bookings
   alias Crm.Bookings.{Plans, Register, Terms}
@@ -43,18 +43,81 @@ defmodule Crm.Bookings.Abv do
   @spec snapshot(struct(), binary(), binary()) :: {:ok, struct(), map()} | :unavailable
   def snapshot(actor, id, surface) do
     if Bookings.allowed?(actor, "crm.find_company_abv") and surface in ["detail", "table"] do
-      Bookings.locked(fn -> calculate(actor, id, surface) end)
+      Crm.ReadModels.consistent(fn -> calculate(actor, id, surface) end)
     else
       :unavailable
     end
   end
 
-  defp calculate(actor, id, surface) do
+  # EHOS invokes each cell through its authorized query. Scope the common inputs
+  # strictly to that synchronous page read, never to the lifetime of a LiveView.
+  @spec page(struct(), map() | nil, function()) :: term()
+  def page(actor, previous, read) do
+    Crm.ReadModels.consistent(fn ->
+      {context, cut} = inputs(actor)
+      changed = changed?(previous, cut)
+      used = not changed and previous != nil and previous.fx != nil
+      Process.put(__MODULE__, context)
+      Process.put({__MODULE__, :fx}, used)
+
+      try do
+        result = read.(changed)
+        {result, if(Process.get({__MODULE__, :fx}), do: cut, else: %{cut | fx: nil})}
+      after
+        Process.delete(__MODULE__)
+        Process.delete({__MODULE__, :fx})
+      end
+    end)
+  end
+
+  @spec stale?(struct(), map()) :: boolean()
+  def stale?(actor, previous) do
+    Crm.ReadModels.consistent(fn -> changed?(previous, elem(inputs(actor), 1)) end)
+  end
+
+  defp changed?(nil, _), do: false
+  defp changed?(%{fx: nil} = old, new), do: old != %{new | fx: nil}
+  defp changed?(old, new), do: old != new
+
+  defp inputs(actor) do
+    context = context(actor, "table")
+    {digest, ids} = Register.portfolio()
+    status = context.status
+    metric = context.metric
+
+    cut = %{
+      orders: digest,
+      date: context.date,
+      ready: context.ready,
+      metric: metric && {metric.metric_id, metric.version, metric.effective_date},
+      reporting: {status.revision, status.currency_code, status.policy_version},
+      fx: {status.observation_id, status.publication_date, status.delayed, status.refresh_failed}
+    }
+
+    {%{context | ids: ids}, cut}
+  end
+
+  defp context(actor, surface) do
     date = DateTime.to_date(EhosContract.Clock.now())
 
-    with true <- Bookings.ready?() and Status.ready?() and Crm.Metrics.ready?(),
+    %{
+      actor: actor,
+      date: date,
+      surface: surface,
+      ids: nil,
+      ready: Bookings.ready?() and Status.ready?() and Crm.Metrics.ready?(),
+      metric: policy(actor, surface, date),
+      status: Crm.Reporting.Find.find_reporting_currency(nil, nil)
+    }
+  end
+
+  defp calculate(actor, id, surface) do
+    context = Process.get(__MODULE__) || context(actor, surface)
+    date = context.date
+
+    with true <- context.actor == actor and context.surface == surface and context.ready,
          {_, version} <- Bookings.company(id),
-         %{} = metric <- policy(actor, surface, date) do
+         %{} = metric <- context.metric do
       row = %Row{
         company_id: id,
         state: :unavailable,
@@ -63,7 +126,8 @@ defmodule Crm.Bookings.Abv do
         refresh_failed: false
       }
 
-      orders = Enum.map(Register.ids(id), &order(&1, id, date))
+      ids = if context.ids, do: Map.get(context.ids, id, []), else: Register.ids(id)
+      orders = Enum.map(ids, &order(&1, id, date))
 
       pin = %{
         actor: actor.subject,
@@ -71,14 +135,13 @@ defmodule Crm.Bookings.Abv do
         company: id,
         version: version,
         as_of: date,
-        position: Crm.Repo.aggregate(EhosContract.Event, :max, :position),
         metric: {metric.metric_id, metric.version, metric.revision},
         rule: 1
       }
 
       if :unavailable in orders,
         do: {:ok, row, pin},
-        else: total(row, pin, metric, Enum.reject(orders, &is_nil/1))
+        else: total(row, pin, metric, Enum.reject(orders, &is_nil/1), context.status)
     else
       _ -> :unavailable
     end
@@ -151,14 +214,14 @@ defmodule Crm.Bookings.Abv do
   defp valid_pin?(p),
     do: Jason.decode!(Jason.encode!(Plans.get(p["benchmark_id"], p["revision"]))) == p
 
-  defp total(row, pin, m, orders) do
-    status = Crm.Reporting.Find.find_reporting_currency(nil, nil)
+  defp total(row, pin, m, orders, status) do
     lines = Enum.flat_map(orders, &elem(&1, 0))
 
     fx =
       is_binary(status.currency_code) and
         Enum.any?(lines, &(&1.currency_code != status.currency_code))
 
+    if fx and Process.get(__MODULE__) != nil, do: Process.put({__MODULE__, :fx}, true)
     table = if fx, do: Tables.get(status.observation_id)
 
     result =

@@ -80,8 +80,17 @@ permissions. A missing annual plan is recorded as revision zero. Adding a plan
 later leaves that order incomplete until a reviewed correction. A local quote
 correction can change the current reporting result. A new annual plan alone
 cannot change an existing order. The server pins the observation, policy,
-metric and source versions at the calculation cut. A changed cut invalidates
-the open ABV page. Reopen it before comparing pages.
+metric and source versions for each calculation. The company table reads
+membership, custom values and ABV together in one repeatable-read transaction.
+Writers retain the append lock for their decisions. Readers never take it.
+
+On an event or periodic refresh, changed order ownership or evidence, linked
+source lifecycle or attribution, active metric, reporting policy or business
+date returns the reader to page one. The check covers orders beyond the visible
+rows, so a transfer cannot count twice across pages. A publication or refresh
+status change matters once a page has used conversion. Domestic amounts stay
+visible across ECB delays and retries. Access is checked again independently.
+Loss of access clears the data.
 
 Unknown means no eligible orders. A confirmed zero is known. Incomplete means
 an input or exact arithmetic is missing. Unavailable means the reader, source,

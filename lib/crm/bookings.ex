@@ -39,24 +39,6 @@ defmodule Crm.Bookings do
          ))
   end
 
-  @spec locked(function()) :: term()
-  def locked(fun) do
-    {:ok, result} =
-      Repo.transaction(fn ->
-        :ok = EhosContract.Store.lock(Repo)
-        fun.()
-      end)
-
-    result
-  end
-
-  @spec cut() :: tuple()
-  def cut,
-    do:
-      {Repo.aggregate(EhosContract.Event, :max, :position),
-       DateTime.to_date(EhosContract.Clock.now()), Crm.Reporting.Refresh.failed?(),
-       Crm.Reporting.Calendar.expected(EhosContract.Clock.now())}
-
   @spec ready?() :: boolean()
   def ready? do
     names =
@@ -214,7 +196,7 @@ defmodule Crm.Bookings do
 
   @spec matches?(binary(), binary(), map()) :: boolean()
   def matches?(id, name, params) do
-    locked(fn ->
+    ReadModels.consistent(fn ->
       with true <- ready?(),
            %{} = row <-
              Repo.one(

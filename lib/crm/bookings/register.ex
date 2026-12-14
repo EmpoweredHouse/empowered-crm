@@ -13,7 +13,7 @@ defmodule Crm.Bookings.Register do
   def booking_corrected(e), do: record(e)
   @impl true
   def booking_withdrawn(e), do: record(e)
-  # Link and trash state are read from the same locked source snapshot on every disclosure.
+  # Link and trash state are read from the same source snapshot on every disclosure.
   @impl true
   def company_deleted(_), do: :ok
   @impl true
@@ -124,6 +124,70 @@ defmodule Crm.Bookings.Register do
   end
 
   defp reconcile(_, _), do: nil
+
+  @doc "Current ownership across pages, including missing or erased projection evidence."
+  @spec portfolio() :: {binary(), map()}
+  def portfolio do
+    heads =
+      from e in Event,
+        where: e.contract == "crm.bookings" and not is_nil(e.payload["booking_id"]),
+        distinct: e.stream_id,
+        order_by: [asc: e.stream_id, desc: e.stream_version],
+        select: %{
+          position: e.position,
+          booking: fragment("?->>'booking_id'", e.payload),
+          company: fragment("?->>'company_id'", e.payload),
+          opportunity: fragment("?->>'opportunity_id'", e.payload),
+          subject: fragment("?->>'subject_id'", e.payload)
+        }
+
+    rows =
+      Repo.all(
+        from(h in subquery(heads),
+          left_join: r in @table,
+          on: r.booking_id == h.booking and r.position == h.position,
+          left_join: o in "opportunities",
+          on: o.opportunity_id == h.opportunity,
+          left_join: c in "companies",
+          on: c.company_id == h.company,
+          order_by: h.booking,
+          select: %{
+            booking: h.booking,
+            company: h.company,
+            revision_position: h.position,
+            erased: is_nil(r.sealed),
+            withdrawn: is_nil(h.subject),
+            opportunity: h.opportunity,
+            linked_company: o.company_id,
+            opportunity_deleted: o.deleted,
+            company_deleted: c.deleted
+          }
+        ),
+        @opts
+      )
+
+    active = Enum.reject(rows, & &1.withdrawn)
+
+    streams =
+      for row <- active,
+          {kind, id} <- [company: row.company, opportunity: row.opportunity],
+          uniq: true,
+          do: EhosContract.Key.stream(kind, [id])
+
+    lifecycle =
+      Repo.one(
+        from(e in Event,
+          where:
+            e.stream_id in ^streams and
+              e.type in ^~w(crm.companies.deleted crm.companies.restored crm.companies.destroyed crm.opportunities.deleted crm.opportunities.restored crm.opportunities.destroyed),
+          select: max(e.position)
+        ),
+        @opts
+      )
+
+    digest = :crypto.hash(:sha256, :erlang.term_to_binary({active, lifecycle}))
+    {digest, Enum.group_by(rows, & &1.company, & &1.booking)}
+  end
 
   @spec ids(binary()) :: list()
   def ids(company) do
