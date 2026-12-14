@@ -32,11 +32,13 @@ defmodule CrmWeb.FormulaAdviceBrowserTest do
 
       {:ok,
        Jason.encode!(%{
-         operation: "multiply",
-         term: "months",
-         rate: "20000",
-         months: "3",
-         expected: "60000",
+         expression: [
+           %{unit: "EUR/month", value: "20000"},
+           %{unit: "month", value: "3"},
+           %{op: "*"}
+         ],
+         a: nil,
+         b: nil,
          questions: ["Should the term be capped?"]
        })}
     end)

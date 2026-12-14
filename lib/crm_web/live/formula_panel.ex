@@ -21,15 +21,25 @@ defmodule CrmWeb.FormulaPanel do
         class="min-w-0 space-y-3"
       >
         <input type="hidden" name="submission" value={@s.key} />
-        <fieldset class="min-w-0 space-y-2">
-          <legend>Describe the rule</legend>
-          <label
-            :for={{_, label} <- Crm.Metrics.Proposal.rules(@s.selected.definition.key)}
-            class="flex items-start gap-2"
-          >
-            <input type="radio" name="description" value={label} required />{label}
-          </label>
-        </fieldset>
+        <label class="block min-w-0">
+          Describe the rule
+          <select name="description" required class="select block w-full min-w-0">
+            <option value="">Choose a synthetic description</option>
+            <option :for={label <- Crm.Metrics.Proposal.goals()} value={label}>{label}</option>
+          </select>
+        </label>
+        <label class="block min-w-0">
+          Coverage period
+          <select name="period" required class="select block w-full min-w-0">
+            <option value="">Choose how long to count charges</option>
+            <option
+              :for={period <- Crm.Metrics.Proposal.periods(@s.selected.definition.key)}
+              value={period}
+            >
+              {period}
+            </option>
+          </select>
+        </label>
         <div
           :if={@s.selected.definition.key not in ~w(abv arr)}
           class="grid min-w-0 gap-2 sm:grid-cols-2"
@@ -82,6 +92,14 @@ defmodule CrmWeb.FormulaPanel do
       <h5 class="font-semibold">Suggested rule · unsaved</h5>
       <p class="break-words">{rule(@f, "r")}</p>
       <p>{@a.question}</p>
+      <p :for={{k, v} <- @a.example_inputs}>{Editor.label(@f, k)} · {@a.bindings[k]["unit"]} · {v}</p>
+      <p>Original example · calculated locally · {@a.display}</p>
+      <p :if={@a.key not in ~w(abv arr)}>
+        Enter your own expected total before copying. Check it independently.
+      </p>
+      <p :if={@a.key in ~w(abv arr)}>
+        Only required local test cases are copied. These inputs are synthetic.
+      </p>
       <.entry
         :for={
           {path, %{"choice" => "constant"} = node} <-

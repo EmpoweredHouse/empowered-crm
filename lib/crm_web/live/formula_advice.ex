@@ -22,16 +22,18 @@ defmodule CrmWeb.Live.FormulaAdvice do
   def preview(session, s, choices, p) do
     key = s.selected.definition.key
 
-    with {term, _} <-
-           Enum.find(Proposal.rules(key), fn {_, label} -> label == p["description"] end),
-         {:ok, bindings} <- bindings(key, term, choices, p) do
+    period = p["period"]
+
+    with true <- p["description"] in Proposal.goals() and period in Proposal.periods(key),
+         {:ok, bindings} <- bindings(key, period, choices, p) do
+      description = p["description"] <> " " <> period
+
       a = %{
         key: key,
-        term: term,
         bindings: bindings,
         token: Ecto.UUID.generate(),
         identity: identity(s),
-        body: DraftingImpl.body(Proposal.prompt(term, bindings)),
+        body: DraftingImpl.body(Proposal.prompt(description, bindings)),
         phase: :preview
       }
 
@@ -44,10 +46,10 @@ defmodule CrmWeb.Live.FormulaAdvice do
   defp bindings(key, _, _, _) when key in ~w(abv arr),
     do: {:ok, Jason.decode!(Package.template(key))["bindings"]}
 
-  defp bindings(_, term, choices, p) do
+  defp bindings(_, period, choices, p) do
     with {:ok, rate} <- binding(choices, p["rate"], "EUR/month"),
          {:ok, months} <- binding(choices, p["months"], "month"),
-         true <- is_nil(months) or term == "months" do
+         true <- is_nil(months) or not Proposal.annual?(period) do
       {:ok, Map.reject(%{"rate" => rate, "months" => months}, fn {_, v} -> is_nil(v) end)}
     end
   end
@@ -111,13 +113,34 @@ defmodule CrmWeb.Live.FormulaAdvice do
   def receive_reply(session, s, a, reply) do
     with true <- current?(session, s, a),
          {:ok, bytes, q} <- Proposal.build(reply, a),
-         {:ok, %{passed: true}} <- review(s, bytes),
+         {:ok, %{results: [sample | required]}} <- review(s, bytes),
+         true <- Enum.all?(required, & &1.pass),
          f = FormulaEditor.open(bytes, s.actor, s.kind),
          true <- f.sources == s.formula.fields.sources do
-      Map.merge(a, %{phase: :proposal, fields: f, question: q, token: Ecto.UUID.generate()})
+      inputs = hd(f.cases)["inputs"]
+      f = prepare_cases(f, required)
+
+      Map.merge(a, %{
+        phase: :proposal,
+        example_inputs: inputs,
+        display: sample.display,
+        fields: f,
+        question: q,
+        token: Ecto.UUID.generate()
+      })
     else
       _ -> nil
     end
+  end
+
+  defp prepare_cases(f, []) do
+    blank = Map.put(hd(f.cases), "expected", "")
+    %{f | cases: [blank], trial: blank}
+  end
+
+  defp prepare_cases(f, _) do
+    [_sample | mandatory] = f.cases
+    %{f | cases: mandatory, trial: hd(mandatory)}
   end
 
   @spec copy(map(), map(), map(), map()) :: map() | nil

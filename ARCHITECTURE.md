@@ -343,11 +343,14 @@ Remove the flag to turn assistance off. No inference is needed to test the edito
 
 The [adapter](lib/crm/metrics/drafting.ex) uses EHOS egress. Each confirmation
 checks the [OpenRouter API](https://openrouter.ai/openapi.json) ZDR catalogue for
-an active Azure route with structured output and explicit `safety_retention=false`,
+an active Azure route with structured output, `max_completion_tokens` and
+explicit `safety_retention=false`,
 then checks the current key's monthly limit and remaining balance. Unknown policy,
 ambiguous retention, exhausted budget or failed checks stop the call. The provider
 enforces the cap across concurrent requests. Routing requires ZDR and denies data
-collection, redirects, retries and fallback. Log only technical status and a local
+collection, redirects, retries and fallback. Before sending, the adapter checks
+the entire reviewed request against its Azure-only configuration. ChatResult
+can omit provider metadata. A conflicting provider or model fails closed. Log only technical status and a local
 request ID. Never log credentials, request bodies, replies or exception details.
 
 For a controlled playtest, build assets with `MIX_ENV=test mix assets.setup` and
@@ -356,7 +359,8 @@ For a controlled playtest, build assets with `MIX_ENV=test mix assets.setup` and
 `mix test integration/formula_advice_browser_test.exs`. The sandbox signs in a
 test administrator and serves Settings on loopback. Hammox returns a synthetic
 EUR 20,000 monthly rate for three months. The browser checks the EUR 60,000
-proposal, changes the term to four months, copies and verifies EUR 80,000 at
+local calculation and blank expectation, changes the term to four months,
+enters EUR 80,000, copies and runs tests at
 1280 and 390 pixels. No provider key, live account or saved formula is involved.
 
 ### Decisions

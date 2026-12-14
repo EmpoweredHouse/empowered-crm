@@ -16,7 +16,7 @@ defmodule Crm.Metrics.DraftingImpl do
   def body(prompt) do
     Jason.encode!(%{
       model: @model,
-      max_tokens: 1024,
+      max_completion_tokens: 1024,
       stream: false,
       provider: %{
         only: ["azure"],
@@ -47,6 +47,7 @@ defmodule Crm.Metrics.DraftingImpl do
     opts = Application.get_env(:crm, __MODULE__, [])
 
     with true <- configured?(opts),
+         true <- reviewed_body?(body),
          %{"data" => endpoints} when is_list(endpoints) <-
            request(opts, "/endpoints/zdr", nil, 8_000_000),
          true <- eligible?(endpoints),
@@ -65,11 +66,12 @@ defmodule Crm.Metrics.DraftingImpl do
          true <- authorize.(),
          %{
            "model" => @model,
-           "provider" => "Azure",
            "choices" => [%{"finish_reason" => "stop", "message" => %{"content" => content} = msg}]
-         }
+         } = result
          when is_binary(content) and byte_size(content) <= 4096 <-
            request(opts, "/chat/completions", body, 32768),
+         true <- not Map.has_key?(result, "provider") or result["provider"] == "Azure",
+         nil <- result["error"],
          nil <- msg["refusal"],
          nil <- msg["tool_calls"] do
       {:ok, content}
@@ -82,20 +84,35 @@ defmodule Crm.Metrics.DraftingImpl do
     _, _ -> :unavailable
   end
 
+  defp reviewed_body?(bytes) do
+    with %{"messages" => [%{"content" => content}]} <- Proposal.decode(bytes),
+         %{"description" => description, "aliases" => aliases} = prompt <-
+           Proposal.decode(content),
+         true <- Proposal.valid_prompt?(prompt) do
+      bytes == body(%{Proposal.prompt(description, %{}) | aliases: aliases})
+    else
+      _ -> false
+    end
+  end
+
   defp eligible?(endpoints) do
     routes =
-      Enum.filter(endpoints, &(&1["model_id"] == @model and &1["provider_name"] == "Azure"))
+      Enum.filter(
+        endpoints,
+        &(&1["model_id"] == @model and (&1["provider_name"] == "Azure" or &1["tag"] == "azure"))
+      )
 
     routes != [] and
       Enum.all?(routes, fn
         %{
+          "provider_name" => "Azure",
           "tag" => "azure",
           "safety_retention" => false,
           "status" => 0,
           "supported_parameters" => p
         }
         when is_list(p) ->
-          "structured_outputs" in p and "response_format" in p
+          "structured_outputs" in p and "response_format" in p and "max_completion_tokens" in p
 
         _ ->
           false

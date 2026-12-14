@@ -1,15 +1,99 @@
 defmodule CrmWeb.FormulaAdviceTest do
   use CrmWeb.LiveCase
-  alias Crm.Metrics.DraftingMock
+  alias Crm.Metrics.{DraftingImpl, DraftingMock}
   @path "/settings/accounts?section=metrics"
+  @rate %{unit: "EUR/month", value: "20000"}
+  @months %{unit: "month", value: "3"}
+  @times %{op: "*"}
+  @year %{unit: "month", value: "12"}
   @reply Jason.encode!(%{
-           operation: "multiply",
-           term: "months",
-           rate: "20000",
-           months: "3",
-           expected: "60000",
+           expression: [@rate, @months, @times],
+           a: nil,
+           b: nil,
            questions: ["Should the term be capped?"]
          })
+
+  test "sign out during preflight blocks inference", %{conn: conn} do
+    signed = signed_in(conn)
+    {v, _} = open_signed(signed)
+    parent = self()
+
+    Req.Test.stub(DraftingImpl, fn conn ->
+      case conn.request_path do
+        "/api/v1/endpoints/zdr" ->
+          Req.Test.json(conn, %{
+            data: [
+              %{
+                model_id: "openai/gpt-6.1-terra",
+                provider_name: "Azure",
+                tag: "azure",
+                status: 0,
+                safety_retention: false,
+                supported_parameters: ~w(response_format structured_outputs max_completion_tokens)
+              }
+            ]
+          })
+
+        "/api/v1/key" ->
+          send(parent, {:preflight, self()})
+
+          receive do
+            :resume ->
+              Req.Test.json(conn, %{
+                data: %{
+                  is_management_key: false,
+                  is_provisioning_key: false,
+                  limit: 10,
+                  limit_reset: "monthly",
+                  limit_remaining: 5,
+                  include_byok_in_limit: true
+                }
+              })
+          end
+
+        "/api/v1/chat/completions" ->
+          send(parent, :inference)
+          Plug.Conn.send_resp(conn, 403, "denied")
+      end
+    end)
+
+    Hammox.expect(DraftingMock, :suggest, fn body, check ->
+      DraftingImpl.suggest(body, fn ->
+        allowed = check.()
+        send(parent, {:authorized, allowed})
+        allowed
+      end)
+    end)
+
+    preview(v)
+    click(v, "#confirm-advice")
+    assert_receive {:preflight, pid}, 1000
+
+    EhosContract.Auth.Testing.sign_out(
+      get_session(signed, EhosContract.Auth.Session.session_key())
+    )
+
+    send(pid, :resume)
+    assert_receive {:authorized, false}, 1000
+    render_async(v)
+    refute_received :inference
+    refute has_element?(v, "#proposal")
+  end
+
+  test "no previous passing expectation can substitute for a human answer", %{conn: conn} do
+    {v, _} = open(conn)
+
+    for expected <- ["", "60001"] do
+      answer(v)
+
+      v
+      |> form("#proposal", proposal: %{cases: %{"0" => %{expected: expected}}})
+      |> render_submit()
+
+      assert has_element?(v, "[role=status]", "Suggestion unavailable")
+      assert has_element?(v, "#formula-rule input[value='20000']")
+    end
+  end
 
   test "confirm exact synthetic request once and copy without saving", %{conn: conn} do
     {v, id} = open(conn)
@@ -29,8 +113,9 @@ defmodule CrmWeb.FormulaAdviceTest do
     click(v, "#confirm-advice")
     render_async(v)
     assert has_element?(v, "#proposal", "Should the term be capped?")
-    assert has_element?(v, "#proposal input[value='60000']")
-    v |> form("#proposal") |> render_submit()
+    assert has_element?(v, "#proposal", "60,000")
+    refute has_element?(v, "#proposal input[value='60000']")
+    v |> form("#proposal", proposal: %{cases: %{"0" => %{expected: "60000"}}}) |> render_submit()
     refute has_element?(v, "[phx-click=save_metric_formula]")
     refute has_element?(v, "#proposal")
     assert Crm.Metrics.Timeline.package(Crm.Metrics.Timeline.get(id), 1) == nil
@@ -47,10 +132,10 @@ defmodule CrmWeb.FormulaAdviceTest do
           :unavailable,
           {:ok, "{"},
           {:ok, String.duplicate("x", 4097)},
-          {:ok, String.replace(@reply, "60000", "60001")},
-          {:ok, String.replace(@reply, "multiply", "execute")},
+          {:ok, Jason.encode!(Map.put(Jason.decode!(@reply), "expected", "60000"))},
+          {:ok, String.replace(@reply, "*", "execute")},
           {:ok, String.replace(@reply, "Should the term be capped?", "unsafe text")},
-          {:ok, String.replace(@reply, "{", ~s({"rate":"1",))}
+          {:ok, String.replace(@reply, "{", ~s({"a":"1",))}
         ] do
       Hammox.expect(DraftingMock, :suggest, fn _, _ -> result end)
       preview(v)
@@ -128,7 +213,11 @@ defmodule CrmWeb.FormulaAdviceTest do
     token = attribute(v, "#ask-advice select[name=rate] option:last-child", "value")
 
     v
-    |> form("#ask-advice", description: "Multiply monthly rate by contract months", rate: token)
+    |> form("#ask-advice",
+      description: "Total monthly charges",
+      period: "for the full contract",
+      rate: token
+    )
     |> render_submit()
 
     Hammox.expect(DraftingMock, :suggest, fn body, check ->
@@ -137,15 +226,22 @@ defmodule CrmWeb.FormulaAdviceTest do
       refute body =~ "Private"
       refute body =~ "20000"
       [message] = Jason.decode!(body)["messages"]
-      assert Jason.decode!(message["content"])["aliases"] == %{"rate" => "EUR/month"}
-      {:ok, @reply}
+      assert Jason.decode!(message["content"])["aliases"] == %{"a" => "EUR/month"}
+
+      {:ok,
+       Jason.encode!(%{
+         expression: [%{ref: "a"}, @months, @times],
+         a: "20000",
+         b: nil,
+         questions: ["Is the rate monthly?"]
+       })}
     end)
 
     click(v, "#confirm-advice")
     render_async(v)
     assert has_element?(v, "#proposal", "Private rate")
     given("crm.archive_custom_field", %{field_id: field, expected_version: 1})
-    v |> form("#proposal") |> render_submit()
+    v |> form("#proposal", proposal: %{cases: %{"0" => %{expected: "60000"}}}) |> render_submit()
     assert has_element?(v, "[role=status]", "Suggestion unavailable")
     assert has_element?(v, "#formula-rule input[value='20000']")
   end
@@ -183,11 +279,12 @@ defmodule CrmWeb.FormulaAdviceTest do
 
     for {description, rate} <- [
           {"private text", ""},
-          {"Multiply monthly rate by contract months", "field_0"}
+          {"Total monthly charges", "field_0"}
         ] do
       render_submit(with_target(v, "#metric-panel"), "ask_advice", %{
         submission: submission,
         description: description,
+        period: "for the full contract",
         rate: rate,
         months: ""
       })
@@ -197,24 +294,62 @@ defmodule CrmWeb.FormulaAdviceTest do
     end
   end
 
-  for {key, term, months, expected} <- [
-        {"abv", "capped", "3", "60000"},
-        {"arr", "annual", "12", "240000"}
-      ] do
+  test "an uncapped ABV reply fails the independent long contract case", %{conn: conn} do
+    {v, _} = open_signed(signed_in(conn), "abv")
+    period = hd(Crm.Metrics.Proposal.periods("abv"))
+
+    v
+    |> form("#ask-advice", description: "Total monthly charges", period: period)
+    |> render_submit()
+
+    Hammox.expect(DraftingMock, :suggest, fn _, _ ->
+      {:ok,
+       Jason.encode!(%{
+         expression: [%{ref: "a"}, %{ref: "c"}, @year, %{ref: "b"}, %{op: "if"}, @times],
+         a: "20000",
+         b: "3",
+         questions: ["Is the rate monthly?"]
+       })}
+    end)
+
+    click(v, "#confirm-advice")
+    render_async(v)
+    refute has_element?(v, "#proposal")
+    assert has_element?(v, "[role=status]", "Suggestion unavailable")
+  end
+
+  for key <- ~w(abv arr) do
     test "#{key} keeps required synthetic cases and cannot activate", %{conn: conn} do
-      {v, _} = open_signed(signed_in(conn), unquote(key))
-      [description] = Map.values(Crm.Metrics.Proposal.rules(unquote(key)))
-      v |> form("#ask-advice", description: description) |> render_submit()
+      key = unquote(key)
+      {v, _} = open_signed(signed_in(conn), key)
+      period = hd(Crm.Metrics.Proposal.periods(key))
+
+      v
+      |> form("#ask-advice", description: "Total monthly charges", period: period)
+      |> render_submit()
+
+      tokens =
+        if key == "arr",
+          do: [%{ref: "a"}, @year, @times],
+          else: [
+            %{ref: "a"},
+            %{ref: "c"},
+            @year,
+            %{ref: "b"},
+            @year,
+            %{op: "min"},
+            %{op: "if"},
+            @times
+          ]
 
       Hammox.expect(DraftingMock, :suggest, fn _, _ ->
         {:ok,
-         Jason.encode!(
-           Map.merge(Jason.decode!(@reply), %{
-             "term" => unquote(term),
-             "months" => unquote(months),
-             "expected" => unquote(expected)
-           })
-         )}
+         Jason.encode!(%{
+           expression: tokens,
+           a: "20000",
+           b: if(key == "abv", do: "3"),
+           questions: ["Is the rate monthly?"]
+         })}
       end)
 
       click(v, "#confirm-advice")
@@ -267,7 +402,10 @@ defmodule CrmWeb.FormulaAdviceTest do
   defp preview(v),
     do:
       v
-      |> form("#ask-advice", description: "Multiply monthly rate by contract months")
+      |> form("#ask-advice",
+        description: "Total monthly charges",
+        period: "for the full contract"
+      )
       |> render_submit()
 
   defp open(conn), do: open_signed(signed_in(conn))
