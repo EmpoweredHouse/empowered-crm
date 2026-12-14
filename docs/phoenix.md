@@ -737,7 +737,10 @@ inferred. The installation can configure either, both or neither of the company
 money keys `abv` and `arr`. Customer annual revenue remains independent.
 
 The public catalogue pages enabled active definitions by stable ID, up to 100
-per page. A versioned Settings lookup checks current metric and record grants
+per page. For readers restricted to one record kind, `crm.find_metric` returns the
+same 403 for missing or malformed IDs, other kinds and any metric or version
+they cannot see. Readers of both kinds get a null row for absent or hidden
+metrics. A versioned Settings lookup checks current metric and record grants
 even for archived versions. Only the explicit grants scope is supported. There
 are no authorized input sources yet. Shared Companies columns use the active
 label, require current view, directory and metric lookup grants and show

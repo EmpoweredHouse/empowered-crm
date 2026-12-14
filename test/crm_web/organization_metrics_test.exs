@@ -44,17 +44,24 @@ defmodule CrmWeb.OrganizationMetricsTest do
   defp run(name, p), do: command(admin(name), "crm." <> name, p, Ecto.UUID.generate())
 
   defp create_metric(key) do
+    {id, d} = draft(key, "company", ["table"])
+    accepted(activate(id, 1, 1))
+    accepted(switch(id, 2, true))
+    {id, d}
+  end
+
+  defp draft(key, kind, surfaces) do
     d = %{
       key: key,
       name: String.upcase(key),
       abbreviation: String.upcase(key),
       meaning: "Confirmed orders",
-      record_kind: "company",
+      record_kind: kind,
       output_type: "money",
       mode: "manual",
       aggregation: "sum",
       read_scope: "explicit_grants",
-      surfaces: ["table"]
+      surfaces: surfaces
     }
 
     id =
@@ -65,8 +72,6 @@ defmodule CrmWeb.OrganizationMetricsTest do
         "metric_id"
       )
 
-    accepted(activate(id, 1, 1))
-    accepted(switch(id, 2, true))
     {id, d}
   end
 
@@ -237,6 +242,72 @@ defmodule CrmWeb.OrganizationMetricsTest do
     blocked(id, 5, 2)
     assert %{failing: []} = EhosContract.Testing.drain(only: [key])
     accepted(switch(id, 5, true))
+  end
+
+  @company ~w(crm.find_metric crm.list_companies crm.find_company)
+  @opportunity ~w(crm.find_metric crm.list_opportunities crm.find_opportunity)
+
+  for {kind, grants, other} <- [
+        {"company", @company, @opportunity},
+        {"opportunity", @opportunity, @company}
+      ] do
+    test "readers limited to #{kind} cannot distinguish hidden metrics or versions from missing IDs" do
+      grants = unquote(grants)
+      reader = Testing.credential("reader", grants)
+      other = Testing.credential("other", unquote(other))
+      settings = Testing.credential("manager", ["crm.define_metric", "crm.list_metrics" | grants])
+      {id, definition} = draft("orders", unquote(kind), ["detail"])
+      n = count()
+
+      for hidden <- [id, Ecto.UUID.generate(), "malformed"] do
+        assert_hidden(reader, hidden)
+        assert find(hidden) == nil
+      end
+
+      assert_hidden(settings, id, [nil, 2])
+      assert lookup(settings, id, 1)["version"] == 1
+      assert count() == n
+      accepted(activate(id, 1, 1))
+      assert_hidden(reader, id)
+      accepted(switch(id, 2, true))
+      revise(id, 3, %{definition | name: "Pending"})
+      assert_hidden(other, id)
+
+      assert_hidden(reader, id, [0, 2, 3, "bad", "9223372036854775808", String.duplicate("1", 21)])
+
+      assert_hidden(Testing.credential("manager", ["crm.define_metric" | unquote(other)]), id)
+      assert lookup(settings, id, 2)["definition"]["name"] == "Pending"
+      assert lookup(reader, id, nil) == lookup(reader, id, 1)
+      assert lookup(reader, id, 1)["definition"]["name"] == definition.name
+
+      for grant <- grants do
+        dimension = if grant == "crm.find_metric", do: "metric_id", else: unquote(kind) <> "_id"
+        assert_hidden(Testing.credential("reader", grants -- [grant]), id)
+        assert_hidden(Testing.credential("reader", grants, %{grant => %{dimension => [id]}}), id)
+      end
+
+      accepted(activate(id, 4, 2))
+      assert_hidden(reader, id, [1])
+      assert lookup(reader, id, nil)["version"] == 2
+      accepted(switch(id, 5, false))
+      assert_hidden(reader, id)
+      assert lookup(settings, id, 1)["version"] == 1
+      assert lookup(ordinary(), id, 2) == nil
+      assert count() == n + 5
+    end
+  end
+
+  defp lookup(token, id, version), do: row(probe(token, id, version))
+
+  defp probe(token, id, version) do
+    params = if version, do: %{metric_id: id, version: version}, else: %{metric_id: id}
+    query(token, "crm.find_metric", params)
+  end
+
+  defp assert_hidden(token, id, versions \\ [nil, 1, 2, "bad"]) do
+    for version <- versions do
+      assert json_response(probe(token, id, version), 403) == %{"refused" => "missing_capability"}
+    end
   end
 
   test "metric, record and view permissions do not substitute for each other" do

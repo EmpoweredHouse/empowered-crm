@@ -109,12 +109,26 @@ defmodule Crm.Metrics do
   def access?(actor, "crm.list_metrics", %{"record_kind" => kind})
       when kind in ~w(company opportunity), do: Crm.CustomFields.reads?(actor, Rules.kind(kind))
 
-  def access?(actor, "crm.find_metric", %{"metric_id" => id}) do
+  def access?(actor, "crm.find_metric", params) do
     Enum.all?([:company, :opportunity], &Crm.CustomFields.reads?(actor, &1)) or
-      (Rules.id?(id) and Crm.CustomFields.reads?(actor, kind(id)))
+      visible_metric?(actor, params["metric_id"], params["version"])
   end
 
   def access?(_, _, _), do: true
+
+  # Only a row the caller can actually read may distinguish an ID from a missing one.
+  defp visible_metric?(actor, id, version) when is_nil(version) or is_integer(version),
+    do: not is_nil(find(actor, id, version, OrganizationMetrics.ReadModels.MetricHistory.Row))
+
+  # Match the EHOS codec limit before parsing an untrusted query string.
+  defp visible_metric?(actor, id, text) when is_binary(text) and byte_size(text) <= 20 do
+    case Integer.parse(text) do
+      {version, ""} -> visible_metric?(actor, id, version)
+      _ -> false
+    end
+  end
+
+  defp visible_metric?(_, _, _), do: false
 
   defp kind(id),
     do:
