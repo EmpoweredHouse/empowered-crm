@@ -4,9 +4,9 @@
   "weights": {"correctness":35,"maintainability":20,"coverage":20,"design":15,"efficiency":10},
   "workers": {
     "foreman": {"model":"gpt-6.3-astra","effort":"high","task":"Coordinate Linear claims, resolve blockers and record decisions."},
-    "architect": {"model":"gpt-6.3-astra","effort":"high","task":"Decompose scope and identify contract, replay and design risks."},
-    "builder": {"model":"gpt-6.3-astra","task":"Write a failing example, implement the approved change and test it."},
-    "reviewer": {"model":"claude-opus-5-5","task":"Review the exact candidate independently without editing it."},
+    "architect": {"model":"gpt-6.3-astra","effort":"high","task":"Split independent writers against reviewed interfaces and shared success, denial and retry examples. Assess contract, replay and design risks."},
+    "builder": {"model":"gpt-6.3-astra","task":"Write a failing example. Prefer existing platform or library support. Test the simplest approved change."},
+    "reviewer": {"model":"claude-opus-5-5","task":"Review the exact candidate read-only. Follow Review & Impact Log in .agents/skills/dispatch-milestone/commands.md. Challenge assumptions and simpler alternatives. Return impactLog evidence."},
     "playtester": {"model":"claude-opus-5-5","task":"Exercise acceptance and recovery paths using synthetic data."},
     "integrator": {"model":"gpt-6.3-astra","effort":"high","task":"Integrate reviewed commits in order and verify the combined candidate."}
   },
@@ -28,9 +28,9 @@
       "owner": {"worker":"foreman","requires":["proposal","owner","human"],"to":{"pass":"scenarios","revise":"specify","stop":"halt"}},
       "scenarios": {"worker":"architect","requires":["proposal","sha","session","success","rejected"],"to":{"pass":"validate"}},
       "validate": {"worker":"architect","requires":["sha","checks","report"],"to":{"pass":"contract_review","revise":"specify"}},
-      "contract_review": {"worker":"reviewer","requires":["sha","session","findings"],"to":{"pass":"build","revise":"specify"}},
+      "contract_review": {"worker":"reviewer","requires":["sha","session","findings","impactLog"],"to":{"pass":"build","revise":"specify"}},
       "build": {"worker":"builder","requires":["sha","tests","session","contractBase"],"to":{"pass":"review"}},
-      "review": {"worker":"reviewer","requires":["sha","findings","session"],"to":{"pass":"playtest","fail":"build","limit":"escalate"}},
+      "review": {"worker":"reviewer","requires":["sha","findings","session","impactLog"],"to":{"pass":"playtest","fail":"build","limit":"escalate"}},
       "playtest": {"worker":"playtester","requires":["sha","results","session"],"to":{"pass":"handoff","fail":"build","limit":"escalate"}},
       "escalate": {"worker":"foreman","requires":["human"],"to":{"pass":"build","stop":"halt"}},
       "handoff": {"worker":"foreman","requires":["sha","summary","card"],"to":{"pass":"done"}}

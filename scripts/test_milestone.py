@@ -144,6 +144,18 @@ class DispatchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             milestone.metrics(dict(start=stamp(2), end=stamp(30), runs=runs * 2))
 
+    def test_shared_interface_readers_run_together_and_exclude_writers(self):
+        rows = [dict(issue(n), resources=[role], reads=["contacts"], blockedBy=[])
+                for n, role in enumerate(["ui", "backend", "qa"], 1)]
+        rows.append(dict(issue(4), resources=["contacts"], blockedBy=[]))
+        data = dict(approved=[r["id"] for r in rows], issues=rows, discoveries={})
+        self.assertEqual(milestone.status(data)["ready"], data["approved"][:3])
+        rows[-1]["status"] = "In Progress"
+        self.assertEqual(milestone.status(data)["ready"], [])
+        rows[0]["status"] = "In Progress"
+        with self.assertRaises(ValueError):
+            milestone.status(data)
+
     def test_status_separates_scope_and_reserves_shared_resources(self):
         def item(n, **kwargs):
             return dict(issue(n), resources=["mix.lock"], blockedBy=[], **kwargs)

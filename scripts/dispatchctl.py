@@ -148,6 +148,29 @@ def brief(data, spec):
                 requires=result["requires"], outcomes=result["to"])
 
 
+def impact(run, spec):
+    """Render the latest verified round for the lead to append in Linear."""
+    factory.next_stage(spec, run)
+    events = run["events"]
+    require(events and events[-1]["stage"] in factory.REVIEWS, "expected a review")
+    event = events[-1]
+    rounds = [e for e in events if e["stage"] == event["stage"]]
+    entry = event["impactLog"]
+    result = "PASS" if event["outcome"] == "pass" else "OPEN"
+    lines = [f"### {run['milestone']} · {run['issue']} · {event['stage']} {len(rounds)} · {result}",
+             f"Reviewed `{event['sha']}` · {event['session']} · {event['outcome']}",
+             f"Findings — {event['findings']}",
+             f"Risk — {entry['risk']} · challenge by {entry.get('redSession', event['session'])}"]
+    if len(rounds) > 1:
+        lines.append(f"Previous review — `{rounds[-2]['sha']}`")
+    for key in factory.IMPACT_FIELDS:
+        if key == "diagram" and factory.mermaid(entry[key]):
+            lines.append(f"```mermaid\n{entry[key]}\n```")
+        elif key != "log":
+            lines.append(f"**{key.title()}** — {entry[key]}")
+    return dict(log=entry["log"], markdown="\n\n".join(lines))
+
+
 def startup(data):
     """Normalize one first-response usage sample. Never forward provider payloads."""
     provider, role, usage = data["provider"], data["role"], data["usage"]
@@ -185,6 +208,8 @@ def dispatch(command, data):
     if command == "startup":
         return startup(data)
     spec = factory.load()
+    if command == "impact":
+        return impact(data, spec)
     if command == "brief":
         return brief(data, spec)
     if command == "resume":
@@ -199,10 +224,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["git", "preflight", "queue", "next", "authorize",
                                             "verify", "integrate", "resume", "evidence", "reuse",
-                                            "brief", "startup"])
-    command = parser.parse_args().command
+                                            "brief", "impact", "startup"])
+    parser.add_argument("--html", type=Path, help="write a new standalone impact report")
+    args = parser.parse_args()
+    command = args.command
+    if args.html and (command != "impact" or args.html.suffix != ".html"):
+        parser.error("--html requires impact and a new .html file")
     try:
-        result = dispatch(command, {} if command == "git" else json.load(sys.stdin))
+        data = {} if command == "git" else json.load(sys.stdin)
+        result = dispatch(command, data)
+        if args.html:
+            renderer = Path(__file__).with_name("review.mjs")
+            try:
+                html = subprocess.check_output(["node", str(renderer)], input=json.dumps(data),
+                                               text=True, stderr=subprocess.PIPE, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                sys.exit("Report failed. Check Node, npm ci --prefix scripts and Mermaid syntax.")
+            with args.html.open("x", encoding="utf-8") as output:
+                output.write(html)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.CalledProcessError) as exc:
         # Only fixed diagnostics can be shown. Some factory exceptions contain input.
         reasons = {"stale evidence", "wrong or dirty checkout", "unapproved scope",
