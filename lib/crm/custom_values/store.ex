@@ -21,18 +21,40 @@ defmodule Crm.CustomValues.Store do
     :ok
   end
 
-  @spec delete(String.t(), String.t()) :: :ok
-  def delete(table, id), do: lifecycle(table, id, "trash")
-  @spec restore(String.t(), String.t()) :: :ok
-  def restore(table, id), do: lifecycle(table, id, "active")
+  @spec delete(String.t(), String.t(), atom()) :: :ok
+  def delete(table, id, kind), do: lifecycle(table, id, kind, "active", "trash")
 
-  defp lifecycle(table, id, status) do
-    {1, _} =
-      repo().update_all(
-        from(r in table, where: r.record_id == ^id and r.field_id == ""),
-        [set: [status: status], inc: [lifecycle_revision: 1]],
-        @opts
-      )
+  @spec restore(String.t(), String.t(), atom()) :: :ok
+  def restore(table, id, kind), do: lifecycle(table, id, kind, "trash", "active")
+
+  defp lifecycle(table, id, kind, prior, status) do
+    # Revision participates in the primary key, so a second marker can coexist with revision zero.
+    duplicates =
+      from r in table,
+        where: r.record_id == ^id and r.field_id == "" and r.revision != 0,
+        select: r.revision
+
+    marker =
+      from r in table,
+        where:
+          r.record_id == ^id and r.field_id == "" and r.revision == 0 and
+            r.status == ^prior and r.lifecycle_revision >= 0 and is_nil(r.field_version) and
+            is_nil(r.sealed) and not exists(subquery(duplicates))
+
+    case repo().update_all(marker, [set: [status: status], inc: [lifecycle_revision: 1]], @opts) do
+      {1, _} -> :ok
+      {0, _} -> confirm_forgotten!(table, id, subject(kind))
+    end
+  end
+
+  # Direct erasure forgets even a never-edited record. A missing key alone proves nothing.
+  defp confirm_forgotten!(table, id, type) do
+    erased = Personal.erased_among(repo(), [{type, id}])
+
+    unless MapSet.member?(erased, {Atom.to_string(type), id}) and
+             not repo().exists?(from(r in table, where: r.record_id == ^id), @opts) do
+      raise "missing or invalid custom value lifecycle row"
+    end
 
     :ok
   end

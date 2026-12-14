@@ -6,9 +6,9 @@ defmodule Crm.Opportunities.CustomValues do
   @impl true
   def created(e), do: Store.start(@table, e.opportunity_id)
   @impl true
-  def deleted(e), do: Store.delete(@table, e.opportunity_id)
+  def deleted(e), do: Store.delete(@table, e.opportunity_id, :opportunity)
   @impl true
-  def restored(e), do: Store.restore(@table, e.opportunity_id)
+  def restored(e), do: Store.restore(@table, e.opportunity_id, :opportunity)
   @impl true
   def destroyed(e), do: Store.forget(@table, e.opportunity_id)
   @impl true
@@ -39,9 +39,9 @@ defmodule Crm.Opportunities.CustomValueChanges do
   @impl true
   def created(e), do: Store.start(@table, e.opportunity_id)
   @impl true
-  def deleted(e), do: Store.delete(@table, e.opportunity_id)
+  def deleted(e), do: Store.delete(@table, e.opportunity_id, :opportunity)
   @impl true
-  def restored(e), do: Store.restore(@table, e.opportunity_id)
+  def restored(e), do: Store.restore(@table, e.opportunity_id, :opportunity)
   @impl true
   def destroyed(e), do: Store.forget(@table, e.opportunity_id)
   @impl true

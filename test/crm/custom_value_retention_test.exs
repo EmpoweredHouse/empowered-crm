@@ -126,6 +126,23 @@ defmodule Crm.CustomValueRetentionTest do
     end
   end
 
+  for {table, damage} <- [
+        {"company_custom_values", :missing},
+        {"company_custom_values", :duplicate},
+        {"company_custom_value_changes", :corrupt}
+      ] do
+    test "a #{damage} lifecycle row without erasure blocks deletion" do
+      t = member("editor")
+      id = create(t, "crm.add_company", %{}, "company_id")
+      marker = from r in unquote(table), where: r.record_id == ^id and r.field_id == ""
+      damage_marker(marker, unquote(damage))
+
+      assert_raise RuntimeError, "missing or invalid custom value lifecycle row", fn ->
+        command(t, "crm.delete_company", %{company_id: id})
+      end
+    end
+  end
+
   test "rejects the whole batch and invalid history bounds" do
     t = member("reader")
     %{success: p} = Crm.DeclarationFixtures.requests("set_company_custom_value", t)
@@ -229,4 +246,15 @@ defmodule Crm.CustomValueRetentionTest do
       assert command(t, "crm.set_company_custom_value", %{p | expected_revision: 1}).status == 422
     end
   end
+
+  defp damage_marker(marker, :duplicate) do
+    id = Repo.one!(from r in marker, select: r.record_id)
+    row = %{record_id: id, field_id: "", revision: 1, lifecycle_revision: 0, status: "active"}
+    assert {1, _} = Repo.insert_all("company_custom_values", [row])
+  end
+
+  defp damage_marker(marker, :missing), do: assert({1, _} = Repo.delete_all(marker))
+
+  defp damage_marker(marker, :corrupt),
+    do: assert({1, _} = Repo.update_all(marker, set: [revision: 1]))
 end

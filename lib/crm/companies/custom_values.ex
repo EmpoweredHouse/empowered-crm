@@ -6,9 +6,9 @@ defmodule Crm.Companies.CustomValues do
   @impl true
   def added(e), do: Store.start(@table, e.company_id)
   @impl true
-  def deleted(e), do: Store.delete(@table, e.company_id)
+  def deleted(e), do: Store.delete(@table, e.company_id, :company)
   @impl true
-  def restored(e), do: Store.restore(@table, e.company_id)
+  def restored(e), do: Store.restore(@table, e.company_id, :company)
   @impl true
   def destroyed(e), do: Store.forget(@table, e.company_id)
   @impl true
@@ -37,9 +37,9 @@ defmodule Crm.Companies.CustomValueChanges do
   @impl true
   def added(e), do: Store.start(@table, e.company_id)
   @impl true
-  def deleted(e), do: Store.delete(@table, e.company_id)
+  def deleted(e), do: Store.delete(@table, e.company_id, :company)
   @impl true
-  def restored(e), do: Store.restore(@table, e.company_id)
+  def restored(e), do: Store.restore(@table, e.company_id, :company)
   @impl true
   def destroyed(e), do: Store.forget(@table, e.company_id)
   @impl true

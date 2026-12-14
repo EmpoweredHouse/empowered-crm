@@ -34,6 +34,13 @@ jobs, follow the [account context recovery procedure](operations.md) with the ow
 original destruction event. Reconcile all erasures made since a backup before
 reopening a restore. Never recreate an erased key.
 
+Direct subject erasure also removes the lifecycle rows, even when EHOS returns
+`:no_data`. The record can still move through trash, restoration and destruction.
+These transitions leave the values unavailable. A missing lifecycle row is safe
+only when EHOS confirms erasure of that record’s value subject and the projection
+has no remaining rows for it. The [direct erasure test](../integration/custom_values_erasure_test.exs)
+uses a fresh test partition beginning with `gro241erase` and retains its database.
+
 Treat unreadable data as unavailable. Isolate the affected records, verify the
 matching event log, key store and erasure ledger, then rebuild from intact events.
 Verify current and historical revisions against the surviving records. Protect
