@@ -34,6 +34,9 @@ defmodule CrmWeb.Navigation do
       entry.key == :settings and actor != nil and CrmWeb.Live.FieldSettings.admin?(actor) ->
         %{entry | path: "/settings/accounts?section=fields"}
 
+      entry.key == :settings and actor != nil and Crm.Metrics.admin?(actor) ->
+        %{entry | path: "/settings/accounts?section=metrics"}
+
       true ->
         nil
     end

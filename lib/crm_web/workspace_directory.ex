@@ -19,21 +19,40 @@ defmodule CrmWeb.WorkspaceDirectory do
 
     targets = Crm.WorkspaceViews.targets(actor, a.kind, page)
 
+    {field_cursor, metric_page} = cursors(cursor)
+
+    metrics =
+      if a.kind == :company and (can?(actor, "publish") or can?(actor, "revise")) and
+           Crm.Metrics.permits?(actor, "crm.find_metric") and metric_page do
+        ContractCall.rows(a.session, "crm.list_metrics", %{
+          record_kind: :company,
+          page: metric_page,
+          page_size: 20
+        })
+      else
+        []
+      end
+
     fields =
-      if (can?(actor, "publish") or can?(actor, "revise")) and
+      if field_cursor != nil and (can?(actor, "publish") or can?(actor, "revise")) and
            Crm.CustomFields.permits?(actor, "find_custom_field") and
            Crm.CustomFields.permits?(actor, "list_custom_fields") do
         ContractCall.rows(a.session, "crm.list_custom_fields", %{
           record_kind: a.kind,
           status: :active,
-          cursor: cursor,
+          cursor: field_cursor,
           limit: 21
         })
       else
         []
       end
 
-    choices = Enum.take(fields, 20)
+    choices =
+      Enum.take(fields, 20) ++
+        for(m <- metrics, "table" in m.definition.surfaces, do: metric_choice(m))
+
+    next_field = if length(fields) > 20, do: Enum.at(fields, 19).field_id
+    next_metric = if length(metrics) == 20 and metric_page < 1_000_000, do: metric_page + 1
 
     pinned =
       for id <- selected -- Enum.map(choices, & &1.field_id) do
@@ -42,7 +61,7 @@ defmodule CrmWeb.WorkspaceDirectory do
 
     %{
       cursor: cursor,
-      next_cursor: if(length(fields) > 20, do: Enum.at(fields, 19).field_id),
+      next_cursor: if(next_field || next_metric, do: "#{next_field}/#{next_metric}"),
       fields: choices,
       pinned: pinned,
       selected: selected,
@@ -68,6 +87,30 @@ defmodule CrmWeb.WorkspaceDirectory do
   def recovered_menu(a, %{proposed: nil}), do: menu(a, 1)
   def recovered_menu(a, %{proposed: json}), do: menu(a, 1, "start", custom_ids(json))
 
+  defp cursors("start"), do: {"start", 1}
+
+  defp cursors(cursor) do
+    [f, m] = String.split(cursor, "/")
+    {if(f != "", do: f), if(m != "", do: String.to_integer(m))}
+  end
+
+  defp metric_choice(m),
+    do: %{
+      field_id: "metric:" <> m.metric_id,
+      name: m.definition.name,
+      active_version: m.active_version
+    }
+
+  defp field(%{kind: :company} = a, "metric:" <> id) do
+    with %{definition: %{record_kind: :company, surfaces: surfaces}} = m <-
+           ContractCall.row(a.session, "crm.find_metric", %{metric_id: id}),
+         true <- "table" in surfaces do
+      metric_choice(m)
+    else
+      _ -> nil
+    end
+  end
+
   defp field(a, id) do
     case ContractCall.row(a.session, "crm.find_custom_field", %{field_id: id}) do
       %{status: :active, record_kind: kind} = row when kind == a.kind ->
@@ -79,7 +122,17 @@ defmodule CrmWeb.WorkspaceDirectory do
   end
 
   defp custom_ids(nil), do: []
-  defp custom_ids(json), do: for("custom:" <> id <- Jason.decode!(json)["columns"], do: id)
+
+  defp custom_ids(json) do
+    Enum.flat_map(Jason.decode!(json)["columns"], fn
+      "custom:" <> id -> [id]
+      "metric:" <> _ = key -> [key]
+      _ -> []
+    end)
+  end
+
+  defp reference("metric:" <> _ = key), do: key
+  defp reference(id), do: "custom:" <> id
 
   defp resolve_fields(a, ids) do
     rows = Enum.map(ids, &field(a, &1))
@@ -133,7 +186,7 @@ defmodule CrmWeb.WorkspaceDirectory do
         grouping: c.grouping,
         date_field: c.date_field,
         month: c.month,
-        columns: Enum.reject(d["columns"], &String.starts_with?(&1, "custom:")),
+        columns: Enum.reject(d["columns"], &String.starts_with?(&1, ["custom:", "metric:"])),
         sort: d["sort"],
         dir: d["dir"],
         filter: filter
@@ -182,7 +235,10 @@ defmodule CrmWeb.WorkspaceDirectory do
         key: Ecto.UUID.generate()
       }
 
-      review(a, state, Phoenix.Token.encrypt(Endpoint, @salt, state, max_age: 1800))
+      with {:ok, review} <- review(a, state, nil) do
+        bound = Map.put(state, :display, display(review))
+        {:ok, %{review | token: Phoenix.Token.encrypt(Endpoint, @salt, bound, max_age: 1800)}}
+      end
     else
       _ -> :invalid
     end
@@ -214,7 +270,24 @@ defmodule CrmWeb.WorkspaceDirectory do
 
   defp input(_, _, _), do: :invalid
 
+  # Never persist labels in the browser. Reconfirm if a definition changed during reconnect.
+  defp display(review),
+    do:
+      :crypto.hash(
+        :sha256,
+        :erlang.term_to_binary({review.labels, review.versions}, [:deterministic])
+      )
+
   defp review(a, state, token) do
+    with {:ok, review} <- resolve_review(a, state, token),
+         true <- is_nil(token) or state[:display] == display(review) do
+      {:ok, review}
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp resolve_review(a, state, token) do
     proposed = Map.get(state.input, :definition)
 
     with {:ok, target, definition} <- target(a, state),
@@ -226,6 +299,7 @@ defmodule CrmWeb.WorkspaceDirectory do
          token: token,
          target: target,
          definition: definition,
+         versions: Map.new(fields, &{&1.field_id, Map.get(&1, :active_version)}),
          labels: Map.new(fields, &{&1.field_id, &1.name}),
          proposed: proposed
        }}
@@ -256,7 +330,7 @@ defmodule CrmWeb.WorkspaceDirectory do
          json =
            Jason.encode!(%{
              "version" => 1,
-             "columns" => c.columns ++ Enum.map(a.shared.selected, &("custom:" <> &1)),
+             "columns" => c.columns ++ Enum.map(a.shared.selected, &reference/1),
              "filter" => params.filter && Jason.decode!(params.filter),
              "sort" => c.sort,
              "dir" => c.dir

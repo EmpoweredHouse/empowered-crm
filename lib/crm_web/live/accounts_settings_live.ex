@@ -13,6 +13,11 @@ defmodule CrmWeb.AccountsSettingsLive do
   alias CrmWeb.Live.{AccountSettings, Labels, Records}
 
   @impl true
+  def mount(%{"section" => "metrics"}, _session, socket) do
+    if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
+    {:ok, assign(socket, page_title: "Organization metrics", fields: true, metrics: true)}
+  end
+
   def mount(%{"section" => "fields"}, _session, socket) do
     if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
     {:ok, assign(socket, page_title: "Custom fields", fields: true)}
@@ -33,7 +38,14 @@ defmodule CrmWeb.AccountsSettingsLive do
       Process.send_after(self(), :field_access, 15_000)
       {:noreply, socket}
     else
-      {:noreply, redirect(socket, to: "/settings/accounts?section=fields")}
+      {:noreply,
+       redirect(socket,
+         to:
+           if(socket.assigns[:metrics],
+             do: "/settings/accounts?section=metrics",
+             else: "/settings/accounts?section=fields"
+           )
+       )}
     end
   end
 
@@ -257,7 +269,18 @@ defmodule CrmWeb.AccountsSettingsLive do
       favorites={@favorites}
       flush
     >
-      <.live_component module={CrmWeb.CustomFieldsPanel} id="field-panel" session={@session} />
+      <.live_component
+        :if={assigns[:metrics]}
+        module={CrmWeb.MetricsPanel}
+        id="metric-panel"
+        session={@session}
+      />
+      <.live_component
+        :if={!assigns[:metrics]}
+        module={CrmWeb.CustomFieldsPanel}
+        id="field-panel"
+        session={@session}
+      />
     </Layouts.crm>
     """
   end
@@ -296,6 +319,11 @@ defmodule CrmWeb.AccountsSettingsLive do
               <.icon name="hero-arrow-left" class="size-4" /> Back to home
             </.link>
             <h1 class="mt-2 text-lg font-medium">Settings</h1>
+            <.link
+              :if={Crm.Metrics.admin?(@actor)}
+              href="/settings/accounts?section=metrics"
+              class="btn btn-sm mt-4"
+            >Organization metrics</.link>
             <.link
               :if={CrmWeb.Live.FieldSettings.admin?(@actor)}
               href="/settings/accounts?section=fields"

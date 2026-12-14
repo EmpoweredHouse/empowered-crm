@@ -102,6 +102,11 @@ defmodule CrmWeb.CustomFieldsPanel do
 
     ~H"""
     <section class="mx-auto w-full max-w-5xl min-w-0 px-4 py-6 md:px-8" id="custom-fields">
+      <.link
+        :if={@state && Crm.Metrics.admin?(@state.actor)}
+        href="/settings/accounts?section=metrics"
+        class="btn btn-sm"
+      >Organization metrics</.link>
       <h1 class="text-xl font-semibold">Custom fields</h1>
       <p class="mt-1 text-sm text-fg-secondary">
         Settings / Workspace · Definitions only. Record values are unavailable.

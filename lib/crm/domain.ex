@@ -170,6 +170,7 @@ defmodule Crm.Domain do
 
   actor(:member, :human, "Workspace member")
   actor(:field_admin, :human, "Custom field administrator")
+  actor(:metric_admin, :human, "Organization metric administrator")
   # The imports record in communication, and create the people and companies they meet in the
   # directory (Twenty's contact auto-creation), so neither is bound to one context.
   actor(:mail_sync, :system, "Mailbox import", backed_by: :mailbox)
@@ -340,6 +341,39 @@ defmodule Crm.Domain do
   value(:field_dependency_status, {:enum, [blocked: "Blocked", clear: "Clear"]},
     label: "Field dependency status"
   )
+
+  value(:metric_record_kind, {:enum, [company: "Company", opportunity: "Opportunity"]},
+    label: "Metric record kind"
+  )
+
+  value(:metric_output, {:enum, [money: "Money", number: "Number", percent: "Percent"]},
+    label: "Metric output"
+  )
+
+  value(:metric_mode, {:enum, [manual: "Manual", formula: "Formula"]}, label: "Metric mode")
+
+  value(
+    :metric_reference,
+    {:enum, [clear: "Clear", referenced: "Shared table reference", unverifiable: "Unverifiable"]},
+    label: "Shared Companies reference check"
+  )
+
+  value(:metric_dependency_status, {:enum, [blocked: "Blocked", clear: "Clear"]},
+    label: "Metric dependency status"
+  )
+
+  value :metric_definition, label: "Immutable business definition" do
+    field(:key, :string)
+    field(:name, :string)
+    field(:abbreviation, :string)
+    field(:meaning, :string)
+    field(:record_kind, :metric_record_kind)
+    field(:output_type, :metric_output)
+    field(:aggregation, :string)
+    field(:surfaces, {:list, :string})
+    field(:mode, :metric_mode)
+    field(:read_scope, :string)
+  end
 
   value(:workspace_view_kind, {:enum, [company: "Companies", person: "People"]},
     label: "Directory of a workspace view"

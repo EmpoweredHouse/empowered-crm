@@ -224,7 +224,7 @@ the directory fields together. A scope on any of them refuses the request before
 record SQL. [Main contact](operations.md#company-main-contact) and [account context](operations.md#company-account-context) leave list, find and workflow reads unchanged.
 
 The filter catalogue uses the stored company and owner IDs, company name, primary
-domain URL and annual revenue. The URL is the displayed link, including scheme and
+domain URL and customer annual revenue, separate from [organization metrics](phoenix.md#organization-metrics). The URL includes scheme and
 path. Domain uniqueness uses the host separately. Owner order uses the ID displayed
 by the member component. No member name lookup is available. Industry and custom
 fields lack an authorized source, so even one such branch returns an empty page
