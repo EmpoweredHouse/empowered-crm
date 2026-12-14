@@ -124,6 +124,8 @@ under consistent names. One worker owns dependency updates. Return other workers
 failures to that owner. Recompute after each handoff. The ready list is advisory.
 Report the coordination gate alongside the work count and reconcile both with Linear.
 
+[Split work against reviewed interfaces](../.agents/skills/dispatch-milestone/commands.md#parallel-work-against-a-shared-interface) using shared `reads` and exclusive `resources`.
+
 ## Replay the workflow
 
 Both clients use the CRM definition in `.factory/factory.json`. Run `python3 -B scripts/factory.py validate`
@@ -261,6 +263,7 @@ A solo agent acts as lead. Link the issue in T3 with `link_issue` as well.
 
 ## Independent checks and scorecards
 
+Append the [Review & Impact Log](../.agents/skills/dispatch-milestone/commands.md#review--impact-log) after every contract and code review, including failures.
 The milestone dispatch event lists unique Growth IDs in `issues`. Each build, review
 and playtest event identifies its T3 run in `session`. Use a fresh, read-only Opus
 session for review and another for playtesting. Test the same SHA, including permission,

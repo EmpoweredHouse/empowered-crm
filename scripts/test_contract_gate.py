@@ -11,7 +11,18 @@ import factory
 BASE, REV, OTHER = (c * 40 for c in "abc")
 
 
+def impact(sha, **overrides):
+    return dict(dict(sha=sha, log="https://linear.app/empoweredhouse/document/log-123", changes="Handle denial",
+                     consequences="No stale data", decision="Clear on refusal",
+                     radius="View and export", diagram="flowchart LR\n API --> View",
+                     question="What if access expires?", answer="Check again on refresh",
+                     simplicity="Reuse context", verification="denial test passed",
+                     risk="local"), **overrides)
+
+
 def event(stage, outcome="pass", **fields):
+    if stage in ("review", "contract_review"):
+        fields.setdefault("impactLog", impact(fields["sha"], risk="broad", redSession="red"))
     return dict(stage=stage, outcome=outcome, **fields)
 
 
@@ -41,6 +52,14 @@ class ContractGateTest(unittest.TestCase):
             with self.subTest(skip=i), self.assertRaises(ValueError):
                 self.replay(self.events[:i] + self.events[i + 1:] +
                             [event("build", sha=OTHER, contractBase=REV, session="b", tests="ok")])
+
+    def test_contract_needs_independent_challenge_even_on_revision(self):
+        review = self.events[-1]
+        review["outcome"] = "revise"
+        for changes in (dict(risk="local"), dict(redSession="author"),
+                        dict(redSession="reviewer"), dict(redSession="")):
+            with self.assertRaises(ValueError):
+                self.replay(self.events[:-1] + [dict(review, impactLog=dict(review["impactLog"], **changes))])
 
     def test_invalid_evidence(self):
         for index, field, value in [
@@ -129,10 +148,12 @@ class ContractGateTest(unittest.TestCase):
             self.events[1]["base"] = base
             for record in self.events[4:]:
                 record["sha"] = changed
+            self.events[-1]["impactLog"]["sha"] = changed
             factory.authorize(self.replay(self.events), repo)
             mixed = commit("implementation.py")
             for record in self.events[4:]:
                 record["sha"] = mixed
+            self.events[-1]["impactLog"]["sha"] = mixed
             with self.assertRaises(ValueError):
                 factory.authorize(self.replay(self.events), repo)
 

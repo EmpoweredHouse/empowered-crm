@@ -75,3 +75,71 @@ in `usage`. Total input includes cache reads and writes once. Record the numeric
 with the run in Linear. Mark unavailable measurements unknown. Compare the same role,
 model and candidate with equivalent cache conditions. Never pass transcripts, secrets
 or raw logs. T3 cannot change MCP per child. Leave global configuration untouched.
+
+## Parallel work against a shared interface
+
+For each dependency ask whether the consumer needs running code or only a stable interface.
+Before approval, name one owner, the reviewed revision, inputs, outputs, permissions and
+shared examples for success, denial and retry. For example, an empty contacts list and a
+refused read must give different screens. Use the existing context function and fixtures
+for LiveView. Keep real blockers in `blockedBy` until resolved. Never split one issue into
+concurrent claims or bypass a contract checkpoint.
+
+After approval, put the same interface name in optional `reads` for each consumer. Put
+exclusive writes in `resources`. For example, UI, backend implementation and QA can each
+read `contacts.list` while writing `contacts.view`, `contacts.query` and `contacts.cases`
+respectively. An interface editor reserves `contacts.list` for writing. The queue allows
+concurrent readers and excludes overlapping writes. Pin all three to the reviewed base.
+Pause affected readers on drift, revise the agreement and reauthorize before resuming.
+Run the examples together against the real backend on the integrated SHA. QA preparation
+does not replace independent playtesting.
+
+Prefer an existing function, platform feature or maintained library when it reduces
+complexity. Explain any custom implementation and what could be removed in review.
+
+## Review & Impact Log
+
+The lead creates or reuses one Linear document per milestone linked from its coordination
+issue. After **every** `contract_review` and `review`, including clean, failed and revised
+rounds, append a dated entry before advancing. Use this same log for final integrated
+code review, naming the integrated SHA and affected issues. Leave prior entries intact.
+
+The reviewer challenges the strongest assumption with a concrete counterexample.
+Who else consumes this query? What happens on a retry after access changes? Check the
+answer against a caller or test. Record uncertainty, the decision and what would reverse
+it. For contract, permission, data, cross-module or other broad impact, close the reviewer's
+claim and run a separate fresh read-only red team session on that SHA using reviewer
+routing. Give it the diff and assumptions. Reconcile objections with evidence before
+passing. For local impact the reviewer performs this challenge directly.
+
+Add `impactLog` to the proposed review event. Example for a local change:
+
+```json
+{
+  "sha": "<reviewed SHA>",
+  "log": "<stable Linear document URL>",
+  "risk": "local",
+  "changes": "Clear stale rows on refusal",
+  "consequences": "The user sees a denial on refresh",
+  "decision": "Clear rows because retry may fail again",
+  "radius": "Contacts view only. Export uses a separate query. Live revocation unverified.",
+  "diagram": "flowchart LR\n  Refusal --> ClearRows --> Denial",
+  "question": "Can the old rows survive a second refusal?",
+  "answer": "The repeated refusal test shows zero rows",
+  "simplicity": "Reuse the existing empty state component",
+  "verification": "<test result and evidence for this SHA>"
+}
+```
+
+Set `risk` to `broad` and supply `redSession` with the independent run ID for broad
+changes. Show changed paths and affected consumers in Mermaid. Link a previous diagram
+only when unchanged. For a clean round state what was checked and that no fix was needed.
+For a failure record the proposed fix and open risk. In the next entry describe the actual
+delta and retest each finding on the new revision. Never reuse green results from the old SHA.
+
+Run `python3 -B scripts/dispatchctl.py impact` on the issue history ending with the proposed
+event. Append its `markdown` once to `log`, checking issue, stage, SHA and session on resume.
+Verify the entry in Linear and link it from the issue before recording the transition.
+The CLI checks structure and revisions locally. The lead checks the diagram, risk, actual
+sessions and evidence. Recover older entries from verified evidence or pause that issue.
+Link the log in the final handoff and highlight unresolved risks for human acceptance.

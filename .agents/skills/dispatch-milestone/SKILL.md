@@ -12,6 +12,9 @@ Run `python3 -B scripts/factory.py validate` before claims. Use the guide's pref
 worker commands. Start with concrete business scenarios, bundle outstanding decisions and
 get the human's approval for the brief, exact issue list and continuous execution plan.
 Reuse recorded decisions on resume. Run eligible work concurrently within that approval.
+Identify stable interfaces and shared success, denial and retry cases before splitting
+work. Schedule concurrent readers with disjoint writes. Prefer existing platform and
+library support. Run shared examples against the integrated backend.
 Use the [session helper](sessions.md) for manual Linear markers. Classify discoveries,
 reserve shared resources and keep release risks distinct from milestone membership.
 
@@ -31,3 +34,7 @@ Use `queue` and `resume` with refreshed Linear inputs. Treat `reuse` as advisory
 Run `brief` separately for review and playtest at the exact candidate. Keep both fresh
 read-only sessions and all retry gates. Record sanitized first-response counts with
 `startup` when available. Leave global MCP configuration unchanged.
+
+Follow the guide's Review & Impact Log after every round, including failures and clean
+reviews. Challenge assumptions, use a separate red team for broad impact and append the
+verified `impact` entry to the milestone document before advancing. Link it at handoff.
