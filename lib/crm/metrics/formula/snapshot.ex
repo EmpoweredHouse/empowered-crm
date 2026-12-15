@@ -43,6 +43,19 @@ defmodule Crm.Metrics.Formula.Snapshot do
 
   def authorized?(_, _, _), do: false
 
+  @doc "Validate a reconstructed prefix independently of the current values, after live authorization."
+  @spec historical?(map(), map(), struct()) :: boolean()
+  def historical?(pinned, current, actor) do
+    Enum.all?([:kind, :record, :metric, :scope], &(pinned[&1] == current[&1])) and
+      valid?(pinned) and valid?(current) and
+      grants?(actor, current.kind, current.inputs) and grants?(actor, pinned.kind, pinned.inputs) and
+      Crm.Authorizer.direct?(actor, "crm.#{pinned.kind}_custom_value_history") and
+      Enum.all?(current.inputs, fn {_, input} -> valid_source?(input, current.date) end) and
+      Enum.all?(pinned.inputs, fn {id, input} ->
+        identifier?(id) and valid_source?(input, pinned.date)
+      end)
+  end
+
   defp valid?(%{
          metric: metric,
          version: version,

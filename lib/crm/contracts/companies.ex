@@ -739,6 +739,55 @@ defmodule Crm.Contracts.Companies do
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end
 
+  read_model :company_metric_explanation, "Evidence for an active company formula",
+    projects: [] do
+    field(:company_id, {:id, :company})
+    field(:metric_id, {:id, :metric})
+    field(:metric_version, :integer)
+    field(:metric_revision, :integer)
+    field(:effective_date, :date)
+    field(:as_of, :timestamp)
+    field(:state, {:enum, [:known, :unknown, :calculation_error]})
+    field(:expression_version, :integer)
+    field(:evaluator_version, :integer)
+    field(:unit, :string)
+
+    field(:value, :string,
+      optional: true,
+      label: "Exact decimal text or integer millionths for money"
+    )
+
+    field(:inputs_json, :string,
+      label: "Typed inputs with units, states, source versions, revisions and effective dates"
+    )
+
+    field(:steps_json, :string,
+      label: "Evaluated operations in order without formula packages or test cases"
+    )
+
+    field(:reference, :string)
+    field(:expires_at, :timestamp)
+  end
+
+  query :explain_company_metric, "Explain an active company formula",
+    reads: :company_metric_explanation,
+    by: :member,
+    returns: :one,
+    source: "GRO-245 v1",
+    description: """
+    Require direct unrestricted human grants for this read, list and find for
+    metrics and companies, find_custom_field and list_company_custom_values
+    for every referenced field. Replay also requires company_custom_value_history.
+    Use an enabled effective same-record formula. Table requires a current
+    shared Companies view and matching column. Recheck both on linked preview.
+    """ do
+    param(:company_id, {:id, :company})
+    param(:metric_id, {:id, :metric})
+    param(:surface, {:enum, [:detail, :table]})
+    param(:view_id, {:id, :workspace_directory_view}, optional: true)
+    param(:reference, :string, optional: true)
+  end
+
   query :find_company, "A company", reads: :companies, by: [:member, :workflow], returns: :one do
     param(:company_id, {:id, :company})
   end

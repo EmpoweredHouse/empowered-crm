@@ -48,7 +48,10 @@ through EHOS and verify their subscriptions are current. Compare the latest
 observation ID, date and digest to the recorded evidence and verify the setting
 revision before resuming. Replay never fetches rates. Preserve only server-side
 pins for subsequent pages and historical explanations. Restart pagination
-after a changed input or grant. A removed source blocks explanation. See the [recovery and
+after a changed input or grant. A removed source blocks explanation.
+[Replaying a calculation](custom-values.md#replaying-a-calculation) describes
+how to check the original rate and publication after a correction.
+See the [recovery and
 credential tests](../test/crm/reporting_test.exs).
 
 ## Decisions

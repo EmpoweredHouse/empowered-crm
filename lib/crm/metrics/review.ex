@@ -198,10 +198,11 @@ defmodule Crm.Metrics.Review do
     end
   end
 
-  defp compatible?(%{"field_type" => "number"}, u), do: u in ~w(day month ratio day/month)
-  defp compatible?(%{"field_type" => "boolean"}, u), do: u == "boolean"
+  @spec compatible?(map(), binary()) :: boolean()
+  def compatible?(%{"field_type" => "number"}, u), do: u in ~w(day month ratio day/month)
+  def compatible?(%{"field_type" => "boolean"}, u), do: u == "boolean"
 
-  defp compatible?(%{"field_type" => "money", "constraints" => constraints}, u) do
+  def compatible?(%{"field_type" => "money", "constraints" => constraints}, u) do
     with {:ok, %{"currency" => currency}} <- Jason.decode(constraints) do
       u in [currency, currency <> "/month", currency <> "/day"]
     else
@@ -209,5 +210,5 @@ defmodule Crm.Metrics.Review do
     end
   end
 
-  defp compatible?(_, _), do: false
+  def compatible?(_, _), do: false
 end

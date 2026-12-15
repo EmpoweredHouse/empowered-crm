@@ -8,6 +8,27 @@ defmodule Crm.CustomFields.Versions do
   @impl true
   def archived(e), do: project(e, :archived)
 
+  @doc "Require the exact event and matching version row, including historical bindings."
+  @spec verified(struct()) :: map()
+  def verified(event) do
+    e = EhosContract.Consumer.decode!(event)
+    data = Crm.CustomFields.data(e, :active)
+    true = not String.ends_with?(event.type, ".archived") and e.version == event.stream_version
+    import Ecto.Query
+
+    ^data =
+      Crm.ReadModels.repo().one!(
+        from(f in "custom_field_versions",
+          where: f.field_id == ^e.field_id and f.version == ^e.version,
+          select: f.data
+        ),
+        log: false,
+        telemetry_event: nil
+      )
+
+    data
+  end
+
   defp project(e, status) do
     Crm.ReadModels.repo().insert_all(
       "custom_field_versions",

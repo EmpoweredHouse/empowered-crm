@@ -25,6 +25,17 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.find_booking", :query, %{booking_id: "booking-1"}),
         entry("crm.find_booking_day_benchmark", :query, %{benchmark_id: "2026"}),
         entry("crm.find_company_abv", :query, %{company_id: "company-1", surface: "detail"}),
+        entry("crm.explain_company_abv", :query, %{company_id: "company-1", surface: "detail"}),
+        entry("crm.explain_company_metric", :query, %{
+          company_id: "company-1",
+          metric_id: "268da95d-6536-47de-b596-989a9a59154f",
+          surface: "detail"
+        }),
+        entry("crm.explain_opportunity_metric", :query, %{
+          opportunity_id: "opportunity-1",
+          metric_id: "268da95d-6536-47de-b596-989a9a59154f",
+          surface: "detail"
+        }),
         entry("crm.company_abv_totals", :query, %{}),
         entry("crm.activate_metric_formula", :command, %{}),
         entry("crm.save_metric_formula", :command, %{}),

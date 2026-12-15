@@ -263,6 +263,7 @@ defmodule CrmWeb.Live.DirectoryList do
          true <- valid?(socket) do
       updated =
         socket
+        |> clear_changed_explanation(page)
         |> assign(page)
         |> assign(value_cells: cells, booking_cut: booking)
         |> refresh_menu()
@@ -287,6 +288,14 @@ defmodule CrmWeb.Live.DirectoryList do
   end
 
   defp check(_, socket), do: {:cont, socket}
+
+  defp clear_changed_explanation(%{assigns: %{explanation: %{id: id, cut: cut}}} = socket, page) do
+    if page.summary_cut == cut and Enum.any?(page.rows, &(&1.company_id == id)),
+      do: socket,
+      else: assign(socket, explanation: nil)
+  end
+
+  defp clear_changed_explanation(socket, _), do: socket
 
   # Only a background reload or its own page-one patch can carry an editor forward.
   defp refresh_table(socket) do

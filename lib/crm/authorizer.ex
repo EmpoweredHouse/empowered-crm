@@ -28,6 +28,13 @@ defmodule Crm.Authorizer do
         )
   end
 
+  def authorize(actor, %{capability: name} = r)
+      when name in ~w(crm.explain_company_metric crm.explain_opportunity_metric) do
+    if Crm.Explanations.Access.allowed?(actor, name, %{}),
+      do: Auth.authorize(actor, r),
+      else: Auth.authorize(%{actor | capabilities: MapSet.delete(actor.capabilities, name)}, r)
+  end
+
   def authorize(actor, %{contract: Crm.Contracts.Bookings} = r) do
     if Crm.Bookings.allowed?(actor, r.capability),
       do: Auth.authorize(actor, r),

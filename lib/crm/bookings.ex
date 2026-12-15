@@ -7,7 +7,7 @@ defmodule Crm.Bookings do
   @edit @directory ++ ~w(crm.edit_opportunity crm.find_booking)
   @days "crm.find_booking_day_benchmark"
   @writes ~w(crm.confirm_booking crm.correct_booking crm.withdraw_booking crm.set_booking_day_benchmark)
-  @reads ~w(crm.find_booking crm.find_booking_day_benchmark crm.find_company_abv crm.company_abv_totals)
+  @reads ~w(crm.find_booking crm.find_booking_day_benchmark crm.find_company_abv crm.company_abv_totals crm.explain_company_abv)
   @spec writes() :: [binary()]
   def writes, do: @writes
   @spec reads() :: [binary()]
@@ -18,6 +18,9 @@ defmodule Crm.Bookings do
     do:
       @directory ++
         ~w(crm.list_metrics crm.find_metric crm.find_booking crm.find_booking_day_benchmark crm.find_reporting_currency)
+
+  defp grants("crm.explain_company_abv"),
+    do: ["crm.find_company_abv" | grants("crm.find_company_abv")]
 
   defp grants("crm.company_abv_totals"),
     do: ~w(crm.page_companies crm.find_company_abv) ++ grants("crm.find_company_abv")

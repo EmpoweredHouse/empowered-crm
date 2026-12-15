@@ -97,6 +97,7 @@ defmodule CrmWeb.WorkspaceDirectory do
   defp metric_choice(m),
     do: %{
       field_id: "metric:" <> m.metric_id,
+      explanation: CrmWeb.ExplanationPanel.column(m),
       abv: m.definition.key == "abv" and m.definition.mode == :manual,
       name: m.definition.name,
       active_version: m.active_version

@@ -30,7 +30,18 @@ defmodule Crm.Domain do
   No implicit access for owners, administrators or automation. Shared directory columns
   also require current directory, relationship and shared view grants. Keep private
   preferences isolated. No filtering, sorting, grouping, dashboard, timeline, workflow,
-  import, AI or metric exposure.
+  import or AI exposure. Only the company and opportunity metric explanations may
+  use custom values in active same-record formulas. Require direct unrestricted
+  human grants for the query, record, metric, surface and every input in every
+  branch, including value history for replay. Settings uses synthetic cases only.
+
+  For all three explanations verify current access, lifecycle and erasure on
+  every read. Reject repeated, unknown or mismatched parameters. Do not infer
+  a contract start date for annual parameters. A protected reference binds the original user and scope to one
+  UTC cut for twelve months from issue. Retain old keys for reading until
+  expiry unless revoked. Reconstruct the exact versions locally or refuse.
+  Never store results, log references or put them in view URLs or definitions.
+  Return no evidence on denial. Only known results include a final value.
   """
 
   use EhosContract.Domain, name: :crm, language: :en

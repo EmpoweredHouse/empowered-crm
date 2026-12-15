@@ -58,6 +58,7 @@ defmodule CrmWeb.Endpoint do
 
   @qualifications Crm.Companies.Qualifications.writes()
   @values Crm.CustomValues.actions()
+  @explanations Crm.Explanations.Access.actions()
   plug :protect_directory_search
 
   plug Phoenix.LiveDashboard.RequestLogger,
@@ -82,7 +83,8 @@ defmodule CrmWeb.Endpoint do
   # Phoenix logs merged params after parsing. EHOS reads the original query_params.
   defp protect_person_params(%{path_info: [api, queries, name | _]} = conn, _) do
     if URI.decode(api) == "api" and URI.decode(queries) == "queries" and
-         URI.decode(name) in ~w(crm.opportunities_of_person crm.company_directory_totals crm.company_abv_totals),
+         URI.decode(name) in (@explanations ++
+                                ~w(crm.opportunities_of_person crm.company_directory_totals crm.company_abv_totals)),
        do: %{conn | params: %{}},
        else: conn
   end
@@ -95,7 +97,7 @@ defmodule CrmWeb.Endpoint do
     case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
       {"api", "queries", name}
       when name in ~w(crm.list_company_qualifications crm.find_booking crm.find_booking_day_benchmark crm.find_company_abv crm.company_abv_totals crm.company_directory_totals) or
-             name in @values or
+             name in @explanations or name in @values or
              name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_metrics crm.find_metric crm.find_metric_formula crm.metric_dependencies crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
         parsed = Plug.Conn.fetch_query_params(conn)
 

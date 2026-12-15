@@ -774,10 +774,12 @@ per page. For readers restricted to one record kind, `crm.find_metric` returns t
 same 403 for missing or malformed IDs, other kinds and any metric or version
 they cannot see. Readers of both kinds get a null row for absent or hidden
 metrics. A versioned Settings lookup checks current metric and record grants
-even for archived versions. Only the explicit grants scope is supported. There
-are no live metric results yet. Shared Companies columns use the active
-label, require current view, directory and metric lookup grants and show
-Unavailable. Their sealed definition holds only `metric:<uuid>`. This namespace
+even for archived versions. Only the explicit grants scope is supported.
+Shared Companies columns use the active label and require current view,
+directory and metric lookup grants. A bound ABV column can show a live
+amount. Eligible formulas run on demand through the separately authorized
+[calculation panel](custom-values.md#checking-a-result-in-a-directory).
+A column without a supported cell value shows Unavailable. Their sealed definition holds only `metric:<uuid>`. This namespace
 is distinct from custom fields even for identical UUIDs. No metric becomes a
 private preference, sort key, filter or stored result. Reconnect and confirmation
 check the reviewed labels and active versions again.

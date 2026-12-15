@@ -381,6 +381,56 @@ defmodule Crm.Contracts.Bookings do
     param(:benchmark_id, :id)
   end
 
+  read_model :company_abv_explanation, "Evidence for confirmed annualized bookings",
+    projects: [] do
+    field(:company_id, {:id, :company})
+    field(:metric_id, {:id, :metric})
+    field(:metric_version, :integer)
+    field(:metric_revision, :integer)
+    field(:effective_date, :date)
+    field(:as_of, :timestamp)
+    field(:state, {:enum, [:known, :unknown, :incomplete]})
+    field(:rule_version, :integer)
+
+    field(:lines_json, :string,
+      label:
+        "Ordered source lines, revisions, dates, benchmark pins, native amounts and conversion steps"
+    )
+
+    field(:reporting_revision, :integer)
+    field(:policy_version, :integer, optional: true)
+    field(:currency_code, :currency_code, optional: true)
+    field(:total_micros, :integer, optional: true)
+    field(:observation_id, {:id, :ecb_observation}, optional: true)
+    field(:format_version, :integer, optional: true)
+    field(:digest, :string, optional: true)
+    field(:publication_date, :date, optional: true)
+    field(:delayed, :boolean)
+    field(:refresh_failed, :boolean)
+    field(:next_cursor, :string, optional: true)
+    field(:reference, :string)
+    field(:expires_at, :timestamp)
+  end
+
+  query :explain_company_abv, "Explain confirmed annualized bookings",
+    reads: :company_abv_explanation,
+    by: :member,
+    returns: :one,
+    source: "GRO-245 v1",
+    description: """
+    Require this direct human grant and unrestricted find_company_abv with all its
+    source grants and manual metric rules. Use detail including preview or table.
+    Table requires a current shared Companies view and matching column. Recheck
+    both for a linked preview. Return up to 100 lines per page at the original
+    cut. Recheck all sources for each page and replay. No totals grant implied.
+    """ do
+    param(:company_id, {:id, :company})
+    param(:surface, {:enum, [:detail, :table]})
+    param(:view_id, {:id, :workspace_directory_view}, optional: true)
+    param(:reference, :string, optional: true)
+    param(:cursor, :string, optional: true)
+  end
+
   query :find_company_abv, "Read a company's annualized booking value",
     reads: :company_abv,
     by: :member,
