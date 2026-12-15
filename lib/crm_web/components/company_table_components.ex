@@ -199,24 +199,16 @@ defmodule CrmWeb.CompanyTableComponents do
     key = &CompanyTable.group_key(&1, a.qualifications, d)
     buckets = Enum.group_by(a.rows, key)
 
-    groups =
-      for k <- Enum.uniq(Enum.map(a.rows, key)) do
-        rows = buckets[k]
+    for k <- Enum.uniq(Enum.map(a.rows, key)) do
+      rows = buckets[k]
 
-        label =
-          if d == :owner,
-            do: owner_label(k),
-            else: a.qualifications[hd(rows).company_id][to_string(d)]
+      label =
+        if d == :owner,
+          do: owner_label(k),
+          else: a.qualifications[hd(rows).company_id][to_string(d)]
 
-        %{key: k, label: label, rows: rows, summary: summary(a, d, k)}
-      end
-
-    counts = Enum.frequencies_by(groups, & &1.label)
-
-    Enum.map(groups, fn group ->
-      hint = group_hint(d, group.key, counts[group.label])
-      Map.put(group, :hint, hint)
-    end)
+      %{label: label, hint: group_hint(d, k), rows: rows, summary: summary(a, d, k)}
+    end
   end
 
   defp owner_label(nil), do: "Unassigned"
@@ -231,18 +223,18 @@ defmodule CrmWeb.CompanyTableComponents do
     end
   end
 
-  defp group_hint(:owner, nil, _), do: nil
+  defp group_hint(:owner, nil), do: nil
 
-  defp group_hint(:owner, key, _) do
+  defp group_hint(:owner, key) do
     if key in ["Unassigned", "Blank owner ID"] or
          not Regex.match?(~r/\A[a-zA-Z0-9._@'+-]+(?: [a-zA-Z0-9._@'+-]+)*\z/, key) do
       quoted_owner_id(key)
     end
   end
 
-  defp group_hint(_, _, 1), do: nil
-  defp group_hint(_, nil, _), do: "(no assignment)"
-  defp group_hint(_, key, _), do: "(ID #{key})"
+  defp group_hint(:industry_id, nil), do: "(no assignment)"
+  defp group_hint(:industry_id, key), do: "(ID #{key})"
+  defp group_hint(:icp, _), do: nil
 
   defp quoted_owner_id(key) do
     id =

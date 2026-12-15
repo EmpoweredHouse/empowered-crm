@@ -260,6 +260,77 @@ defmodule CrmWeb.CompanyTableTest do
     refute has_element?(view, "#companies th")
   end
 
+  test "industry IDs distinguish visually identical names and missing assignments across pages",
+       %{conn: conn} do
+    for {name, version} <- Enum.with_index(["Software", "Software\u200B", "Unknown"]) do
+      given("crm.add_industry", %{tree_id: "directory", expected_version: version, name: name})
+    end
+
+    ids = Map.new(Crm.Industries.Directory.current().industries, &{&1.name, &1.industry_id})
+    plain = ids["Software"]
+    invisible = ids["Software\u200B"]
+    unknown = ids["Unknown"]
+
+    for {name, industry, amount} <- [
+          {"A", plain, 1},
+          {"B", unknown, 2},
+          {"Z", invisible, 4},
+          {"ZZ", plain, 8}
+        ] do
+      company =
+        given(
+          "crm.add_company",
+          %{
+            name: name,
+            annual_revenue: %{currency_code: "EUR", amount_micros: amount * 1_000_000}
+          },
+          :company_id
+        )
+
+      given("crm.set_company_industry", %{
+        company_id: company,
+        industry_id: industry,
+        expected_revision: 0,
+        expected_lifecycle_revision: 0,
+        expected_tree_version: 3
+      })
+    end
+
+    given("crm.add_company", %{name: "C"})
+    signed = signed_in(conn)
+    {:ok, view, _} = live(signed, "/companies")
+    view |> form("#company-group", dimension: "industry_id") |> render_change()
+    [first, literal, missing, second] = industry_headings(view)
+    assert first =~ "Software (ID #{plain}) 2 on this page"
+    assert first =~ "2 companies"
+    assert first =~ "9.00 EUR"
+    assert literal =~ "Unknown (ID #{unknown})"
+    assert literal =~ "2.00 EUR"
+    assert missing =~ "Unknown (no assignment)"
+    refute missing =~ "EUR"
+    assert second =~ "Software\u200B (ID #{invisible}) 1 on this page"
+    assert second =~ "1 company"
+    assert second =~ "4.00 EUR"
+    assert has_element?(view, "#company-footer", "15.00 EUR")
+
+    for n <- 1..22, do: given("crm.add_company", %{name: "Middle #{n}"})
+    send(view.pid, :directory_access)
+    [only, _, _] = industry_headings(view)
+    assert only =~ "Software (ID #{plain}) 1 on this page"
+    assert only =~ "2 companies"
+    assert only =~ "9.00 EUR"
+    view |> element("[phx-click='directory:next']") |> render_click()
+    assert [^second, ^only] = industry_headings(view)
+    assert has_element?(view, "#company-footer", "27 companies")
+    assert has_element?(view, "#company-footer", "15.00 EUR")
+
+    revoke_industry_access(signed)
+    send(view.pid, :directory_access)
+    refute has_element?(view, "#company-group option[value=industry_id]")
+    refute render(view) =~ plain
+    refute render(view) =~ invisible
+  end
+
   test "an active parent includes the archived direct assignment with its full path", %{
     conn: conn
   } do
@@ -305,6 +376,7 @@ defmodule CrmWeb.CompanyTableTest do
     |> render_submit()
 
     assert has_element?(view, "#companies th", "Manufacturing / Pharma (archived)")
+    assert has_element?(view, "#companies th strong + span", "(ID #{child.industry_id})")
     assert has_element?(view, "#company-footer", "1 company")
     refute has_element?(view, "#companies", "Other")
   end
@@ -332,6 +404,34 @@ defmodule CrmWeb.CompanyTableTest do
     refute has_element?(view, "#company-selection")
     view |> element("#layout-table") |> render_click()
     assert has_element?(view, "#company-selection", "Selected 0 of 1")
+  end
+
+  defp industry_headings(view) do
+    render(view)
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#companies th")
+    |> Enum.map(fn th ->
+      th |> LazyHTML.query("th > div > *") |> Enum.map_join(" ", &LazyHTML.text/1)
+    end)
+  end
+
+  defp revoke_industry_access(conn) do
+    caps = without(["crm.get_industry_tree"])
+
+    alias EhosContract.Auth.{Session, SignIn, Testing}
+    alias SignIn.Sessions
+    {:ok, session} = Sessions.fetch(SignIn, Plug.Conn.get_session(conn, Session.session_key()))
+    [resource] = Map.keys(session.credentials)
+    {:taken, _} = Sessions.take_lease(session, "dir", 5000)
+
+    :ok =
+      Sessions.renewed(SignIn, session, "dir", %{
+        refresh_token: session.refresh_token,
+        id_token: session.id_token,
+        resource: resource,
+        token: Testing.credential("member-tim", caps),
+        expires_at: DateTime.add(DateTime.utc_now(), 600)
+      })
   end
 
   defp select_contact(signed, company, person) do

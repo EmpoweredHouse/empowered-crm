@@ -528,7 +528,14 @@ format trigger a separate quoted ASCII ID even when no similar owner is on the
 page. The ID uses JSON escapes, so a nonbreaking space appears as `\u00A0` and a
 literal backslash as `\\`. **Blank owner ID** marks an assigned ID whose label
 is empty after cleanup. **Unassigned** alone means no owner. Either phrase
-as a literal owner ID always carries the quoted ID. Grouping stays local to the table.
+as a literal owner ID always carries the quoted ID.
+
+Industry headings show the full path, archival status and stable industry ID
+even if a similar name appears only on another page. Invisible characters can
+make distinct names look identical. **Unknown (no assignment)** marks a missing
+industry. An industry named **Unknown** carries its ID like any other.
+
+Grouping stays local to the table.
 Neither grouping nor checked rows enter a saved view. The heading counts rows
 on this page. [Group and footer totals](reporting.md#company-groups-and-footer)
 cover all matches, including other pages.
