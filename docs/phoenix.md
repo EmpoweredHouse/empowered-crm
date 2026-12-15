@@ -525,11 +525,17 @@ calendar or local table grouping. A row click binds the position before the
 list refreshes. Direct records and previews opened without a row position
 have no neighbors, even when the record happens to be visible.
 
-If another row is activated while a preview patch is pending, the directory
-keeps only the latest choice. It follows the current link for that row once
-the matching patch finishes and the URL and panel agree. Back, Forward,
-a superseding navigation, disconnect or removal of the row cancels the choice.
-This keeps a delayed close from removing the newly opened panel.
+The server binds only the activated row. The browser pushes its positioned
+URL once, so Back returns to the list and Forward restores the same preview.
+Previous and Next keep keyboard focus while the control remains available.
+A second Enter therefore continues through the results.
+
+During a row lookup, patch, Back or Forward, the directory keeps the latest
+row, Close or neighbor action. It follows the current link after the matching
+reply updates the panel. A neighbor step uses the newly displayed record.
+An immediate switch via Close replaces the intermediate closed entry, so Back
+returns to the previous preview. A new history traversal or directory change,
+a disconnect or removal of the target cancels a queued action.
 
 When a preview leaves its page, the list replaces the preview history entry
 with a return to the same results. Reload, Retry and reconnect resolve that

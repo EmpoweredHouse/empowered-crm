@@ -2,6 +2,15 @@ const {chromium} = require("playwright")
 const assert = require("node:assert/strict")
 const base = "http://localhost:" + process.argv[2]
 
+async function prepareFilter(page, kind) {
+  const at = s => page.locator(s)
+  await at("#directory-filter").click()
+  await page.getByLabel("Field",{exact:true}).selectOption(kind === "company" ? "icp" : "job_title")
+  const value = page.getByLabel("Value", {exact:true})
+  if (kind === "company") await page.getByLabel("ICP", {exact:true}).selectOption("true")
+  else await value.fill("Designer")
+}
+
 async function checkRapidSwitch(context, directory, kind) {
   const page = await context.newPage()
   page.setDefaultTimeout(5000)
@@ -25,12 +34,59 @@ async function checkRapidSwitch(context, directory, kind) {
   await page.goto(base + "/" + directory)
   await page.locator(".phx-connected #" + directory).waitFor()
   const ids = await rows.evaluateAll(links => links.map(a => new URL(a.href).searchParams.get("preview")))
-  const preview = async index => {
+  const list = page.url()
+  const checkPreview = async index => {
     await page.waitForURL(url => url.searchParams.get("preview") === ids[index])
     await page.locator(".phx-connected [data-selected='" + ids[index] + "'] #preview-open[href^='/" +
       directory + "/" + ids[index] + "?']").waitFor()
-    await page.locator("#preview-close:focus").waitFor()
+    await page.locator("#" + kind + "-preview").waitFor()
     assert.deepEqual(errors, [])
+  }
+  const preview = async index => {
+    await checkPreview(index)
+    await page.locator("#preview-close:focus").waitFor()
+  }
+  const open = async index => {
+    await rows.nth(index).click()
+    await preview(index)
+  }
+  await open(6)
+  const first = page.url()
+  await page.goBack()
+  await page.waitForURL(list)
+  await page.locator(".phx-connected #" + directory).waitFor()
+  await page.locator("[phx-hook=DirectoryFocus]:not([data-selected])").waitFor()
+  assert.equal(await page.locator("#preview-open").count(), 0)
+  await page.goForward()
+  await checkPreview(6)
+  assert.equal(page.url(), first)
+  await page.reload()
+  await checkPreview(6)
+  for (const enter of [false, true]) {
+    await open(7)
+    await overlap(async () => {
+      await page.goBack()
+      if (enter) await rows.nth(5).press("Enter")
+      else await rows.nth(5).click()
+    })
+    await checkPreview(5)
+    await open(6)
+  }
+  for (const [direction, step] of [["previous", -1], ["next", 1]]) {
+    const neighbor = page.locator("#directory-" + direction)
+    await overlap(async () => {
+      await rows.nth(9).click()
+      await neighbor.click()
+    })
+    await checkPreview(9 + step)
+    await open(6)
+    await neighbor.focus()
+    await page.keyboard.press("Enter")
+    // Real key cadence, with no refocusing between activations.
+    await page.waitForTimeout(150)
+    await page.keyboard.press("Enter")
+    await checkPreview(6 + 2 * step)
+    await open(6)
   }
   await rows.first().press("Enter")
   await preview(0)
@@ -76,6 +132,28 @@ async function checkRapidSwitch(context, directory, kind) {
   await page.locator("#open-" + kind + "-" + ids[6] + ":focus").waitFor()
   assert.equal(await page.locator("#preview-open").count(), 0)
   assert.equal(await page.locator(".phx-error, .phx-client-error, .phx-server-error").count(), 0)
+  // Search supersedes a queued choice even when the row survives the search.
+  await open(6)
+  await overlap(async () => {
+    await close.click()
+    await rows.nth(4).click()
+    await page.getByLabel("Search directory").fill("Twin")
+  })
+  await page.getByLabel("Clear search").waitFor()
+  assert.equal(new URL(page.url()).searchParams.has("preview"), false)
+  assert.equal(await page.locator("#preview-open").count(), 0)
+  await open(7)
+  // Applying a filter also supersedes an unfinished row lookup and its queued step.
+  await prepareFilter(page, kind)
+  await overlap(async () => {
+    await rows.nth(8).click()
+    await page.locator("#directory-next").click()
+    await page.locator("#directory-apply").click()
+  })
+  await page.getByLabel("Remove filter group").waitFor()
+  assert.equal(new URL(page.url()).searchParams.has("preview"), false)
+  assert.equal(await page.locator("#preview-open").count(), 0)
+  await open(6)
   await page.close()
 }
 
@@ -139,11 +217,7 @@ async function check(browser, width, directory, kind) {
   await checkRowLinks(page, kind)
   await at("#directory-sort select[name=dir]").selectOption("desc")
   await at("#directory-sort option[value=desc][selected]").waitFor({state:"attached"})
-  await at("#directory-filter").click()
-  await page.getByLabel("Field",{exact:true}).selectOption(kind === "company" ? "icp" : "job_title")
-  const value = page.getByLabel("Value", {exact:true})
-  if (kind === "company") await page.getByLabel("ICP", {exact:true}).selectOption("true")
-  else await value.fill("Designer")
+  await prepareFilter(page, kind)
   await at("#directory-apply").click()
   await at(".dir-chip").waitFor()
   await at("[phx-click='directory:next']").click()

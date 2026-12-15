@@ -58,8 +58,28 @@ defmodule CrmWeb.Live.DirectoryList do
 
   @spec open(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def open(socket, uri) do
-    params = Directory.parse(URI.parse(uri).query)
+    query = URI.parse(uri).query
+    params = Directory.parse(query)
 
+    socket
+    |> open_preview(params)
+    |> push_event("directory:opened", %{query: if(match?({:ok, _}, params), do: query)})
+  end
+
+  # Only an activated row gets an anchor. The client pushes the bound URL once,
+  # so a second server patch cannot replace the list or overtake a pending Back.
+  defp open_preview(
+         %{assigns: %{bound_row: %{focus: focus} = link}} = socket,
+         {:ok, %{"focus" => focus}} = params
+       ) do
+    socket
+    |> assign(record_links: %{current: link})
+    |> open_request(params)
+  end
+
+  # A plain in-place patch can still arrive without the hook. A fresh visit
+  # has no applied rows, so a direct preview stays independent.
+  defp open_preview(socket, params) do
     case DirectoryNavigation.row_preview(socket.assigns, params) do
       nil ->
         open_request(socket, params)
@@ -67,14 +87,16 @@ defmodule CrmWeb.Live.DirectoryList do
       link ->
         socket
         |> assign(record_links: %{current: link})
-        |> push_patch(to: link.preview, replace: true)
+        |> open_request(Directory.parse(URI.parse(link.preview).query))
     end
   end
 
   defp open_request(socket, params) do
     ref = socket.assigns.restart_ref
     origin = selection_origin(socket.assigns, params)
-    socket = assign(socket, request: params, restart_ref: nil, selection_origin: origin)
+
+    socket =
+      assign(socket, bound_row: nil, request: params, restart_ref: nil, selection_origin: origin)
 
     socket =
       if returning?(params), do: assign(socket, table_group: nil, selection: nil), else: socket
@@ -440,6 +462,15 @@ defmodule CrmWeb.Live.DirectoryList do
       else: socket
   rescue
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
+  end
+
+  defp event("directory:bind", %{"query" => query}, socket) when is_binary(query) do
+    with true <- valid?(socket),
+         %{} = link <- DirectoryNavigation.row_preview(socket.assigns, Directory.parse(query)) do
+      {:halt, %{to: link.preview}, assign(socket, bound_row: link)}
+    else
+      _ -> {:halt, %{}, invalidate(socket)}
+    end
   end
 
   defp event(event, params, socket) do
