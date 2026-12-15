@@ -118,9 +118,9 @@ defmodule CrmWeb.CompanyTableComponents do
                 >
                   <div class="sticky left-0 w-fit max-w-[98cqw] space-y-1 px-3 py-2 [overflow-wrap:anywhere]">
                     <strong>{DirectoryControls.label(to_string(@dimension))} · {group.label}</strong>
-                    <span :if={group.duplicate} class="text-fg-secondary">{if is_nil(group.key),
-                      do: "(no assignment)",
-                      else: "(ID #{group.key})"}</span>
+                    <span :if={group.duplicate} class="whitespace-pre-wrap text-fg-secondary">
+                      {group_hint(@dimension, group.key)}
+                    </span>
                     <span class="ml-2 text-xs text-fg-secondary">{length(group.rows)} on this page</span>
                     <.totals summary={group.summary} title="All matches in group" />
                   </div>
@@ -206,7 +206,7 @@ defmodule CrmWeb.CompanyTableComponents do
 
         label =
           if d == :owner,
-            do: k || "Unassigned",
+            do: (k || "Unassigned") |> String.split() |> Enum.join(" "),
             else: a.qualifications[hd(rows).company_id][to_string(d)]
 
         %{key: k, label: label, rows: rows, summary: summary(a, d, k)}
@@ -215,6 +215,10 @@ defmodule CrmWeb.CompanyTableComponents do
     counts = Enum.frequencies_by(groups, & &1.label)
     Enum.map(groups, &Map.put(&1, :duplicate, counts[&1.label] > 1))
   end
+
+  defp group_hint(_, nil), do: "(no assignment)"
+  defp group_hint(:owner, key), do: "(ID #{Jason.encode!(key)})"
+  defp group_hint(_, key), do: "(ID #{key})"
 
   defp summary(a, dimension, key) do
     field = if dimension == :owner, do: :account_owner_id, else: dimension

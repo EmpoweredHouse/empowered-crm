@@ -384,6 +384,10 @@ defmodule CrmWeb.Live.DirectoryList do
       event == "company-select" and not is_nil(a.selection) ->
         {:halt, update_table(socket, {:select, params})}
 
+      # Grouping already validates the view and loads a fresh page one through its patch.
+      event == "company-group" ->
+        route(event, params, socket)
+
       a.booking_cut != nil and Abv.stale?(a.actor, a.booking_cut) ->
         {:halt, stale_event(socket, event, params)}
 

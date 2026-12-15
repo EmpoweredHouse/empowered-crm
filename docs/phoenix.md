@@ -519,7 +519,10 @@ Reset deliberately returns to the default list. Neither action repeats a command
 ### Companies table
 
 **Group by** offers one visible field at a time. Grouping starts on page one
-and keeps the directory order within each group. It stays local to the table.
+and keeps the directory order within each group. A booking or currency change
+refreshes totals with the first permitted grouping choice. If owner names look
+the same after spacing collapses, the headings show the quoted IDs with their
+original spacing. Grouping stays local to the table.
 Neither grouping nor checked rows enter a saved view. The heading counts rows
 on this page. [Group and footer totals](reporting.md#company-groups-and-footer)
 cover all matches, including other pages.

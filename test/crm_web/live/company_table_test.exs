@@ -116,6 +116,17 @@ defmodule CrmWeb.CompanyTableTest do
     assert has_element?(view, "#company-selection", "Selected 0 of 1")
   end
 
+  test "owner IDs that differ only by whitespace remain distinguishable", %{conn: conn} do
+    for {name, owner} <- [{"A", "Owner Same"}, {"B", "Owner Same "}] do
+      given("crm.add_company", %{name: name, account_owner_id: owner})
+    end
+
+    {:ok, view, _} = live(signed_in(conn), "/companies")
+    view |> form("#company-group", dimension: "owner") |> render_change()
+    assert has_element?(view, "#companies th", ~s|ID "Owner Same"|)
+    assert has_element?(view, "#companies th", ~s|ID "Owner Same "|)
+  end
+
   test "identical owner labels do not merge groups or attach the wrong coverage", %{conn: conn} do
     given("crm.add_company", %{
       name: "A",

@@ -125,6 +125,64 @@ defmodule CrmWeb.CompanyRefreshTest do
     assert hd(state(view).directory_totals).company_count == 27
   end
 
+  for page <- [1, 2] do
+    @page page
+    test "first grouping after an ABV change on page #{@page} starts a fresh traversal", %{
+      conn: conn
+    } do
+      token = CrmWeb.ApiCase.member("seller")
+      f = Crm.DeclarationFixtures.requests("find_company_abv", token)
+      {view, _} = open(signed_in(conn), f.expected["metric_id"])
+      if @page == 1, do: view |> element("[phx-click='directory:previous']") |> render_click()
+      view |> element("#company-select-page") |> render_click()
+      old = state(view)
+      assert MapSet.size(old.selection.selected) > 0
+
+      if @page == 1 do
+        given(
+          "crm.confirm_booking",
+          Crm.DeclarationFixtures.requests("confirm_booking", token).success
+        )
+      else
+        change_currency()
+      end
+
+      assert Crm.Bookings.Abv.stale?(old.actor, old.booking_cut)
+      view |> form("#company-group", dimension: "owner") |> render_change()
+      assert has_element?(view, "#company-group option[value=owner][selected]")
+      assert has_element?(view, "#companies th", "Account owner")
+      a = state(view)
+      assert a.controls.page == 1
+      assert a.controls.traversal == nil
+      assert a.selection.selected == MapSet.new()
+      assert a.selection.generation != old.selection.generation
+      refute Crm.Bookings.Abv.stale?(a.actor, a.booking_cut)
+      {:ok, %{"view" => ref}} = a.request
+      assert_patch(view, "/companies?view=" <> ref)
+
+      assert CrmWeb.Directory.resolve(a.session, a.actor, :company, %{"view" => ref}) ==
+               {:ok, a.controls}
+
+      send(view.pid, :directory_access)
+      assert has_element?(view, "#companies th", "Account owner")
+    end
+  end
+
+  test "a revoked directory grant clears the stale table and grouping menu together", %{
+    conn: conn
+  } do
+    signed = signed_in(conn)
+    f = Crm.DeclarationFixtures.requests("find_company_abv", CrmWeb.ApiCase.member("seller"))
+    {view, _} = open(signed, f.expected["metric_id"])
+    view |> element("#company-select-page") |> render_click()
+    change_currency()
+    renew(signed, without(["crm.page_companies"]))
+    view |> form("#company-group", dimension: "owner") |> render_change()
+    refute has_element?(view, "#company-group")
+    refute has_element?(view, "#companies")
+    assert state(view).selection == nil
+  end
+
   for page <- [1, 2], action <- [:edit, :apply, :cancel] do
     @page page
     @action action
@@ -134,11 +192,7 @@ defmodule CrmWeb.CompanyRefreshTest do
       if @page == 1, do: view |> element("[phx-click='directory:previous']") |> render_click()
       %{children: [rule]} = edit(view)
 
-      given("crm.set_reporting_currency", %{
-        reporting_id: "organization",
-        expected_revision: 1,
-        currency_code: "EUR"
-      })
+      change_currency()
 
       assert Crm.Bookings.Abv.stale?(state(view).actor, state(view).booking_cut)
       params = %{"filter" => %{rule.id => %{"value" => "Acme 02"}}}
@@ -251,11 +305,7 @@ defmodule CrmWeb.CompanyRefreshTest do
     |> form("#directory-editor", filter: %{rule.id => %{field: "employee_count"}})
     |> render_change()
 
-    given("crm.set_reporting_currency", %{
-      reporting_id: "organization",
-      expected_revision: 1,
-      currency_code: "EUR"
-    })
+    change_currency()
 
     view |> form("#directory-editor", filter: %{rule.id => %{value: "-9"}}) |> render_submit()
     assert state(view).controls.page == 1
@@ -279,6 +329,14 @@ defmodule CrmWeb.CompanyRefreshTest do
     send(view.pid, :directory_access)
     assert has_element?(view, "#company-selection", "Selected 0 of 25")
     refute has_element?(view, "th", "Main contact")
+  end
+
+  defp change_currency do
+    given("crm.set_reporting_currency", %{
+      reporting_id: "organization",
+      expected_revision: 1,
+      currency_code: "EUR"
+    })
   end
 
   defp money(n), do: %{currency_code: "EUR", amount_micros: n}
