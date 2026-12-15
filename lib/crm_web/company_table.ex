@@ -46,7 +46,7 @@ defmodule CrmWeb.CompanyTable do
 
   defp table(a, c, fields, p, tree, abv, changed) do
     bound = abv and Abv.bound?(a.actor, fields)
-    {totals, membership} = Totals.capture(fn -> summaries(a.actor, c, p, bound) end)
+    {totals, membership} = Totals.capture(c, fn -> summaries(a.actor, c, p, bound) end)
 
     version =
       {membership, tree, a.saved.revision, c.workspace, fields, totals, a.actor}

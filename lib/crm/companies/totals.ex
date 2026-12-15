@@ -21,8 +21,8 @@ defmodule Crm.Companies.Totals do
       {^key, result} ->
         result
 
-      :capture ->
-        result = selection(p, actor)
+      {:capture, order} ->
+        result = selection(p, actor, order)
         Process.put(__MODULE__, {key, result})
         result
 
@@ -32,9 +32,11 @@ defmodule Crm.Companies.Totals do
   end
 
   @doc "Share one selection across synchronous authorized reads and retain only its digest."
-  @spec capture(function()) :: {term(), binary()}
-  def capture(read) do
-    Process.put(__MODULE__, :capture)
+  @spec capture(map(), function()) :: {term(), binary()}
+  def capture(%{sort: sort, dir: dir}, read) do
+    # The table has already validated both choices against the directory catalogue.
+    order = %{sort: String.to_existing_atom(sort), dir: String.to_existing_atom(dir)}
+    Process.put(__MODULE__, {:capture, order})
 
     try do
       result = read.()
@@ -44,16 +46,21 @@ defmodule Crm.Companies.Totals do
     end
   end
 
-  defp selection(p, actor) do
+  defp selection(p, actor, order \\ %{}) do
     params =
       Map.merge(
         %{page: nil, page_size: nil, dir: nil, sort: nil},
         Map.take(p, [:q, :filter, :in_trash, :group_by])
       )
+      |> Map.merge(order)
 
     with true <- ready?(),
          {:ok, page, query} <- CompanyDirectoryRows.selection(params, actor) do
+      # Compare ordered identities, so editing a sort key matters only if a row moves.
+      ordering = if params.sort, do: page.order, else: []
+
       query
+      |> order_by(^ordering)
       |> grouped(p.group_by)
       |> Repo.all(log: false)
       |> validate(p.group_by, page.industry_nodes)
@@ -77,7 +84,6 @@ defmodule Crm.Companies.Totals do
         select: %{
           id: c.company_id,
           stored_id: c.data["company_id"],
-          changed_at: c.data["changed_at"],
           revenue: c.data["annual_revenue"]
         }
 

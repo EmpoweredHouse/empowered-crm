@@ -126,9 +126,12 @@ current source counts as incomplete and never restores an earlier amount.
 An overflowing currency bucket is withheld independently.
 
 The page, cells and summaries share the same transaction. The server restarts
-at page one on changes to matching rows, revenue, group assignments, the tree,
-view or grants, as well as the order and rate changes above. No totals are
-stored. The [credential tests](../test/crm_web/company_totals_test.exs) cover
+at page one when the matching companies, their order, revenue, group assignments,
+tree, view or grants change, as well as for the order and rate changes above.
+A rename or domain edit that leaves these unchanged keeps the current page.
+Background refresh keeps an open filter draft separate from applied criteria,
+including through a page reset. A changed view or unavailable draft field or
+industry clears the draft. No totals are stored. The [credential tests](../test/crm_web/company_totals_test.exs) cover
 coverage and arithmetic. Run the [committed navigation test](../integration/company_totals_race_test.exs)
 in a fresh disposable test partition beginning with `gro81race`.
 

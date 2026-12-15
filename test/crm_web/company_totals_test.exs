@@ -176,7 +176,7 @@ defmodule CrmWeb.CompanyTotalsTest do
 
   test "an inaccessible field inside OR or missing grouping authority suppresses every count" do
     t = member("reader")
-    Fixtures.requests("find_company_abv", t)
+    booking = Fixtures.requests("find_company_abv", t)
     Fixtures.requests("list_company_qualifications", t)
 
     for {name, grants} <- [{@directory, [@directory | @base]}, {@abv, [@abv | @base ++ @sources]}] do
@@ -185,18 +185,16 @@ defmodule CrmWeb.CompanyTotalsTest do
       assert [] == rows(query(reader, name, %{group_by: "icp"}))
       assert [] == rows(query(no_tree, name, %{group_by: "industry_id"}))
 
-      assert [] ==
-               rows(
-                 query(reader, name, %{
-                   filter:
-                     Jason.encode!(%{
-                       or: [
-                         %{field: "name", op: "unknown"},
-                         %{field: "icp", op: "eq", value: false}
-                       ]
-                     })
-                 })
-               )
+      filter =
+        Jason.encode!(%{
+          or: [
+            %{field: "company_id", op: "eq", value: booking.success.company_id},
+            %{field: "icp", op: "eq", value: false}
+          ]
+        })
+
+      assert [%{"company_count" => 2}] = rows(query(no_tree, name, %{filter: filter}))
+      assert [] == rows(query(reader, name, %{filter: filter}))
 
       assert [
                %{"company_count" => 3},
