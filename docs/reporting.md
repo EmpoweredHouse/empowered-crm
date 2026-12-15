@@ -100,6 +100,41 @@ a link leaves attribution in place until an explicit correction or withdrawal.
 Permanent destruction of a current opportunity can leave the company result
 unavailable permanently. Neither an earlier revision nor a new number repairs it.
 
+### Company groups and footer
+
+The [company table](../lib/crm_web/company_table.ex) checks the current view
+and its columns on every load. Revenue and ABV each need their own direct,
+unrestricted member grant and all source reads specified in the
+[company](../lib/crm/contracts/companies.ex) and booking contracts. A visible
+ABV cell alone grants no aggregate. Its current metric must also allow summing.
+Trash has no ABV. Each standalone API request checks its grants and has its
+own snapshot. It accepts no view identifier or continuation token.
+
+Both reads use the [directory selection](data-model.md#directory-filters)
+before pagination. The footer covers every match once. Groups use one owner,
+ICP value or direct industry per company, with a separate unassigned group.
+An active industry includes archived descendants. A filter naming an archived
+industry pauses until restored or repaired. Invalid filters, lost authority
+or uncertain integrity suppress the affected counts and amounts together.
+A valid empty selection has a zero count and unknown ABV.
+
+Revenue stays in original currencies. ABV retains every calculable native line
+even when a quote is missing. Each reporting conversion rounds once per line
+to the nearest millionth, ties to even. Only complete companies enter a known
+subtotal. Partial coverage withholds the full sum. Proven destruction of a
+current source counts as incomplete and never restores an earlier amount.
+An overflowing currency bucket is withheld independently.
+
+The page, cells and summaries share the same transaction. The server restarts
+at page one when the matching companies, their order, revenue, group assignments,
+tree, view or grants change, as well as for the order and rate changes above.
+A rename or domain edit that leaves these unchanged keeps the current page.
+Background refresh keeps an open filter draft separate from applied criteria,
+including through a page reset. A changed view or unavailable draft field or
+industry clears the draft. No totals are stored. The [credential tests](../test/crm_web/company_totals_test.exs) cover
+coverage and arithmetic. Run the [committed navigation test](../integration/company_totals_race_test.exs)
+in a fresh disposable test partition beginning with `gro81race`.
+
 ### Booking recovery
 
 Pause writes, readers and workers before recovery. Apply the additive migration

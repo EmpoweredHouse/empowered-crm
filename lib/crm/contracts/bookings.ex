@@ -397,6 +397,105 @@ defmodule Crm.Contracts.Bookings do
     param(:surface, :string)
   end
 
+  read_model :company_abv_summary, "Company coverage and annualized booking value",
+    projects: [] do
+    field(:dimension, {:enum, [:footer, :owner, :icp, :industry_id]},
+      label: "One footer even for zero matches, then observed groups in stable key order"
+    )
+
+    field(:account_owner_id, {:id, :workspace_member},
+      optional: true,
+      label: "Owner group only, absent for unassigned"
+    )
+
+    field(:icp, :boolean, optional: true, label: "ICP group only, false differs from unknown")
+
+    field(:industry_id, :id,
+      optional: true,
+      label: "Direct industry group only, absent for unassigned"
+    )
+
+    field(:company_count, :integer, label: "Distinct matching companies before pagination")
+    field(:known_count, :integer, label: "Companies with complete ABV, including zero")
+    field(:unknown_count, :integer, label: "Companies without eligible confirmed orders")
+
+    field(:incomplete_count, :integer,
+      label: "Companies missing inputs, rates or exact representable ABV"
+    )
+
+    field(:source_by_currency, {:list, :money},
+      label: "Known annualized lines by original currency, retained independently of FX"
+    )
+
+    field(:source_incomplete, :boolean,
+      label: "Some source amounts or currency sums could not be calculated"
+    )
+
+    field(:state, {:enum, [:known, :unknown, :incomplete]},
+      label: "Known only with full coverage, unknown without orders, otherwise incomplete"
+    )
+
+    field(:as_of, :date, label: "UTC business date shared by the page, groups and footer")
+
+    field(:currency_code, :currency_code,
+      optional: true,
+      label: "Organization reporting currency"
+    )
+
+    field(:known_subtotal_micros, :integer,
+      optional: true,
+      label: "Reporting subtotal of known companies only when coverage is partial"
+    )
+
+    field(:total_micros, :integer,
+      optional: true,
+      label: "Complete reporting sum only when known"
+    )
+
+    field(:publication_date, :date,
+      optional: true,
+      label: "Latest verified local ECB publication shared across all required conversions"
+    )
+
+    field(:delayed, :boolean, label: "Required publication is delayed")
+    field(:refresh_failed, :boolean, label: "Refresh failed for required conversion")
+  end
+
+  query :company_abv_totals, "Sum confirmed annualized bookings across matching companies",
+    reads: :company_abv_summary,
+    by: :member,
+    source: "GRO-81 v1",
+    description: """
+    Require direct unrestricted grants for this read, page_companies, find_company_abv
+    and all its sources, independently of directory totals. Recheck view, column and
+    source rights and effective active enabled manual company abv money metric with
+    explicit grants, table and sum. Hide counts and sums on access or integrity failure.
+    Reject duplicate inputs. Use one unpaged page_companies snapshot. Convert each eligible line once under policy 1.
+    Restart at page one on material change.
+    """ do
+    param(:q, :string,
+      optional: true,
+      label: "Literal case-insensitive company name search up to 128 UTF-8 bytes"
+    )
+
+    param(:filter, :string,
+      optional: true,
+      label:
+        "Directory JSON up to 4,096 UTF-8 bytes. Any invalid or unauthorized branch, even under OR, yields no summary. Active parents include archived descendants once. Pause direct archived filters."
+    )
+
+    param(:in_trash, :boolean,
+      optional: true,
+      label: "Default false. Return no summary for trash"
+    )
+
+    param(:group_by, {:enum, [:owner, :icp, :industry_id]},
+      optional: true,
+      label:
+        "Omit for footer only. Require list_company_qualifications and complete data for ICP or industry. Industry also requires get_industry_tree and the current tree."
+    )
+  end
+
   scenario "A member confirms a sourced November to February project once", actor: :member do
     command(:confirm_booking, %{
       booking_id: "booking-1",

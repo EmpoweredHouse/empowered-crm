@@ -9,6 +9,7 @@ defmodule CrmWeb.DirectoryControls do
     :revision,
     :workspace,
     :shared_baseline,
+    :traversal,
     :columns,
     :filter,
     :company,

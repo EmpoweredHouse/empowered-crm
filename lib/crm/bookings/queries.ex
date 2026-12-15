@@ -64,6 +64,7 @@ defmodule Crm.Bookings.Abv do
         result = read.(changed)
         {result, if(Process.get({__MODULE__, :fx}), do: cut, else: %{cut | fx: nil})}
       after
+        Process.delete({__MODULE__, :cells})
         Process.delete(__MODULE__)
         Process.delete({__MODULE__, :fx})
       end
@@ -89,7 +90,10 @@ defmodule Crm.Bookings.Abv do
       orders: digest,
       date: context.date,
       ready: context.ready,
-      metric: metric && {metric.metric_id, metric.version, metric.effective_date},
+      metric:
+        metric &&
+          {metric.metric_id, metric.version, metric.revision, metric.effective_date,
+           metric.definition.aggregation},
       reporting: {status.revision, status.currency_code, status.policy_version},
       fx: {status.observation_id, status.publication_date, status.delayed, status.refresh_failed}
     }
@@ -99,6 +103,9 @@ defmodule Crm.Bookings.Abv do
 
   defp context(actor, surface) do
     date = DateTime.to_date(EhosContract.Clock.now())
+    status = Crm.Reporting.Find.find_reporting_currency(nil, nil)
+    table = Tables.get(status.observation_id)
+    valid = is_nil(status.observation_id) or verified?(table, status)
 
     %{
       actor: actor,
@@ -107,12 +114,88 @@ defmodule Crm.Bookings.Abv do
       ids: nil,
       ready: Bookings.ready?() and Status.ready?() and Crm.Metrics.ready?(),
       metric: policy(actor, surface, date),
-      status: Crm.Reporting.Find.find_reporting_currency(nil, nil)
+      status: status,
+      setting_valid: setting_valid?(status),
+      table: table,
+      publication_valid: valid,
+      quotes: if(valid, do: Conversion.quotes(table))
     }
   end
 
   defp calculate(actor, id, surface) do
     context = Process.get(__MODULE__) || context(actor, surface)
+    cached = Process.get({__MODULE__, :cells}, %{})
+
+    if context.actor == actor and surface == context.surface and Map.has_key?(cached, id),
+      do: cached[id],
+      else: elem(details(context, actor, id, surface), 0)
+  end
+
+  @doc "Check the live table binding against the active policy in this page snapshot."
+  @spec bound?(struct(), list()) :: boolean()
+  def bound?(actor, fields) do
+    case Process.get(__MODULE__) do
+      %{actor: ^actor, metric: %{metric_id: id, version: v}} ->
+        Enum.any?(
+          fields,
+          &match?(%{abv: true, field_id: "metric:" <> ^id, active_version: ^v}, &1)
+        )
+
+      _ ->
+        false
+    end
+  end
+
+  @doc "Retain original lines and reuse each converted company in its cell, footer and group."
+  @spec portfolio(struct(), list()) :: {:ok, map(), list()} | :unavailable
+  def portfolio(actor, companies) do
+    with true <- Bookings.allowed?(actor, "crm.company_abv_totals"),
+         %{
+           actor: ^actor,
+           ready: true,
+           setting_valid: true,
+           metric: %{definition: %{aggregation: "sum"}}
+         } = context <-
+           Process.get(__MODULE__) || elem(inputs(actor), 0) do
+      contributions(context, companies)
+    else
+      _ -> :unavailable
+    end
+  end
+
+  defp contributions(context, companies) do
+    results =
+      for company <- companies,
+          do: {company, details(context, context.actor, company.id, "table")}
+
+    if Process.get(__MODULE__) do
+      Process.put(
+        {__MODULE__, :cells},
+        Map.new(results, fn {company, {cell, _, _}} -> {company.id, cell} end)
+      )
+    end
+
+    rows = Enum.map(results, &contribution/1)
+
+    if :unavailable in rows,
+      do: :unavailable,
+      else: {:ok, Map.take(context, [:date, :status]), rows}
+  end
+
+  defp contribution({company, {{:ok, row, _pin}, lines, missing}})
+       when row.state != :unavailable or missing do
+    %{
+      group: company.group,
+      state: if(missing, do: :incomplete, else: row.state),
+      amount: row.total_micros,
+      lines: lines,
+      missing: missing
+    }
+  end
+
+  defp contribution(_), do: :unavailable
+
+  defp details(context, actor, id, surface) do
     date = context.date
 
     with true <- context.actor == actor and context.surface == surface and context.ready,
@@ -139,11 +222,9 @@ defmodule Crm.Bookings.Abv do
         rule: 1
       }
 
-      if :unavailable in orders,
-        do: {:ok, row, pin},
-        else: total(row, pin, metric, Enum.reject(orders, &is_nil/1), context.status)
+      total(row, pin, context, orders)
     else
-      _ -> :unavailable
+      _ -> {:unavailable, [], false}
     end
   end
 
@@ -187,6 +268,18 @@ defmodule Crm.Bookings.Abv do
     end
   end
 
+  defp value(%{sealed: nil} = r, _) do
+    stream = EhosContract.Key.stream(:opportunity, [r.opportunity_id])
+
+    destroyed =
+      Crm.Repo.exists?(
+        from e in EhosContract.Event,
+          where: e.stream_id == ^stream and e.type == "crm.opportunities.destroyed"
+      )
+
+    if destroyed or erased?(r.subject_id), do: :erased, else: :unavailable
+  end
+
   defp value(r, date) do
     with %{linked: true} = versions <- Bookings.pair(r),
          %{"lines" => lines, "benchmark_pins" => pins, "effective_date" => effective} <-
@@ -209,50 +302,66 @@ defmodule Crm.Bookings.Abv do
     end
   end
 
+  defp erased?(id) do
+    Crm.Repo.exists?(
+      from e in EhosContract.Event,
+        where:
+          e.type == "ehos_contract.subject_erased" and
+            e.payload["subject_type"] == "booking_evidence" and e.payload["subject_id"] == ^id,
+        select: true,
+        limit: 1
+    )
+  end
+
   defp valid_pin?(%{"revision" => 0}), do: true
 
   defp valid_pin?(p),
     do: Jason.decode!(Jason.encode!(Plans.get(p["benchmark_id"], p["revision"]))) == p
 
-  defp total(row, pin, m, orders, status) do
-    lines = Enum.flat_map(orders, &elem(&1, 0))
+  defp total(row, pin, context, orders) do
+    status = context.status
+    verified = Enum.filter(orders, &is_tuple/1)
+    lines = Enum.flat_map(verified, &elem(&1, 0))
 
     fx =
       is_binary(status.currency_code) and
         Enum.any?(lines, &(&1.currency_code != status.currency_code))
 
     if fx and Process.get(__MODULE__) != nil, do: Process.put({__MODULE__, :fx}, true)
-    table = if fx, do: Tables.get(status.observation_id)
 
-    result =
-      cond do
-        not consistent?(status, table, fx) -> :unavailable
-        lines == [] -> :empty
-        status.policy_version != 1 -> :incomplete
-        true -> Conversion.total(lines, status.currency_code, Conversion.quotes(table))
-      end
+    cond do
+      :unavailable in orders or not context.setting_valid or
+          (fx and not context.publication_valid) ->
+        {{:ok, row, pin}, [], false}
 
-    {state, amount} =
-      case result do
-        :unavailable -> {:unavailable, nil}
-        :empty -> {:unknown, nil}
-        :incomplete -> {:incomplete, nil}
-        n -> {:known, n}
-      end
+      :erased in orders ->
+        # A destroyed source cannot supply a cell. Other verified lines still reconcile.
+        {{:ok, row, pin}, lines, true}
 
-    if state == :unavailable do
-      {:ok, row, pin}
-    else
-      complete(row, pin, m, orders, status, table, fx, state, amount)
+      true ->
+        {state, amount} = converted(lines, context)
+        table = if fx, do: context.table
+        cell = complete(row, pin, context.metric, verified, status, table, fx, state, amount)
+        {cell, lines, false}
     end
   end
 
-  defp consistent?(status, table, fx) do
-    setting = Status.historical(status.revision)
+  defp converted([], _), do: {:unknown, nil}
 
-    (status.revision == 0 or
-       setting == Map.take(status, [:revision, :policy_version, :currency_code])) and
-      (not fx or is_nil(status.observation_id) or verified?(table, status))
+  defp converted(lines, %{status: %{policy_version: 1, currency_code: code}, quotes: quotes}) do
+    case Conversion.total(lines, code, quotes || %{}) do
+      :incomplete -> {:incomplete, nil}
+      amount -> {:known, amount}
+    end
+  end
+
+  defp converted(_, _), do: {:incomplete, nil}
+
+  defp setting_valid?(%{revision: 0}), do: true
+
+  defp setting_valid?(status) do
+    Status.historical(status.revision) ==
+      Map.take(status, [:revision, :policy_version, :currency_code])
   end
 
   defp verified?(nil, _), do: false

@@ -18,6 +18,16 @@ defmodule Crm.Authorizer do
       else: Auth.authorize(%{actor | capabilities: MapSet.delete(actor.capabilities, name)}, r)
   end
 
+  def authorize(actor, %{capability: "crm.company_directory_totals"} = r) do
+    if Crm.Companies.Totals.allowed?(actor),
+      do: Auth.authorize(actor, r),
+      else:
+        Auth.authorize(
+          %{actor | capabilities: MapSet.delete(actor.capabilities, r.capability)},
+          r
+        )
+  end
+
   def authorize(actor, %{contract: Crm.Contracts.Bookings} = r) do
     if Crm.Bookings.allowed?(actor, r.capability),
       do: Auth.authorize(actor, r),

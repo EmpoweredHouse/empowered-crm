@@ -20,7 +20,8 @@ defmodule CrmWeb.WorkspaceViewAccess do
       when conn.private.ambiguous_workspace_params ->
         %{conn | query_params: Map.put(conn.query_params, "record_ids", "invalid")}
 
-      ["api", "queries", name] when name in @booking_reads ->
+      ["api", "queries", name]
+      when name in @booking_reads or name == "crm.company_directory_totals" ->
         conn |> EhosContract.Auth.Plug.call([]) |> booking_access(name)
 
       ["api", "queries", "crm.find_metric_formula" = name] ->
@@ -64,16 +65,27 @@ defmodule CrmWeb.WorkspaceViewAccess do
 
   def call(conn, _), do: conn
 
+  defp allowed_read_or_write?(actor, "crm.company_directory_totals"),
+    do: Crm.Companies.Totals.allowed?(actor)
+
+  defp allowed_read_or_write?(actor, name), do: Crm.Bookings.allowed?(actor, name)
+
   defp booking_access(%{halted: true} = conn, _), do: conn
 
   defp booking_access(conn, name) do
     cond do
-      not Crm.Bookings.allowed?(conn.assigns.ehos_contract_actor, name) ->
+      not allowed_read_or_write?(conn.assigns.ehos_contract_actor, name) ->
         # Let the engine authorize and audit the refusal before decoding.
         conn
 
       conn.private[:ambiguous_workspace_params] ->
         respond(conn, 422, %{error: "ambiguous_parameters"})
+
+      name in ~w(crm.company_directory_totals crm.company_abv_totals) and
+          not Enum.all?(conn.query_params, fn {key, v} ->
+            key in ~w(q filter group_by in_trash) and is_binary(v)
+          end) ->
+        respond(conn, 422, %{error: "invalid_parameters"})
 
       conn.method == "POST" ->
         register_before_send(conn, &check_duplicate(&1, name))

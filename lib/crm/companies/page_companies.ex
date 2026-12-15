@@ -46,12 +46,16 @@ defmodule Crm.Companies.CompanyDirectoryRows do
              "company_id",
              ~w(crm.page_companies crm.list_companies crm.find_company)
            ),
-         {:ok, page} <- DirectoryPage.prepare(params, :company, catalogue(actor)),
+         catalogue = catalogue(actor),
+         group = Map.get(params, :group_by),
+         true <- group in [nil, :owner] or Map.has_key?(catalogue.company, to_string(group)),
+         {:ok, page} <- DirectoryPage.prepare(params, :company, catalogue),
          qualified =
-           Enum.any?(~w(icp employee_count industry_id), &DirectoryPage.uses?(page.tree, &1)),
+           group in [:icp, :industry_id] or
+             Enum.any?(~w(icp employee_count industry_id), &DirectoryPage.uses?(page.tree, &1)),
          true <- not qualified or Qualifications.complete?() do
       {query, order} = select_companies(params, page, qualified)
-      {:ok, Map.put(page, :order, order), query}
+      {:ok, Map.merge(page, %{order: order, industry_nodes: catalogue[:industry_nodes]}), query}
     else
       _ -> :invalid
     end

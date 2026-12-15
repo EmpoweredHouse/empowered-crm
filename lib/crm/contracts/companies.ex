@@ -673,6 +673,68 @@ defmodule Crm.Contracts.Companies do
     )
   end
 
+  read_model :company_directory_summary, "Company coverage and annual revenue", projects: [] do
+    field(:dimension, {:enum, [:footer, :owner, :icp, :industry_id]},
+      label: "One footer even for zero matches, then observed groups in stable key order"
+    )
+
+    field(:account_owner_id, {:id, :workspace_member},
+      optional: true,
+      label: "Owner group only, absent for unassigned"
+    )
+
+    field(:icp, :boolean, optional: true, label: "ICP group only, false differs from unknown")
+
+    field(:industry_id, :id,
+      optional: true,
+      label: "Direct industry group only, absent for unassigned"
+    )
+
+    field(:company_count, :integer, label: "Distinct matching companies before pagination")
+    field(:known_revenue_count, :integer, label: "Companies with revenue, including zero")
+    field(:unknown_revenue_count, :integer, label: "Companies missing revenue")
+
+    field(:revenue_by_currency, {:list, :money},
+      label: "Known annual revenue subtotals, one per original currency"
+    )
+
+    field(:overflow_currencies, {:list, :currency_code},
+      label: "Currencies withheld because the sum overflowed"
+    )
+  end
+
+  query :company_directory_totals, "Count companies and sum annual revenue by currency",
+    reads: :company_directory_summary,
+    by: :member,
+    source: "GRO-81 v1",
+    description: """
+    Require direct unrestricted grants for this read, page_companies, list_companies
+    and find_company independently of ABV. No delegation, automation or admin bypass.
+    Recheck view, column and source access each time. Hide affected counts and sums
+    on access or integrity failure. Reject duplicate inputs. Use one snapshot of all
+    authorized page_companies matches before paging. Count each company once per
+    footer and selected group. Restart at page one on material change.
+    """ do
+    param(:q, :string,
+      optional: true,
+      label: "Literal case-insensitive company name search up to 128 UTF-8 bytes"
+    )
+
+    param(:filter, :string,
+      optional: true,
+      label:
+        "Directory JSON up to 4,096 UTF-8 bytes. Any invalid or unauthorized branch, even under OR, yields no summary. Active parents include archived descendants once. Pause direct archived filters."
+    )
+
+    param(:in_trash, :boolean, optional: true, label: "Trash only when true, default false")
+
+    param(:group_by, {:enum, [:owner, :icp, :industry_id]},
+      optional: true,
+      label:
+        "Omit for footer only. Require list_company_qualifications and complete data for ICP or industry. Industry also requires get_industry_tree and the current tree."
+    )
+  end
+
   query :list_companies, "Companies, by name", reads: :companies, by: [:member, :workflow] do
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end
