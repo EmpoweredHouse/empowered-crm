@@ -5,7 +5,15 @@ const rowLink = (kind, id) => document.getElementById("open-" + kind + "-" + id)
 
 export default {
   mounted() {
+    const separateTab = event =>
+      (event.metaKey || event.ctrlKey || event.shiftKey || event.button === 1) &&
+      event.target.closest("td[phx-click] a[id^='open-" + this.el.dataset.kind + "-']")
+    this.keepFocus = event => {
+      if (separateTab(event)) event.preventDefault()
+    }
     this.remember = event => {
+      // Leave navigation to the anchor without also running the cell's LiveView patch.
+      if (separateTab(event)) return event.stopPropagation()
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
       const {kind, return: back} = this.el.dataset
       if (back && event.target.closest("#preview-open")) {
@@ -29,6 +37,7 @@ export default {
         this.el.querySelector("#preview-close")?.click()
       }
     }
+    this.el.addEventListener("mousedown", this.keepFocus, true)
     this.el.addEventListener("click", this.remember, true)
     this.el.addEventListener("keydown", this.escape)
     this.updated()
@@ -70,6 +79,7 @@ export default {
     }))
   },
   destroyed() {
+    this.el.removeEventListener("mousedown", this.keepFocus, true)
     this.el.removeEventListener("click", this.remember, true)
     this.el.removeEventListener("keydown", this.escape)
   },

@@ -2,7 +2,7 @@ defmodule CrmWeb.Live.DirectoryRecord do
   @moduledoc "The optional directory context of an independently readable record."
   use CrmWeb, :html
   import Phoenix.LiveView, only: [attach_hook: 4, connected?: 1, push_navigate: 2]
-  alias CrmWeb.{ContractCall, Directory, DirectoryNavigation}
+  alias CrmWeb.{ContractCall, Directory, DirectoryNavigation, Navigation}
 
   @spec attach(Phoenix.LiveView.Socket.t(), atom(), String.t()) :: Phoenix.LiveView.Socket.t()
   def attach(socket, kind, id) do
@@ -69,9 +69,10 @@ defmodule CrmWeb.Live.DirectoryRecord do
 
     id = a.directory_id
 
-    with {:ok, actor} when actor == a.actor <- ContractCall.actor(socket),
-         %{^key => ^id} <- ContractCall.row(socket, query, %{key => id}) do
-      check_links(socket, reload, a.directory_request)
+    with {:ok, actor} <- ContractCall.actor(socket),
+         true <- same_record_access?(actor, a.actor),
+         %{^key => ^id} <- ContractCall.row(actor, query, %{key => id}) do
+      socket |> renew(actor) |> check_links(reload, a.directory_request)
     else
       _ -> unavailable(socket)
     end
@@ -79,10 +80,44 @@ defmodule CrmWeb.Live.DirectoryRecord do
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> unavailable(socket)
   end
 
-  defp check_links(socket, true, _), do: refresh(socket)
-  defp check_links(socket, _, {:ok, params}) when map_size(params) == 0, do: refresh(socket)
+  # Only paging grants are independent of the record and its open forms.
+  @pages MapSet.new(~w(crm.page_companies crm.page_people))
+  defp same_record_access?(actor, actor), do: true
 
-  defp check_links(socket, _, {:ok, params}) do
+  defp same_record_access?(actor, old) do
+    %{old | capabilities: actor.capabilities} == actor and
+      MapSet.difference(old.capabilities, @pages) == MapSet.difference(actor.capabilities, @pages)
+  end
+
+  defp renew(%{assigns: %{actor: actor}} = socket, actor), do: socket
+
+  defp renew(socket, actor) do
+    assign(socket,
+      actor: actor,
+      panel_actor: actor,
+      navigation: Navigation.for_view(actor, socket.view),
+      palette: nil
+    )
+  end
+
+  defp can_page?(%{kind: :company, actor: actor}),
+    do: Crm.Authorizer.direct?(actor, "crm.page_companies")
+
+  defp can_page?(%{kind: :person, actor: actor}),
+    do: Crm.Authorizer.direct?(actor, "crm.page_people")
+
+  defp check_links(socket, reload, request) do
+    if can_page?(socket.assigns),
+      do: validate_links(socket, reload, request),
+      else: without_list(socket)
+  end
+
+  defp without_list(socket), do: assign(socket, record_links: nil, directory_back: nil)
+
+  defp validate_links(socket, true, _), do: refresh(socket)
+  defp validate_links(socket, _, {:ok, params}) when map_size(params) == 0, do: refresh(socket)
+
+  defp validate_links(socket, _, {:ok, params}) do
     a = socket.assigns
 
     if DirectoryNavigation.valid_detail?(a, params, a.directory_id),
@@ -90,7 +125,8 @@ defmodule CrmWeb.Live.DirectoryRecord do
       else: assign(socket, record_links: :invalid, directory_back: nil)
   end
 
-  defp check_links(socket, _, _), do: assign(socket, record_links: :invalid, directory_back: nil)
+  defp validate_links(socket, _, _),
+    do: assign(socket, record_links: :invalid, directory_back: nil)
 
   defp unavailable(socket) do
     assign(socket,
@@ -105,11 +141,15 @@ defmodule CrmWeb.Live.DirectoryRecord do
   def refresh(%{assigns: %{kind: :company, company: nil}} = socket), do: unavailable(socket)
   def refresh(%{assigns: %{kind: :person, person: nil}} = socket), do: unavailable(socket)
 
-  def refresh(%{assigns: %{directory_request: {:ok, params}}} = socket)
-      when map_size(params) == 0,
-      do: assign(socket, record_links: nil, directory_back: permitted_list(socket.assigns))
-
   def refresh(socket) do
+    if can_page?(socket.assigns), do: load_links(socket), else: without_list(socket)
+  end
+
+  defp load_links(%{assigns: %{directory_request: {:ok, params}}} = socket)
+       when map_size(params) == 0,
+       do: assign(socket, record_links: nil, directory_back: permitted_list(socket.assigns))
+
+  defp load_links(socket) do
     a = socket.assigns
 
     with {:ok, params} <- a.directory_request,

@@ -197,6 +197,72 @@ defmodule CrmWeb.DirectoryNavigationTest do
     @path path
     @key key
 
+    test "#{kind} keeps the edit on list-only renewal and saves with current grants", %{
+      conn: conn
+    } do
+      member = signed_in(conn)
+      id = add(@kind, "First")
+      add(@kind, "Second")
+      {:ok, list, _} = live(member, "/" <> @path)
+      list |> element("#open-#{@kind}-#{id}") |> render_click()
+      {:ok, detail, _} = follow(list, member, "#preview-open")
+      {:ok, direct, _} = live(member, "/#{@path}/#{id}")
+      for view <- [detail, direct], do: render_click(view, "edit")
+      renew(member, without(["crm.page_" <> @path]))
+
+      for view <- [detail, direct] do
+        send(view.pid, :directory_access)
+        assert has_element?(view, "##{@kind}-form")
+
+        refute has_element?(
+                 view,
+                 "#back, #directory-next, #directory-previous, #directory-expired"
+               )
+
+        assert {:ok, state(view).actor} == CrmWeb.ContractCall.actor(member)
+      end
+
+      field = if @kind == :company, do: :name, else: :job_title
+      detail |> form("##{@kind}-form", %{@kind => %{field => "Saved"}}) |> render_submit()
+      assert Map.fetch!(state(detail)[@kind], field) == "Saved"
+      refute has_element?(detail, "#back, #directory-next, #directory-expired")
+      renew(member, member_capabilities())
+      send(direct.pid, :directory_access)
+      assert has_element?(direct, "##{@kind}-form")
+      assert has_element?(direct, "#back")
+      refute has_element?(direct, "#directory-next")
+    end
+
+    test "#{kind} refuses an open edit after losing record or edit grants", %{conn: conn} do
+      id = add(@kind, "First")
+
+      for grant <- ["crm.find_#{@kind}", "crm.edit_#{@kind}", "crm.list_custom_fields"] do
+        member = signed_in(conn)
+        {:ok, view, _} = live(member, "/#{@path}/#{id}")
+        render_click(view, "edit")
+        assert grant in member_capabilities()
+        renew(member, without([grant]))
+        render_submit(view, "save", %{to_string(@kind) => %{}})
+        assert has_element?(view, "#record-tabs", "Record unavailable")
+        refute has_element?(view, "#record-title, #back, ##{@kind}-form")
+      end
+    end
+
+    test "#{kind} denies an identity or scope change even with all grants", %{conn: conn} do
+      id = add(@kind, "First")
+      scope = %{"crm.find_#{@kind}" => %{to_string(@key) => [id]}}
+
+      for {subject, scopes} <- [{"another-member", %{}}, {"member-tim", scope}] do
+        member = signed_in(conn)
+        {:ok, view, _} = live(member, "/#{@path}/#{id}")
+        render_click(view, "edit")
+        renew(member, member_capabilities(), subject, scopes)
+        send(view.pid, :directory_access)
+        assert has_element?(view, "#record-tabs", "Record unavailable")
+        refute has_element?(view, "#record-title, #back, ##{@kind}-form")
+      end
+    end
+
     test "#{kind} edits recheck the record without paging until the timer", %{conn: conn} do
       member = signed_in(conn)
       id = add(@kind, "First")
@@ -412,4 +478,21 @@ defmodule CrmWeb.DirectoryNavigationTest do
 
   defp follow(view, member, selector),
     do: view |> element(selector) |> render_click() |> follow_redirect(member)
+
+  defp renew(conn, caps, subject \\ "member-tim", scopes \\ %{}) do
+    alias EhosContract.Auth.{Session, SignIn, Testing}
+    alias SignIn.Sessions
+    {:ok, session} = Sessions.fetch(SignIn, Plug.Conn.get_session(conn, Session.session_key()))
+    [resource] = Map.keys(session.credentials)
+    {:taken, _} = Sessions.take_lease(session, "dir", 5000)
+
+    :ok =
+      Sessions.renewed(SignIn, session, "dir", %{
+        refresh_token: session.refresh_token,
+        id_token: session.id_token,
+        resource: resource,
+        token: Testing.credential(subject, caps, scopes),
+        expires_at: DateTime.add(DateTime.utc_now(), 600)
+      })
+  end
 end

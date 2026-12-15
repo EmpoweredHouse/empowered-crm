@@ -2,6 +2,46 @@ const {chromium} = require("playwright")
 const assert = require("node:assert/strict")
 const base = "http://localhost:" + process.argv[2]
 
+async function checkRowLinks(page, kind) {
+  const context = page.context()
+  const at = s => page.locator(s)
+  const rows = at("a[id^='open-" + kind + "-']")
+  const choice = at("#companies [role=checkbox]").first()
+  if (kind === "company") {
+    await at("#company-group select").selectOption("owner")
+    await at("#companies th").first().waitFor()
+    await choice.click()
+    await at("#company-select-page[aria-checked=mixed]").waitFor()
+  }
+  await rows.first().locator("xpath=ancestor::td").click({position: {x: 4, y: 8}})
+  await at("#preview-close:focus").waitFor()
+  assert.equal(new URL(page.url()).searchParams.get("preview"),
+    new URL(await rows.first().getAttribute("href"), base).searchParams.get("preview"))
+  const before = page.url()
+  const preview = await at("#preview-open").getAttribute("href")
+  for (const options of [{modifiers: [process.platform === "darwin" ? "Meta" : "Control"]}, {button: "middle"}]) {
+    const other = rows.nth(1)
+    const target = new URL(await other.getAttribute("href"), base)
+    const [popup] = await Promise.all([context.waitForEvent("page"), other.click(options)])
+    await popup.locator(".phx-connected #preview-open").waitFor()
+    assert.equal(new URL(popup.url()).searchParams.get("preview"), target.searchParams.get("preview"))
+    await popup.close()
+    assert.equal(page.url(), before)
+    assert.equal(await at("#preview-open").getAttribute("href"), preview)
+    assert.equal(await at("#preview-close:focus").count(), 1)
+    if (kind === "company") {
+      assert.equal(await at("#company-group select").inputValue(), "owner")
+      assert.equal(await choice.getAttribute("aria-checked"), "true")
+    }
+  }
+  await page.keyboard.press("Escape")
+  await at("#" + await rows.first().getAttribute("id") + ":focus").waitFor()
+  if (kind === "company") {
+    await at("#company-group select").selectOption("")
+    await at("#companies th").first().waitFor({state: "detached"})
+  }
+}
+
 async function check(browser, width, directory, kind) {
   const context = await browser.newContext({viewport: {width, height: 800}})
   const page = await context.newPage()
@@ -18,6 +58,7 @@ async function check(browser, width, directory, kind) {
   await page.goto(base + "/" + directory)
   await at(".phx-connected #" + directory).waitFor()
   assert.ok(await at("#page-header").evaluate(el => getComputedStyle(el).display === "flex"))
+  await checkRowLinks(page, kind)
   await at("#directory-sort select[name=dir]").selectOption("desc")
   await at("#directory-sort option[value=desc][selected]").waitFor({state:"attached"})
   await at("#directory-filter").click()

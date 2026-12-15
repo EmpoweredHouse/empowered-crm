@@ -535,6 +535,18 @@ view revision and permitted fields. Editing a draft leaves the neighbor links
 in place only while those checks pass. Opening a destination, saving a change,
 retrying or receiving the periodic refresh resolves the results again.
 
+A change to just the Companies or People paging grants keeps the open form
+if the same member can still read the record. The page uses the renewed
+credential for reads and saves. Without paging access it hides the return
+link and neighbors, including on a direct visit. Restoring access only
+restores neighbors after the page validates the view and position again.
+A different identity, changed scopes or any other grant change closes
+access to the open record.
+
+A modified or middle click on a table name follows the native link in a
+separate tab without activating the cell underneath it. The original tab
+keeps its preview, focus, selection and grouping.
+
 [DirectoryNavigation](../lib/crm_web/directory_navigation.ex) pairs a
 [temporary view](#temporary-links) with a separate encrypted position bound to
 that view, session, member, directory, revision and record ID. The position
