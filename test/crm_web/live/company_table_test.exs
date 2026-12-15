@@ -120,7 +120,6 @@ defmodule CrmWeb.CompanyTableTest do
     conn: conn
   } do
     owners = [
-      {"Owner Same", "Owner Same", ~S|Owner Same|},
       {"Owner Same ", "Owner Same", ~S|Owner Same\u0020|},
       {" Owner Same", "Owner Same", ~S|\u0020Owner Same|},
       {"Owner  Same", "Owner Same", ~S|Owner\u0020\u0020Same|},
@@ -142,6 +141,7 @@ defmodule CrmWeb.CompanyTableTest do
       given("crm.add_company", %{name: "Firm #{n}", account_owner_id: owner})
     end
 
+    given("crm.add_company", %{name: "Plain", account_owner_id: "Owner Same"})
     given("crm.add_company", %{name: "Normal", account_owner_id: "Jo Smith"})
     given("crm.add_company", %{name: "None"})
     {:ok, view, _} = live(signed_in(conn), "/companies")
@@ -152,17 +152,84 @@ defmodule CrmWeb.CompanyTableTest do
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("#companies th")
       |> Enum.map(fn th ->
-        label = th |> LazyHTML.query("strong") |> LazyHTML.text()
+        label =
+          th |> LazyHTML.query("strong") |> LazyHTML.text() |> String.split() |> Enum.join(" ")
+
         hint = th |> LazyHTML.query("strong + span") |> LazyHTML.text()
         {label, hint}
       end)
 
+    assert {"Account owner · Owner Same", "1 on this page"} in headings
     assert {"Account owner · Jo Smith", "1 on this page"} in headings
     assert {"Account owner · Unassigned", "1 on this page"} in headings
 
     for {_, label, escaped} <- owners do
       assert {"Account owner · #{label}", ~s|(ID "#{escaped}")|} in headings
     end
+  end
+
+  test "owner ID hints round-trip as visible ASCII with the plain owner on another page", %{
+    conn: conn
+  } do
+    suffixes = [
+      0xE0100,
+      0x180B,
+      0x115F,
+      0x1160,
+      0x3164,
+      0xFFA0,
+      0x17B4,
+      0x17B5,
+      0x2800,
+      0x0301,
+      0x202E,
+      0x1F600,
+      0x10FFFD,
+      0x0085,
+      0x001F,
+      0x200B,
+      0x00A0,
+      0x3000
+    ]
+
+    owners =
+      Enum.map(suffixes, &"Owner Same#{<<&1::utf8>>}") ++
+        [
+          "Blank owner ID",
+          "Unassigned",
+          "   ",
+          ~S|Owner Same\u180B|,
+          ~S|Owner Same (ID "Owner Same\u180B")|,
+          "Łukasz",
+          ~S|A "B"  C\D|
+        ]
+
+    for {id, n} <- Enum.with_index(owners) do
+      given("crm.add_company", %{
+        name: "Firm #{String.pad_leading(to_string(n), 2, "0")}",
+        account_owner_id: id
+      })
+    end
+
+    given("crm.add_company", %{name: "Last", account_owner_id: "Owner Same"})
+    {:ok, view, _} = live(signed_in(conn), "/companies")
+    view |> form("#company-group", dimension: "owner") |> render_change()
+
+    decoded =
+      render(view)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#companies th strong + span")
+      |> Enum.map(fn span ->
+        hint = LazyHTML.text(span)
+        assert hint =~ ~r/\A\(ID "[\x20-\x7E]*"\)\z/
+        refute hint =~ "  "
+        hint |> String.slice(4..-2//1) |> Jason.decode!()
+      end)
+
+    assert decoded == owners
+    view |> element("[phx-click='directory:next']") |> render_click()
+    assert has_element?(view, "#companies th strong", "Account owner · Owner Same")
+    assert has_element?(view, "#companies th strong + span", "1 on this page")
   end
 
   test "identical owner labels do not merge groups or attach the wrong coverage", %{conn: conn} do

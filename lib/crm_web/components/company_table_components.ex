@@ -117,8 +117,9 @@ defmodule CrmWeb.CompanyTableComponents do
                   class="border-t border-line-soft text-left font-normal"
                 >
                   <div class="sticky left-0 w-fit max-w-[98cqw] space-y-1 px-3 py-2 [overflow-wrap:anywhere]">
-                    <strong>{DirectoryControls.label(to_string(@dimension))} · {group.label}</strong>
-                    <span :if={group.hint} class="text-fg-secondary">{group.hint}</span>
+                    <strong>{DirectoryControls.label(to_string(@dimension))} ·
+                    <bdi>{group.label}</bdi></strong>
+                    <span :if={group.hint} dir="ltr" class="font-mono text-fg-secondary">{group.hint}</span>
                     <span class="ml-2 text-xs text-fg-secondary">{length(group.rows)} on this page</span>
                     <.totals summary={group.summary} title="All matches in group" />
                   </div>
@@ -213,7 +214,7 @@ defmodule CrmWeb.CompanyTableComponents do
     counts = Enum.frequencies_by(groups, & &1.label)
 
     Enum.map(groups, fn group ->
-      hint = if counts[group.label] > 1 or needs_hint?(d, group), do: group_hint(d, group.key)
+      hint = group_hint(d, group.key, counts[group.label])
       Map.put(group, :hint, hint)
     end)
   end
@@ -222,7 +223,7 @@ defmodule CrmWeb.CompanyTableComponents do
 
   defp owner_label(key) do
     key
-    |> String.replace(~r/[\p{Cf}\x{034F}\x{FE00}-\x{FE0F}]/u, "")
+    |> String.replace(~r/\p{Cf}/u, "")
     |> String.split(~r/[\s\p{Z}\p{Cc}]+/u, trim: true)
     |> case do
       [] -> "Blank owner ID"
@@ -230,15 +231,20 @@ defmodule CrmWeb.CompanyTableComponents do
     end
   end
 
-  defp needs_hint?(:owner, %{key: key, label: label}) when is_binary(key) do
-    key != label or key == "Unassigned" or String.contains?(key, "\\")
+  defp group_hint(:owner, nil, _), do: nil
+
+  defp group_hint(:owner, key, _) do
+    if key in ["Unassigned", "Blank owner ID"] or
+         not Regex.match?(~r/\A[a-zA-Z0-9._@'+-]+(?: [a-zA-Z0-9._@'+-]+)*\z/, key) do
+      quoted_owner_id(key)
+    end
   end
 
-  defp needs_hint?(_, _), do: false
+  defp group_hint(_, _, 1), do: nil
+  defp group_hint(_, nil, _), do: "(no assignment)"
+  defp group_hint(_, key, _), do: "(ID #{key})"
 
-  defp group_hint(_, nil), do: "(no assignment)"
-
-  defp group_hint(:owner, key) do
+  defp quoted_owner_id(key) do
     id =
       key
       |> Jason.encode!(escape: :unicode_safe)
@@ -249,8 +255,6 @@ defmodule CrmWeb.CompanyTableComponents do
 
     "(ID #{id})"
   end
-
-  defp group_hint(_, key), do: "(ID #{key})"
 
   defp summary(a, dimension, key) do
     field = if dimension == :owner, do: :account_owner_id, else: dimension

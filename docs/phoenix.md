@@ -520,12 +520,15 @@ Reset deliberately returns to the default list. Neither action repeats a command
 
 **Group by** offers one visible field at a time. Grouping starts on page one
 and keeps the directory order within each group. A booking or currency change
-refreshes totals with the first permitted grouping choice. Owner headings collapse spacing
-and omit invisible formatting characters. If this changes an ID, the heading
-also shows its quoted, escaped value, even if a similar owner is on another
-page. For example, a nonbreaking space appears as `\u00A0` and a literal
-backslash as `\\`. An assigned ID with no visible text reads **Blank owner ID**.
-**Unassigned** means no owner unless accompanied by a quoted ID. Grouping stays local to the table.
+refreshes totals with the first permitted grouping choice. Owner headings
+collapse spacing and omit formatting controls for readability. Ordinary ASCII
+names such as **Jo Smith** stand alone. Non-ASCII characters, unusual spacing,
+control characters, literal backslashes and punctuation outside the plain name
+format trigger a separate quoted ASCII ID even when no similar owner is on the
+page. The ID uses JSON escapes, so a nonbreaking space appears as `\u00A0` and a
+literal backslash as `\\`. **Blank owner ID** marks an assigned ID whose label
+is empty after cleanup. **Unassigned** alone means no owner. Either phrase
+as a literal owner ID always carries the quoted ID. Grouping stays local to the table.
 Neither grouping nor checked rows enter a saved view. The heading counts rows
 on this page. [Group and footer totals](reporting.md#company-groups-and-footer)
 cover all matches, including other pages.
