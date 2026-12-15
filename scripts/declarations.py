@@ -89,16 +89,34 @@ def mix(cwd, *args, env=None):
                    stdout=sys.stderr, check=True)
 
 
-def link_dependencies(root, environment):
+def link_dependencies(root, environment, source=Path(".")):
     relative = Path("_build") / environment / "lib"
     lib = root / relative
     lib.mkdir(parents=True)
-    for dep in relative.resolve().glob("*"):
+    for dep in (source / relative).resolve().glob("*"):
         if dep.name != "crm":
             (lib / dep.name).symlink_to(dep)
 
 
-def isolated(base, files=None, spec=None, cases=None, previous=None, retained=None):
+def historical_root(current):
+    root = Path(os.environ.get("GRO_274_HISTORICAL_ROOT", ""))
+    deps = root / "deps"
+    lib = root / "_build/dev/lib"
+    lock = root / "mix.lock"
+    source = deps / "phoenix_live_view/mix.exs"
+    app = lib / "phoenix_live_view/ebin/phoenix_live_view.app"
+    require(root.is_absolute() and root.resolve() == root and root != Path.cwd()
+            and deps != current and lock.is_file() and git("hash-object", str(lock)) == DEPENDENCY_BLOBS["mix.lock"][0]
+            and all(path.resolve() == path for path in (lock, deps, lib, source, app))
+            and deps.is_dir() and lib.is_dir()
+            and not any(p.is_symlink() for folder in (deps, lib) for p in folder.iterdir())
+            and source.is_file() and '@version "1.2.16"' in source.read_text()
+            and app.is_file() and '{vsn,"1.2.16"}' in app.read_text(),
+            "missing or mismatched private GRO-274 historical dependencies or dev build")
+    return root
+
+
+def isolated(base, files=None, spec=None, cases=None, previous=None, retained=None, *, historical=None):
     """Compile the assessed sources and overlay without loading CRM implementation beams."""
     CACHE.mkdir(parents=True, exist_ok=True)
     for name in files or {}:
@@ -117,7 +135,14 @@ def isolated(base, files=None, spec=None, cases=None, previous=None, retained=No
         sources = subprocess.check_output(["git", "archive", base, "mix.exs", "mix.lock",
                                            "config", *CONTRACT_PATHS])
         subprocess.run(["tar", "-xf", "-", "-C", root], input=sources, check=True)
-        link_dependencies(root, "dev")
+        source = Path(".")
+        if historical is not None:
+            require(git("merge-base", base, DEPENDENCY_BASE) == base
+                    and git("hash-object", str(root / "mix.lock")) == DEPENDENCY_BLOBS["mix.lock"][0],
+                    "wrong historical revision or lock")
+            source = historical
+            env["MIX_DEPS_PATH"] = str(source / "deps")
+        link_dependencies(root, "dev", source)
 
         def run(*args):
             mix(root, *args, env=env)
@@ -478,7 +503,20 @@ SIGNED_TOOLING = dict.fromkeys((
     "scripts/declaration_model.exs", "scripts/declarations.py", "scripts/prove_declaration.py",
     "scripts/test_declarations.py", "docs/milestone-dispatch/declarations.md",
 ), "M")
-TOOLING_ISSUES = {"GRO-251", "GRO-268"}
+DEPENDENCY_BASE = "4bcde3862f5db044aaaf6b3f35498593783ff83e"
+DEPENDENCY_TREE = "fe2257e4f4231f97ba12489ba26f6782fe2fb5d0"
+LAYOUT = "lib/crm_web/components/layouts.ex"
+DEPENDENCY_BLOBS = {
+    "mix.lock": ("25645162acbacc8beace2a888abc16a92fdbd7d5", "f710737b7f5637234131d7bc250238dec0f2cafe"),
+    "scripts/prove_declaration.py": ("91d5f2300603e1b83a5d8f422a43b93f57917980",
+                                     "41d2a8c43e8a4f14edccb8306453ee2c966e01dd"),
+    LAYOUT: ("84e6943299d8a705398d53cd521cb21a75763fc4", "2a0dd534a2e152e6a7e402edf586517a492ae745"),
+}
+DEPENDENCY = dict.fromkeys((
+    *DEPENDENCY_BLOBS, "scripts/declarations.py", "scripts/test_declarations.py",
+    "docs/milestone-dispatch/declarations.md",
+), "M")
+TOOLING_ISSUES = {"GRO-251", "GRO-268", "GRO-274"}
 
 
 def tooling_changes(parent, candidate, inventory=TOOLING):
@@ -498,16 +536,27 @@ def tooling_changes(parent, candidate, inventory=TOOLING):
 def tooling_manifest(record):
     base = assessment(record)
     issue = record["issue"]
-    signed = issue == "GRO-268"
-    inventory = SIGNED_TOOLING if signed else TOOLING
+    expected, inventory = {
+        "GRO-251": (TOOLING_BASE, TOOLING),
+        "GRO-268": (SIGNED_BASE, SIGNED_TOOLING),
+        "GRO-274": (DEPENDENCY_BASE, DEPENDENCY),
+    }.get(issue, (None, None))
     require(issue in TOOLING_ISSUES and record["milestone"] == "B1"
-            and base == (SIGNED_BASE if signed else TOOLING_BASE)
+            and base == expected
             and record["events"][1]["changes"] == [], "wrong tooling assessment")
-    if signed:
+    if issue == "GRO-268":
         require(git("rev-parse", base + "^{tree}") == SIGNED_TREE
                 and [event["stage"] for event in record["events"][:3]] == ["prepare", "impact", "build"]
                 and sum(event["stage"] == "build" for event in record["events"]) == 1,
                 "wrong signed tooling base or build history")
+    if issue == "GRO-274":
+        stages = [event["stage"] for event in record["events"]]
+        expected_stages = ["prepare", "impact", "build", "review", "playtest"]
+        require(record["flow"] == "issue" and git("rev-parse", base + "^{tree}") == DEPENDENCY_TREE
+                and stages in (expected_stages, expected_stages + ["handoff"])
+                and filled(record["events"][2].get("session"))
+                and all(event.get("outcome") == "pass" for event in record["events"]),
+                "wrong dependency base or build history")
     parent = base
     ancestry = []
     for build in record["events"]:
@@ -523,6 +572,9 @@ def tooling_manifest(record):
     require(ancestry and parent == record["events"][-1]["sha"], "wrong tooling candidate")
     changes = tooling_changes(base, parent, inventory)
     require(changes.keys() == inventory.keys(), "incomplete tooling transition")
+    if issue == "GRO-274":
+        for path, blobs in DEPENDENCY_BLOBS.items():
+            require(tuple(changes[path][2:4]) == blobs, f"wrong transition blobs for {path}")
     diff = subprocess.check_output(["git", "diff", "--binary", "--full-index", "--no-renames",
                                     "--no-ext-diff", "--no-textconv", base, parent, "--"])
     return dict(issue=issue, milestone="B1", base=base, baseTree=git("rev-parse", base + "^{tree}"),
@@ -532,13 +584,14 @@ def tooling_manifest(record):
 
 def verify_tooling(record):
     manifest = tooling_manifest(record)
-    key = "GRO_268_MANIFEST" if record["issue"] == "GRO-268" else "GRO_251_MANIFEST"
+    key = record["issue"].replace("-", "_") + "_MANIFEST"
+    checks = TOOLING_CHECKS | {"locked", "audit"} if record["issue"] == "GRO-274" else TOOLING_CHECKS
     path = Path(os.environ.get(key, ""))
     require(path.is_absolute() and path.is_file() and not path.resolve().is_relative_to(Path.cwd()),
             "missing external tooling manifest")
     proof = json.loads(path.read_text())
     require(proof["authorized"] is True and proof["manifest"] == manifest
-            and proof["checks"].keys() == TOOLING_CHECKS
+            and proof["checks"].keys() == checks
             and all(type(v) is int and v == 0 for v in proof["checks"].values()),
             "stale or unsuccessful tooling verification")
     events = record["events"]
@@ -601,7 +654,7 @@ def verify_report(record, model):
             "compiled candidate differs from the reviewed declaration")
 
 
-def reviewed(record, previous, retained):
+def reviewed(record, previous, retained, *, historical=None):
     candidate = record["events"][-1]["sha"]
     spec, cases, _ = checkpoint(record)
     require(cases["sha"] == assessment(record), "wrong declaration base")
@@ -615,9 +668,26 @@ def reviewed(record, previous, retained):
             compare(cases["sha"], event["sha"], files)
             parent = event["sha"]
     require(parent == candidate, "unreviewed integration candidate")
-    model = isolated(cases["sha"], files, spec, cases, previous, retained)
+    model = isolated(cases["sha"], files, spec, cases, previous, retained, historical=historical)
     verify_report(record, model)
     return model
+
+
+def frozen_paths(start, end, paths):
+    # Endpoint comparisons alone miss reverted edits and changes on merged branches.
+    require(git("merge-base", start, end) == start
+            and not git("diff", "--name-only", start, end, "--", *paths)
+            and not git("rev-list", "--full-history", start + ".." + end, "--", *paths),
+            "tooling or lock changed outside verified transition")
+
+
+def dependency_integration(candidate, head):
+    # The reviewed child can be checked directly or land via an unchanged no-ff merge.
+    landing = git("rev-list", "--first-parent", "--reverse", DEPENDENCY_BASE + ".." + head).splitlines()
+    require(landing and (landing[0] == candidate or (
+        git("show", "-s", "--format=%P", landing[0]) == DEPENDENCY_BASE + " " + candidate
+        and git("rev-parse", landing[0] + "^{tree}") == git("rev-parse", candidate + "^{tree}"))),
+        "wrong dependency integration parents or tree")
 
 
 def integrated(records, head):
@@ -632,6 +702,9 @@ def integrated(records, head):
             tooling[issue] = record
     if "GRO-268" in tooling:
         require("GRO-251" in tooling, "missing earlier tooling transition")
+    repair = tooling.get("GRO-274")
+    if repair:
+        require("GRO-268" in tooling, "missing signed tooling transition")
     if not patches:
         return
     clean(head)
@@ -650,12 +723,13 @@ def integrated(records, head):
         revision = normal_revision(record)
         if record["issue"] in TOOLING_ISSUES:
             if "GRO-268" in tooling:
-                # Reject edits even if another commit restores the original blobs.
-                end = SIGNED_BASE if record["issue"] == "GRO-251" else head
-                frozen = TOOLING if end == SIGNED_BASE else TOOLING | SIGNED_TOOLING
-                require(git("merge-base", candidate, end) == candidate and
-                        not git("rev-list", "--full-history", candidate + ".." + end, "--", *frozen),
-                        "tooling changed outside verified transition")
+                if record["issue"] == "GRO-251":
+                    frozen_paths(candidate, SIGNED_BASE, TOOLING)
+                elif record["issue"] == "GRO-268":
+                    frozen_paths(candidate, DEPENDENCY_BASE if repair else head, TOOLING | SIGNED_TOOLING)
+                else:
+                    dependency_integration(candidate, head)
+                    frozen_paths(candidate, head, (TOOLING | SIGNED_TOOLING | DEPENDENCY).keys() - {LAYOUT})
             else:
                 require(not git("diff", "--name-only", candidate, head, "--", *TOOLING),
                         "tooling changed after independent verification")
@@ -663,12 +737,16 @@ def integrated(records, head):
             changes.append(record)
             revisions[record["issue"]] = revision
     ordered = review_chain(changes, head)
+    frozen_paths(first, DEPENDENCY_BASE if repair else head, ["mix.lock"])
+    historical = historical_root(Path(os.getenv("MIX_DEPS_PATH", "deps")).resolve()) if repair else None
     previous = None
     retained = Counter()
     for record in ordered:
-        if opted_in(record):
-            previous = reviewed(record, previous, retained)
+        if record is repair:
+            historical = None
+        elif opted_in(record):
+            previous = reviewed(record, previous, retained, historical=historical)
         elif revision := revisions[record["issue"]]:
-            previous = isolated(revision, retained=retained)
+            previous = isolated(revision, retained=retained, historical=historical)
     executable(patches, committed=True, expected=previous)
     clean(head)

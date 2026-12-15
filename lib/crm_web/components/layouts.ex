@@ -345,8 +345,7 @@ defmodule CrmWeb.Layouts do
         aria-keyshortcuts="?"
         class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
       >
-        <span data-help-key><.key>?</.key></span>
-        Help
+        <span data-help-key><.key>?</.key></span> Help
       </button>
       <dialog
         id="shortcut-help"
