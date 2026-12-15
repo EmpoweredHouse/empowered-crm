@@ -317,6 +317,16 @@ defmodule CrmWeb.OpportunityLive do
               </span>
             </:field>
           </.fields>
+          <.live_component
+            :if={!@deleted}
+            module={CrmWeb.ExplanationPanel}
+            id="calculations"
+            session={@session}
+            subject={@actor.subject}
+            record={{:opportunity, @opportunity_id}}
+            scope={:detail}
+            refresh={@value_key}
+          />
           <CrmWeb.Live.ValuePanel.panel
             :if={!@deleted}
             state={@values}

@@ -70,6 +70,29 @@ with its original reference. Each page carries the full result once.
 Clear the display on a refusal or absent row. Keep references out of links,
 saved views, logs, traces and persistent browser state.
 
+### Checking a result on a record
+
+On a company or opportunity, choose **Explain** beside an eligible calculation.
+The current result refreshes while open. A confirmed booking contributes once
+to the full company total even when the lines span several pages. **Next lines**
+holds the original snapshot. A missing rate withholds the full total.
+
+**Show reference** rechecks the snapshot and selects its private reference for
+manual copying. Keep it private. To compare a correction, open the same
+calculation on the same record as the same reader, paste the reference and
+choose **Replay result**. **Current result** returns to the latest data.
+Replaying or paging never extends the displayed expiry. Closing or reconnecting
+discards the selection. If unavailable, check the current grants, source
+versions and expiry before trying again. An expired reference cannot be renewed.
+
+The [panel](../lib/crm_web/live/explanation_panel.ex) requires an explicit scope.
+A linked company supplies the surface, view ID, displayed revision and metric
+ID together. A changed revision requires reopening the view. The
+[LiveView checks](../test/crm_web/live/explanation_panel_test.exs) cover refusal
+and recovery. Run `mix test integration/explanation_browser_test.exs` alone
+after building assets with Playwright and Chromium available for the keyboard,
+layout and reconnect checks.
+
 ### Operating the reference keys
 
 Issuance and replay are off by default. Before enabling them, verify that

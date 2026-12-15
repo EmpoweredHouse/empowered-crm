@@ -352,6 +352,16 @@ defmodule CrmWeb.CompanyLive do
               </li>
             </ul>
           </.related>
+          <.live_component
+            :if={!@deleted}
+            module={CrmWeb.ExplanationPanel}
+            id="calculations"
+            session={@session}
+            subject={@actor.subject}
+            record={{:company, @company_id}}
+            scope={:detail}
+            refresh={@value_key}
+          />
           <CrmWeb.Live.ValuePanel.panel
             :if={!@deleted}
             state={@values}
