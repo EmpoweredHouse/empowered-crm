@@ -28,7 +28,7 @@ defmodule CrmWeb.ExplanationPanelTest do
 
   test "a correction leaves the original calculation available only to its reader", %{conn: conn} do
     draft = Fixtures.requests("save_metric_formula", nil).success
-    activate(draft)
+    CrmWeb.ExplanationExamples.activate(draft)
     [field] = Crm.Metrics.Package.ids(draft.formula_json)
     id = given("crm.add_company", %{}, :company_id)
 
@@ -123,75 +123,7 @@ defmodule CrmWeb.ExplanationPanelTest do
   end
 
   test "opportunity arithmetic errors recover without granting history", %{conn: conn} do
-    id = given("crm.create_opportunity", %{}, :opportunity_id)
-
-    field =
-      given(
-        "crm.define_custom_field",
-        %{
-          field_id: Ecto.UUID.generate(),
-          record_kind: "opportunity",
-          field_type: "number",
-          key: "amount_input",
-          name: "Amount input",
-          read_scope: "explicit_grants",
-          edit_scope: "explicit_grants",
-          constraints: "{}"
-        },
-        :field_id
-      )
-
-    definition = %{
-      key: "scenario",
-      name: "Scenario",
-      abbreviation: "SCN",
-      meaning: "Scenario output",
-      record_kind: "opportunity",
-      output_type: "number",
-      mode: "formula",
-      read_scope: "explicit_grants",
-      aggregation: "none",
-      surfaces: ["detail"]
-    }
-
-    metric =
-      given(
-        "crm.define_metric",
-        %{metric_id: Ecto.UUID.generate(), definition: definition},
-        :metric_id
-      )
-
-    root = %{op: "/", args: [%{unit: "ratio", value: "1"}, %{ref: "amount"}]}
-
-    package = %{
-      format: "v1",
-      evaluator: 1,
-      expression_version: 1,
-      unit: "ratio",
-      bindings: %{amount: %{unit: "ratio", version: 1, field_id: field}},
-      parameters: %{},
-      expression: Jason.encode!(%{format: "v1", root: root}),
-      cases: [%{date: "2026-03-01", inputs: %{amount: "2"}, expected: "0.5"}]
-    }
-
-    activate(%{
-      metric_id: metric,
-      version: 1,
-      expected_revision: 1,
-      formula_json: Jason.encode!(package)
-    })
-
-    set = fn value, n ->
-      given("crm.set_opportunity_custom_value", %{
-        opportunity_id: id,
-        field_id: field,
-        expected_field_version: 1,
-        expected_lifecycle_revision: 0,
-        expected_revision: n,
-        value_json: Jason.encode!(%{type: "number", value: value})
-      })
-    end
-
+    {id, metric, set} = CrmWeb.ExplanationExamples.opportunity()
     set.(0, 0)
     signed = signed_in(conn, "limited", without(["crm.opportunity_custom_value_history"]))
     {:ok, v, _} = live(signed, "/opportunities/#{id}")
@@ -202,6 +134,13 @@ defmodule CrmWeb.ExplanationPanelTest do
     send_update_check(v)
     assert has_element?(v, "#calculations-result", "0.5 ratio")
     assert has_element?(v, "#calculations-result", "1 ÷ 2 = (1/2)")
+    {:ok, list, _} = live(signed, "/opportunities")
+    list |> element("#preview-#{id}") |> render_click()
+    list |> element("#opportunity-preview button", "Explain") |> render_click()
+    assert has_element?(list, "#opportunity-preview-result", "0.5 ratio")
+    refute has_element?(list, "#opportunity-preview-replay")
+    list |> element("#dismiss-preview") |> render_click()
+    refute has_element?(list, "#opportunity-preview")
     given("crm.set_metric_enabled", %{metric_id: metric, expected_revision: 4, enabled: false})
     send_update_check(v)
     refute has_element?(v, "#calculations-result")
@@ -268,6 +207,94 @@ defmodule CrmWeb.ExplanationPanelTest do
     refute has_element?(v, "#calculations button", "Next lines")
   end
 
+  test "table and linked preview keep distinct references and lose a replaced column", %{
+    conn: conn
+  } do
+    f = Fixtures.requests("find_company_abv", CrmWeb.ApiCase.member("reader"))
+    metric = f.expected["metric_id"]
+    company = f.success.company_id
+    view = publish(metric)
+    v = shared(signed_in(conn))
+    selector = "#explain-#{company}-#{metric}"
+    v |> element(selector) |> render_click()
+    assert has_element?(v, "#table-calculations-result", "80000 PLN")
+    refute has_element?(v, "#company-preview")
+    v |> element("#table-calculations button", "Show reference") |> render_click()
+
+    [ref] =
+      render(v)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#table-calculations-copy")
+      |> LazyHTML.attribute("value")
+
+    v |> element("#company-#{company} a") |> render_click()
+    refute has_element?(v, "#table-calculations-result")
+    v |> element("#company-preview button", "Explain") |> render_click()
+    assert has_element?(v, "#preview-#{metric}-result", "80000 PLN")
+    v |> form("#preview-#{metric}-replay", reference: ref) |> render_submit()
+    refute has_element?(v, "#preview-#{metric}-result")
+    v |> element("#company-preview button", "Current result") |> render_click()
+    assert has_element?(v, "#preview-#{metric}-result")
+    limited = shared(signed_in(conn, "reader", without(["crm.explain_company_abv"])))
+    assert has_element?(limited, "td", "PLN")
+    refute has_element?(limited, selector)
+
+    assert [%{total_micros: 80_000_000_000} | _] =
+             :sys.get_state(limited.pid).socket.assigns.abv_totals
+
+    given("crm.revise_workspace_view", %{
+      workspace_view_id: view,
+      expected_revision: 1,
+      definition: ~s|{"columns":["name"],"dir":"asc","filter":null,"sort":"name","version":1}|
+    })
+
+    v |> element("#company-preview button", "Current result") |> render_click()
+    refute has_element?(v, "#preview-#{metric}-result")
+    send(v.pid, :directory_access)
+    assert has_element?(v, "#directory-paused")
+    refute has_element?(v, selector)
+    reopened = shared(signed_in(conn))
+    reopened |> element("#company-#{company} a") |> render_click()
+    refute has_element?(reopened, "#company-preview button", "Explain")
+  end
+
+  test "a formula explanation belongs only to a displayed record and column", %{conn: conn} do
+    draft = Fixtures.requests("save_metric_formula", nil).success
+    CrmWeb.ExplanationExamples.activate(draft)
+    company = given("crm.add_company", %{}, :company_id)
+    publish(draft.metric_id)
+    v = shared(signed_in(conn))
+    v |> element("#explain-#{company}-#{draft.metric_id}") |> render_click()
+    assert has_element?(v, "#table-calculations-result", "Unknown")
+    v |> render_click("explain", %{"record" => "other", "metric" => draft.metric_id})
+    refute has_element?(v, "#table-calculations-result")
+  end
+
+  test "only the author can explicitly replace a view after the metric is disabled", %{conn: conn} do
+    f = Fixtures.requests("find_company_abv", CrmWeb.ApiCase.member("reader"))
+    metric = f.expected["metric_id"]
+    publish(metric)
+    v = shared(signed_in(conn, "reader"))
+    v |> element("#explain-#{f.success.company_id}-#{metric}") |> render_click()
+    assert has_element?(v, "#table-calculations-result")
+    given("crm.set_metric_enabled", %{metric_id: metric, expected_revision: 3, enabled: false})
+    send(v.pid, :directory_access)
+    assert has_element?(v, "#directory-paused")
+    refute has_element?(v, "#table-calculations")
+    v |> element("#workspace-menu") |> render_click()
+    refute has_element?(v, "[phx-click='workspace:revise']")
+    {:ok, author, _} = live(signed_in(conn), "/companies")
+    author |> element("#workspace-menu") |> render_click()
+    refute has_element?(author, "[phx-click='workspace:open']")
+    author |> element("[phx-click='workspace:revise']") |> render_click()
+    assert has_element?(author, "#workspace-review", "may show more")
+    author |> form("#workspace-review") |> render_submit()
+    assert has_element?(author, "#workspace-current", "revision 2")
+    reader = shared(signed_in(conn, "reader"))
+    refute has_element?(reader, "[phx-click='explain']")
+    assert has_element?(reader, "#company-#{f.success.company_id}")
+  end
+
   test "linked scope changes discard evidence and never fall back to direct access", %{conn: conn} do
     f = Fixtures.requests("find_company_abv", CrmWeb.ApiCase.member("reader"))
     metric = f.expected["metric_id"]
@@ -322,6 +349,20 @@ defmodule CrmWeb.ExplanationPanelTest do
     assert has_element?(v, "#company-orders")
   end
 
+  defp publish(metric) do
+    json =
+      ~s|{"columns":["name","metric:#{metric}"],"dir":"asc","filter":null,"sort":"name","version":1}|
+
+    given("crm.publish_workspace_view", %{kind: "company", definition: json}, :workspace_view_id)
+  end
+
+  defp shared(conn) do
+    {:ok, v, _} = live(conn, "/companies")
+    v |> element("#workspace-menu") |> render_click()
+    v |> element("[phx-click='workspace:open']") |> render_click()
+    v
+  end
+
   defp reference(v) do
     click(v, "Show reference")
 
@@ -354,23 +395,4 @@ defmodule CrmWeb.ExplanationPanelTest do
 
   defp replay(v, ref), do: v |> form("#calculations-replay", reference: ref) |> render_submit()
   defp click(v, label), do: v |> element("#calculations button", label) |> render_click()
-
-  defp activate(draft) do
-    given("crm.save_metric_formula", draft)
-
-    given("crm.activate_metric_formula", %{
-      metric_id: draft.metric_id,
-      version: 1,
-      expected_revision: 2,
-      confirmed: true,
-      effective_date: "2026-12-01",
-      review_digest: Crm.Metrics.Package.digest(draft.formula_json)
-    })
-
-    given("crm.set_metric_enabled", %{
-      metric_id: draft.metric_id,
-      expected_revision: 3,
-      enabled: true
-    })
-  end
 end

@@ -290,6 +290,8 @@ defmodule CrmWeb.RecordComponents do
     attr :icon, :string
   end
 
+  slot :calculation
+
   slot :section do
     attr :label, :string, required: true
     attr :count, :integer
@@ -336,6 +338,7 @@ defmodule CrmWeb.RecordComponents do
           </div>
         </dl>
       </div>
+      {render_slot(@calculation)}
       <section
         :for={section <- @section}
         class="flex flex-col gap-2 border-t border-line-faint px-5 py-4"

@@ -12,6 +12,7 @@ defmodule CrmWeb.CompaniesLive do
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.Records
 
+  alias CrmWeb.ExplanationPanel
   alias CrmWeb.DirectoryComponents
   alias CrmWeb.Live.DirectoryList
 
@@ -30,12 +31,13 @@ defmodule CrmWeb.CompaniesLive do
 
   @doc false
   @spec preview(Phoenix.LiveView.Socket.t(), String.t() | nil) :: Phoenix.LiveView.Socket.t()
-  def preview(socket, nil), do: assign(socket, preview_id: nil, previewed: nil)
+  def preview(socket, nil), do: assign(socket, preview_id: nil, previewed: nil, explanation: nil)
 
   def preview(socket, id) do
     company = ContractCall.row(socket, "crm.find_company", %{company_id: id})
 
     assign(socket,
+      explanation: nil,
       preview_id: id,
       previewed:
         company &&
@@ -52,7 +54,42 @@ defmodule CrmWeb.CompaniesLive do
       do: ContractCall.rows(socket, query, %{company_id: id})
   end
 
+  defp table_actions(%{controls: %{layout: "table", workspace: workspace}, trash: false} = a),
+    do: ExplanationPanel.linked(a.actor, a.custom_columns, workspace, :table)
+
+  defp table_actions(_), do: []
+
+  defp preview_scopes(%{controls: %{workspace: nil}}), do: [{"preview-direct", :detail}]
+
+  defp preview_scopes(a) do
+    for item <- ExplanationPanel.linked(a.actor, a.custom_columns, a.controls.workspace, :detail),
+        do: {"preview-" <> item.metric, item.scope}
+  end
+
   @impl true
+  def handle_event("explain", params, socket) do
+    a = socket.assigns
+
+    selection =
+      with %{company_id: id} = row <- Enum.find(a.rows, &(&1.company_id == params["record"])),
+           %{metric: metric, scope: {:table, view, revision, _} = scope} <-
+             Enum.find(table_actions(a), &(&1.metric == params["metric"])),
+           true <- params["view"] == view and params["revision"] == to_string(revision) do
+        %{
+          id: id,
+          scope: scope,
+          launch: make_ref(),
+          cut: a.summary_cut,
+          heading: Records.name(row.name, "Unnamed company"),
+          return_to: "explain-#{id}-#{metric}"
+        }
+      else
+        _ -> nil
+      end
+
+    {:noreply, assign(socket, explanation: selection)}
+  end
+
   def handle_event("toggle_add", _params, socket),
     do: {:noreply, assign(socket, adding: !socket.assigns.adding, form: blank_form())}
 
@@ -125,6 +162,8 @@ defmodule CrmWeb.CompaniesLive do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :table_actions, table_actions(assigns))
+
     ~H"""
     <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
       <:title icon="hero-building-office-2">
@@ -199,6 +238,18 @@ defmodule CrmWeb.CompaniesLive do
         class="flex flex-wrap items-start gap-4"
       >
         <div :if={@rows != [] || @controls.layout != "table"} class="min-w-0 flex-[999_1_480px]">
+          <.live_component
+            :if={@explanation && @explanation.cut == @summary_cut}
+            module={ExplanationPanel}
+            id="table-calculations"
+            session={@session}
+            subject={@actor.subject}
+            record={{:company, @explanation.id}}
+            scope={@explanation.scope}
+            heading={@explanation.heading}
+            launch={@explanation.launch}
+            return_to={@explanation.return_to}
+          />
           <DirectoryComponents.results
             calendar={@calendar}
             controls={@controls}
@@ -245,6 +296,20 @@ defmodule CrmWeb.CompaniesLive do
                 "Unavailable"
               )}</span>
             </:col>
+            <:action :let={company} :if={@table_actions != []}>
+              <button
+                :for={item <- @table_actions}
+                id={"explain-#{company.company_id}-#{item.metric}"}
+                type="button"
+                class="btn btn-sm"
+                aria-label={"Explain #{item.name} for #{Records.name(company.name, "Unnamed company")}"}
+                phx-click="explain"
+                phx-value-record={company.company_id}
+                phx-value-metric={item.metric}
+                phx-value-view={@controls.workspace.workspace_view_id}
+                phx-value-revision={@controls.workspace.revision}
+              >Explain {item.name}</button>
+            </:action>
             <:action :let={company} :if={@trash}>
               <.button
                 :if={@trash && ContractCall.can?(@actor, "crm.restore_company")}
@@ -292,6 +357,17 @@ defmodule CrmWeb.CompaniesLive do
           <:field icon="hero-calendar" label="Added">
             <span class="tabular-nums">{Records.day(@previewed.company.added_at)}</span>
           </:field>
+          <:calculation :if={!@trash && is_nil(@previewed.company.deleted_at)}>
+            <.live_component
+              :for={{id, scope} <- preview_scopes(assigns)}
+              module={ExplanationPanel}
+              id={id}
+              session={@session}
+              subject={@actor.subject}
+              record={{:company, @previewed.company.company_id}}
+              scope={scope}
+            />
+          </:calculation>
           <:section :if={@previewed.people} label="People" count={length(@previewed.people)}>
             <p :if={@previewed.people == []} class="text-fg-tertiary">Nobody works here yet.</p>
             <div class="flex flex-wrap gap-1.5">

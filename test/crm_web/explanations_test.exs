@@ -276,6 +276,100 @@ defmodule CrmWeb.ExplanationsTest do
     for r <- results, do: assert(row(query(t, @abv, Map.put(q, :reference, r["reference"]))) == r)
   end
 
+  test "the two directory pages reconcile with native amounts and the known subtotal before and after FX",
+       %{token: t} do
+    f = Fixtures.requests("find_company_abv", t)
+    mixed = Fixtures.requests("confirm_booking", t).success
+    zero = Fixtures.requests("confirm_booking", t).success
+
+    for {order, changes} <- [
+          {mixed, %{"currency_code" => "USD"}},
+          {%{mixed | booking_id: "domestic"}, %{}},
+          {zero, %{"amount_micros" => 0}}
+        ] do
+      [line] = Jason.decode!(order.lines_json)["lines"]
+      json = Jason.encode!(%{format: 1, lines: [Map.merge(line, changes)]})
+      accepted(command(t, "crm.confirm_booking", %{order | lines_json: json}))
+    end
+
+    empty = create(t, "crm.add_company", %{name: "No orders"}, "company_id")
+    ids = [f.success.company_id, mixed.company_id, zero.company_id, empty]
+    filter = Jason.encode!(%{or: Enum.map(ids, &%{field: "company_id", op: "eq", value: &1})})
+
+    definition =
+      Jason.encode!(%{
+        "version" => 1,
+        "columns" => ["name", "metric:" <> f.expected["metric_id"]],
+        "sort" => "name",
+        "dir" => "asc",
+        "filter" => nil
+      })
+
+    view =
+      create(
+        t,
+        "crm.publish_workspace_view",
+        %{kind: "company", definition: definition},
+        "workspace_view_id"
+      )
+
+    for {known, subtotal} <- [{2, 80_000_000_000}, {3, 435_200_000_000}] do
+      if known == 3 do
+        assert {:ok, :recorded} =
+                 Crm.Reporting.Import.ingest(@xml, ~U[2025-12-30 16:00:00.000000Z])
+      end
+
+      before = count()
+
+      pages =
+        for page <- 1..2,
+            do: rows(query(t, "crm.page_companies", %{filter: filter, page: page, page_size: 2}))
+
+      assert Enum.map(pages, &length/1) == [2, 2]
+      companies = for page <- pages, c <- page, do: c["company_id"]
+      assert Enum.sort(companies) == Enum.sort(ids)
+
+      results =
+        for id <- companies,
+            do: row(query(t, @abv, %{company_id: id, surface: "table", view_id: view}))
+
+      [footer | groups] =
+        rows(query(t, "crm.company_abv_totals", %{filter: filter, group_by: "owner"}))
+
+      assert %{
+               "known_count" => ^known,
+               "known_subtotal_micros" => ^subtotal,
+               "unknown_count" => 1,
+               "total_micros" => nil
+             } = footer
+
+      assert Enum.sum(Enum.map(groups, & &1["company_count"])) == 4
+      assert Enum.sum(Enum.map(groups, &(&1["known_subtotal_micros"] || 0))) == subtotal
+      assert Enum.count(results, &(&1["state"] == "known")) == known
+      assert Enum.sum(Enum.map(results, &(&1["total_micros"] || 0))) == subtotal
+
+      native =
+        for result <- results,
+            line <- Jason.decode!(result["lines_json"])["lines"],
+            reduce: %{} do
+          sums ->
+            Map.update(
+              sums,
+              line["currency_code"],
+              line["amount_micros"],
+              &(&1 + line["amount_micros"])
+            )
+        end
+
+      assert native == %{"PLN" => 160_000_000_000, "USD" => 80_000_000_000}
+
+      assert native ==
+               Map.new(footer["source_by_currency"], &{&1["currency_code"], &1["amount_micros"]})
+
+      assert count() == before
+    end
+  end
+
   test "pagination binds the complete membership to one reference", %{token: t} do
     Fixtures.requests("find_company_abv", t)
     p = Fixtures.requests("confirm_booking", t).success

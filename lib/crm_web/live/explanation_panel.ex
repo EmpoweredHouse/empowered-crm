@@ -8,6 +8,36 @@ defmodule CrmWeb.ExplanationPanel do
   alias Crm.Explanations.{Access, Reference}
   alias CrmWeb.ContractCall, as: Call
 
+  @spec column(map()) :: map()
+  def column(m) do
+    %{
+      action: action(:company, m.definition),
+      surfaces: m.definition.surfaces,
+      effective: m.effective_date,
+      enabled: m.enabled
+    }
+  end
+
+  @spec linked(map(), list(), map() | nil, atom()) :: list()
+  def linked(_, _, nil, _), do: []
+  def linked(_, [], _, _), do: []
+
+  def linked(actor, fields, %{workspace_view_id: view, revision: revision}, surface) do
+    for %{now: now} <- [Reference.runtime()],
+        %{field_id: "metric:" <> metric, name: name, explanation: column} <- fields,
+        column.enabled,
+        column.action != nil,
+        column.effective != nil,
+        not Date.after?(column.effective, DateTime.to_date(now)),
+        to_string(surface) in column.surfaces,
+        Access.allowed?(actor, column.action, %{view_id: view}),
+        do: %{name: name, metric: metric, scope: {surface, view, revision, metric}}
+  end
+
+  @spec opportunity_preview?(map()) :: boolean()
+  def opportunity_preview?(actor),
+    do: permitted?(actor, :opportunity, :detail) and Reference.runtime() != nil
+
   @impl true
   def update(%{tick: generation}, socket) do
     if socket.assigns.generation == generation do
@@ -34,8 +64,16 @@ defmodule CrmWeb.ExplanationPanel do
         &(Map.has_key?(assigns, &1) and socket.assigns[&1] != assigns[&1])
       )
 
+    launch = assigns[:launch] && assigns.launch != socket.assigns[:launch]
     socket = assign(socket, assigns)
-    {:ok, read(if(changed, do: reset(socket, 1), else: socket), :check)}
+    socket = if changed || launch, do: reset(socket, 1), else: socket
+
+    if launch do
+      {:table, _, _, metric} = assigns.scope
+      {:ok, socket |> read({"open", %{"metric" => metric}}) |> focus()}
+    else
+      {:ok, read(socket, :check)}
+    end
   end
 
   defp schedule(id, generation),
@@ -58,8 +96,20 @@ defmodule CrmWeb.ExplanationPanel do
   @impl true
   def handle_event(event, params, socket) do
     socket = read(socket, {event, params})
-    focus = if socket.assigns.selected, do: "-status", else: "-title"
-    {:noreply, push_event(socket, "focus-" <> socket.assigns.id, %{suffix: focus})}
+    {:noreply, focus(socket)}
+  end
+
+  defp focus(socket) do
+    a = socket.assigns
+
+    target =
+      cond do
+        a.selected -> a.id <> "-status"
+        a[:return_to] -> a.return_to
+        true -> a.id <> "-title"
+      end
+
+    push_event(socket, "focus-" <> a.id, %{target: target})
   end
 
   defp read(socket, action) do
@@ -67,9 +117,12 @@ defmodule CrmWeb.ExplanationPanel do
 
     with {:ok, %{subject: subject} = actor} when subject == a.subject <- Call.actor(a.session),
          %{now: now} <- Reference.runtime() do
-      Crm.ReadModels.consistent(fn ->
-        socket |> navigate(action) |> catalogue(actor, now) |> select_result(actor, action)
-      end)
+      checked =
+        Crm.ReadModels.consistent(fn ->
+          socket |> navigate(action) |> catalogue(actor, now) |> select_result(actor, action)
+        end)
+
+      if Call.actor(a.session) == {:ok, actor}, do: checked, else: reset(socket, 1)
     else
       _ -> reset(socket, 1)
     end
@@ -224,9 +277,21 @@ defmodule CrmWeb.ExplanationPanel do
       class="min-w-0 text-sm [overflow-wrap:anywhere]"
       phx-hook=".Calculation"
     >
-      <div :if={@choices != [] or @more or @page > 1} class="space-y-3 border-t px-2 py-4">
-        <h3 id={@id <> "-title"} tabindex="-1" class="font-semibold">Calculations</h3>
-        <div :for={choice <- @choices} class="flex flex-wrap items-center justify-between gap-2">
+      <p :if={assigns[:preview] && @choices == [] && !@more && @page == 1} role="status">
+        No calculations available.
+      </p>
+      <div
+        :if={(@choices != [] or @more or @page > 1) and (!assigns[:launch] or @selected != nil)}
+        class="space-y-3 border-t px-2 py-4"
+      >
+        <h3 id={@id <> "-title"} tabindex="-1" class="font-semibold">
+          {assigns[:heading] || "Calculations"}
+        </h3>
+        <div
+          :for={choice <- @choices}
+          :if={!assigns[:launch]}
+          class="flex flex-wrap items-center justify-between gap-2"
+        >
           <span>{choice.name}</span>
           <button
             type="button"
@@ -299,11 +364,11 @@ defmodule CrmWeb.ExplanationPanel do
       <script :type={Phoenix.LiveView.ColocatedHook} name=".Calculation">
         export default {
           mounted() {
-            this.handleEvent("focus-" + this.el.id, ({suffix}) => {
+            this.handleEvent("focus-" + this.el.id, ({target}) => {
               this.el.querySelector("form")?.reset()
               const copy = document.getElementById(this.el.id + "-copy")
               if (copy) { copy.focus(); copy.select() }
-              else document.getElementById(this.el.id + suffix)?.focus()
+              else document.getElementById(target)?.focus()
             })
           },
           disconnected() { this.el.hidden = true; this.el.querySelector("form")?.reset() },

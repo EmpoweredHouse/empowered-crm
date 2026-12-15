@@ -93,6 +93,33 @@ and recovery. Run `mix test integration/explanation_browser_test.exs` alone
 after building assets with Playwright and Chromium available for the keyboard,
 layout and reconnect checks.
 
+### Checking a result in a directory
+
+In a shared Companies table, choose **Explain** in the row actions. The
+calculation opens above the table. Closing it returns focus to the same
+action. Opening the company name instead shows a preview. A shared preview
+offers only columns eligible for both table and detail. A table reference
+does not work in a preview, or on a direct record page. In Opportunities,
+**Preview calculations** opens the record’s detail calculations without
+leaving the list.
+
+If a metric becomes unavailable, the shared view pauses. The author can
+open Companies afresh, review the replacement columns and filters, and
+confirm **Replace with current view**. Readers must reopen the new revision.
+Removing an explanation grant alone leaves separately authorized cells and
+totals intact.
+
+The [Companies table](../lib/crm_web/live/companies_live.ex) binds each
+action to a displayed row and the verified shared columns. Keep this action
+separate from row navigation and selection when changing the table renderer.
+[Directory refresh](../lib/crm_web/live/directory_list.ex) clears a selection
+when the row leaves the page or the summary changes. Calculation references
+stay in the panel, outside cell data, traversal and summary identity. Formula
+results are available only on demand. They add no sort, filter, grouping
+or total. The [reconciliation example](../test/crm_web/explanations_test.exs)
+checks the native currencies and known subtotal across two pages before and
+after a local rate import.
+
 ### Operating the reference keys
 
 Issuance and replay are off by default. Before enabling them, verify that

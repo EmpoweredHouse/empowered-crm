@@ -66,7 +66,14 @@ defmodule CrmWeb.OpportunitiesLive do
       |> Records.search(q, &[&1.name, socket.assigns.companies[&1.company_id]])
       |> Records.sort(key(sort, socket.assigns.companies), dir)
 
-    socket |> assign(:count, length(rows)) |> stream(:opportunities, rows, reset: true)
+    previews =
+      if not trash and CrmWeb.ExplanationPanel.opportunity_preview?(socket.assigns.actor),
+        do: MapSet.new(rows, & &1.opportunity_id),
+        else: MapSet.new()
+
+    socket
+    |> assign(count: length(rows), previews: previews, preview: nil)
+    |> stream(:opportunities, rows, reset: true)
   end
 
   defp key("name", _), do: & &1.name
@@ -82,6 +89,25 @@ defmodule CrmWeb.OpportunitiesLive do
   defp key("added", _), do: & &1.added_at
 
   @impl true
+  def handle_event("preview", %{"id" => id}, socket) do
+    a = socket.assigns
+
+    preview =
+      with true <- MapSet.member?(a.previews, id),
+           {:ok, actor} when actor == a.actor <- ContractCall.actor(socket),
+           true <- CrmWeb.ExplanationPanel.opportunity_preview?(actor),
+           %{deleted_at: nil} = row <-
+             ContractCall.row(actor, "crm.find_opportunity", %{opportunity_id: id}) do
+        %{id: id, name: Records.name(row.name, "Unnamed opportunity")}
+      else
+        _ -> nil
+      end
+
+    {:noreply, assign(socket, preview: preview)}
+  end
+
+  def handle_event("dismiss-preview", _, socket), do: {:noreply, assign(socket, preview: nil)}
+
   def handle_event("search", %{"q" => q}, socket),
     do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
 
@@ -331,6 +357,39 @@ defmodule CrmWeb.OpportunitiesLive do
         {if(@trash, do: "The trash is empty.", else: "No opportunities match.")}
       </.empty>
 
+      <aside
+        :if={@preview}
+        aria-label="Opportunity calculation preview"
+        phx-remove={JS.focus(to: "#preview-#{@preview.id}")}
+        class="min-w-0 rounded-lg border p-3"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            tabindex="-1"
+            id="preview-heading"
+            phx-mounted={JS.focus()}
+            class="font-semibold break-all"
+          >
+            {@preview.name}
+          </h2>
+          <button
+            type="button"
+            class="btn btn-sm"
+            id="dismiss-preview"
+            phx-click="dismiss-preview"
+          >Close preview</button>
+        </div>
+        <.live_component
+          module={CrmWeb.ExplanationPanel}
+          id="opportunity-preview"
+          preview={true}
+          session={@session}
+          subject={@actor.subject}
+          record={{:opportunity, @preview.id}}
+          scope={:detail}
+        />
+      </aside>
+
       <.table
         :if={@count > 0}
         id="opportunities"
@@ -360,6 +419,15 @@ defmodule CrmWeb.OpportunitiesLive do
           </span>
         </:col>
         <:action :let={{_id, o}}>
+          <button
+            :if={MapSet.member?(@previews, o.opportunity_id)}
+            type="button"
+            id={"preview-#{o.opportunity_id}"}
+            class="btn btn-sm"
+            phx-click="preview"
+            phx-value-id={o.opportunity_id}
+            aria-label={"Preview calculations for #{Records.name(o.name, "Unnamed opportunity")}"}
+          >Preview calculations</button>
           <.button
             :if={@trash && ContractCall.can?(@actor, "crm.restore_opportunity")}
             id={"restore-#{o.opportunity_id}"}

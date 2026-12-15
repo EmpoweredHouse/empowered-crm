@@ -62,6 +62,65 @@ async function check(browser, width) {
   assert.equal(await page.locator("#calculations-result").count(),0)
   await button(/Explain/).click()
   await page.locator("#calculations-status:focus").waitFor()
+  step = width + " shared table"
+  const company = process.argv[3], metric = process.argv[4]
+  await page.goto(base + "/companies")
+  await page.locator(".phx-connected #workspace-menu").click()
+  await page.locator("[phx-click='workspace:open']").click()
+  const trigger = page.locator(`#explain-${company}-${metric}`)
+  await trigger.focus()
+  await page.keyboard.press("Enter")
+  const table = page.locator("#table-calculations")
+  step = width + " table focus"
+  await page.locator("#table-calculations-status:focus").waitFor()
+  await table.getByText("80000 PLN",{exact:true}).first().waitFor()
+  assert.equal(await page.locator("#company-preview").count(),0)
+  const fits = el => el.scrollWidth <= el.clientWidth && el.clientWidth > 0 &&
+    el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0
+  step = width + " table layout"
+  assert(await table.evaluate(fits))
+  await table.getByRole("button",{name:"Show reference"}).click()
+  const linked = await page.locator("#table-calculations-copy:focus").inputValue()
+  await table.getByRole("button",{name:"Close"}).press("Enter")
+  step = width + " table return"
+  await page.locator(`#explain-${company}-${metric}:focus`).waitFor()
+  step = width + " linked preview"
+  await page.locator(`#company-${company} a`).press("Enter")
+  const preview = page.locator("#company-preview")
+  await preview.getByRole("button",{name:/Explain/}).press("Enter")
+  await page.locator(`#preview-${metric}-status:focus`).waitFor()
+  await preview.getByText("80000 PLN",{exact:true}).first().waitFor()
+  step = width + " preview layout"
+  assert(await preview.locator(`#preview-${metric}`).evaluate(fits))
+  step = width + " preview refuses table reference"
+  const replay = preview.locator("input[name=reference]")
+  await replay.fill(linked)
+  await replay.press("Enter")
+  await preview.getByRole("alert").waitFor()
+  assert(!page.url().includes(linked))
+  assert.equal(await preview.locator(`#preview-${metric}-result`).count(),0)
+  await preview.getByRole("button",{name:"Current result"}).click()
+  await preview.getByText("80000 PLN",{exact:true}).first().waitFor()
+  await page.locator("#preview-close").press("Enter")
+  await preview.waitFor({state:"detached"})
+  step = width + " opportunity preview"
+  await page.goto(base + "/opportunities")
+  const opportunity = "#preview-" + process.argv[5]
+  await page.locator(".phx-connected " + opportunity).press("Enter")
+  step = width + " opportunity heading"
+  await page.locator("#preview-heading:focus").waitFor()
+  const details = page.locator("#opportunity-preview")
+  await details.getByRole("button",{name:/Explain/}).press("Enter")
+  step = width + " opportunity result"
+  await page.locator("#opportunity-preview-status:focus").waitFor()
+  step = width + " opportunity value"
+  await details.getByText("0.5 ratio",{exact:true}).first().waitFor()
+  assert(await details.evaluate(fits))
+  step = width + " opportunity close"
+  await page.locator("#dismiss-preview").press("Enter")
+  await details.waitFor({state:"detached"})
+  step = width + " opportunity return"
+  await page.locator(opportunity + ":focus").waitFor()
   await page.close()
 }
 
