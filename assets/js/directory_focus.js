@@ -5,9 +5,41 @@ const rowLink = (kind, id) => document.getElementById("open-" + kind + "-" + id)
 
 export default {
   mounted() {
+    // A row patch can receive a server replacement before its reply. Overlapping
+    // it with a close lets LiveView replay the older close after the new preview.
+    // Keep only the latest activation, never a detached node or an old href.
+    this.cancel = () => {
+      this.patch = this.queued = undefined
+    }
+    this.start = ({detail}) => {
+      if (detail.kind === "redirect" || detail.kind === "error") this.cancel()
+      if (detail.kind !== "patch") return
+      this.cancel()
+      const url = new URL(detail.to, location.href)
+      if (url.pathname === location.pathname) this.patch = detail
+    }
+    this.finish = ({detail}) => {
+      // LiveView shares the same detail object between start and stop. Even a
+      // superseded request emits stop, and a replacement can add view and focus.
+      if (detail !== this.patch) return
+      const queued = this.queued
+      this.cancel()
+      if (!queued || !this.el.isConnected || !this.el.closest(".phx-connected")) return
+      const url = new URL(detail.to, location.href)
+      const selected = url.searchParams.get("preview")
+      const current = new URL(location.href)
+      if (url.pathname !== current.pathname || selected !== current.searchParams.get("preview") ||
+          selected !== (this.el.dataset.selected || null)) return
+      const link = document.getElementById(queued)
+      if (this.el.contains(link)) link.click()
+    }
+    window.addEventListener("phx:page-loading-start", this.start)
+    window.addEventListener("phx:page-loading-stop", this.finish)
+    window.addEventListener("popstate", this.cancel)
+    const name = "a[id^='open-" + this.el.dataset.kind + "-']"
     const separateTab = event =>
       (event.metaKey || event.ctrlKey || event.shiftKey || event.button === 1) &&
-      event.target.closest("td[phx-click] a[id^='open-" + this.el.dataset.kind + "-']")
+      event.target.closest("td[phx-click] " + name)
     this.keepFocus = event => {
       if (separateTab(event)) event.preventDefault()
     }
@@ -15,7 +47,18 @@ export default {
       // Leave navigation to the anchor without also running the cell's LiveView patch.
       if (separateTab(event)) return event.stopPropagation()
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-      const {kind, return: back} = this.el.dataset
+      const {return: back} = this.el.dataset
+      const cell = event.target.closest("td[phx-click]")
+      const row = event.target.closest(name) ||
+        (cell && !event.target.closest("a, button, input") &&
+          cell.closest("tr")?.querySelector(name))
+      const activation = row || event.target.closest("#preview-close")
+      if (activation && this.patch) {
+        event.preventDefault()
+        event.stopPropagation()
+        this.queued = activation.id
+        return
+      }
       if (back && event.target.closest("#preview-open")) {
         const y = this.scroll ?? window.scrollY
         try { sessionStorage.setItem(scrollKey(back), String(y)) } catch {}
@@ -24,8 +67,7 @@ export default {
         history.replaceState({...history.state, directoryY: y}, "", back)
       } else if (event.target.closest("#directory-previous, #directory-next")) {
         this.opener = true
-      } else if (event.target.closest("a, td[phx-click]") &&
-                 event.target.closest("tr, article")?.querySelector("a[id^='open-" + kind + "-']")) {
+      } else if (row) {
         this.opener = true
         this.scroll = window.scrollY
       }
@@ -51,7 +93,7 @@ export default {
     const active = document.activeElement
     // LiveView restores history scroll on its first animation frame.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (!this.el.isConnected || selected !== this.selected || focus !== this.focus ||
+      if (this.patch || !this.el.isConnected || selected !== this.selected || focus !== this.focus ||
           (document.activeElement !== active && document.activeElement !== document.body)) return
       if (selected) {
         this.el.querySelector("#preview-close")?.focus()
@@ -78,7 +120,14 @@ export default {
       }
     }))
   },
+  disconnected() {
+    this.cancel()
+  },
   destroyed() {
+    this.cancel()
+    window.removeEventListener("phx:page-loading-start", this.start)
+    window.removeEventListener("phx:page-loading-stop", this.finish)
+    window.removeEventListener("popstate", this.cancel)
     this.el.removeEventListener("mousedown", this.keepFocus, true)
     this.el.removeEventListener("click", this.remember, true)
     this.el.removeEventListener("keydown", this.escape)

@@ -525,6 +525,12 @@ calendar or local table grouping. A row click binds the position before the
 list refreshes. Direct records and previews opened without a row position
 have no neighbors, even when the record happens to be visible.
 
+If another row is activated while a preview patch is pending, the directory
+keeps only the latest choice. It follows the current link for that row once
+the matching patch finishes and the URL and panel agree. Back, Forward,
+a superseding navigation, disconnect or removal of the row cancels the choice.
+This keeps a delayed close from removing the newly opened panel.
+
 When a preview leaves its page, the list replaces the preview history entry
 with a return to the same results. Reload, Retry and reconnect resolve that
 position again. An expired position still pauses the list. An independent

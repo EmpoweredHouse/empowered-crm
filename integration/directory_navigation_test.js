@@ -2,6 +2,83 @@ const {chromium} = require("playwright")
 const assert = require("node:assert/strict")
 const base = "http://localhost:" + process.argv[2]
 
+async function checkRapidSwitch(context, directory, kind) {
+  const page = await context.newPage()
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on("pageerror", e => errors.push(e.message))
+  // Deliver replies in order, only after both physical actions have happened.
+  let held
+  await page.routeWebSocket("**/live/websocket*", socket => {
+    const server = socket.connectToServer()
+    server.onMessage(message => held ? held.push(() => socket.send(message)) : socket.send(message))
+  })
+  const overlap = async actions => {
+    held = []
+    await actions()
+    const replies = held
+    held = null
+    replies.forEach(send => send())
+  }
+  const rows = page.locator("a[id^='open-" + kind + "-']")
+  const close = page.locator("#preview-close")
+  await page.goto(base + "/" + directory)
+  await page.locator(".phx-connected #" + directory).waitFor()
+  const ids = await rows.evaluateAll(links => links.map(a => new URL(a.href).searchParams.get("preview")))
+  const preview = async index => {
+    await page.waitForURL(url => url.searchParams.get("preview") === ids[index])
+    await page.locator(".phx-connected [data-selected='" + ids[index] + "'] #preview-open[href^='/" +
+      directory + "/" + ids[index] + "?']").waitFor()
+    await page.locator("#preview-close:focus").waitFor()
+    assert.deepEqual(errors, [])
+  }
+  await rows.first().press("Enter")
+  await preview(0)
+  await overlap(async () => {
+    await page.keyboard.press("Escape")
+    await rows.nth(1).press("Enter")
+  })
+  await preview(1)
+  await overlap(async () => {
+    await close.click()
+    await rows.nth(2).click()
+  })
+  await preview(2)
+  await overlap(async () => {
+    await close.click()
+    await rows.nth(4).click()
+    await rows.nth(3).locator("xpath=ancestor::td").click({position: {x: 4, y: 8}})
+  })
+  await preview(3)
+  // Back supersedes both the pending close and the queued row.
+  await overlap(async () => {
+    await page.keyboard.press("Escape")
+    await rows.nth(5).press("Enter")
+    await page.goBack()
+  })
+  await preview(2)
+  await page.goForward()
+  await preview(3)
+  await page.reload()
+  await preview(3)
+  await rows.nth(6).click()
+  await preview(6)
+  // Simulate a refreshed list dropping the queued target before the close settles.
+  await overlap(async () => {
+    await close.click()
+    await rows.nth(9).click()
+    await rows.nth(9).evaluate(link => {
+      const id = link.id
+      document.addEventListener("phx:update", () => document.getElementById(id)?.remove(), {once: true})
+    })
+  })
+  await page.waitForURL(url => !url.searchParams.has("preview"))
+  await page.locator("#open-" + kind + "-" + ids[6] + ":focus").waitFor()
+  assert.equal(await page.locator("#preview-open").count(), 0)
+  assert.equal(await page.locator(".phx-error, .phx-client-error, .phx-server-error").count(), 0)
+  await page.close()
+}
+
 async function checkRowLinks(page, kind) {
   const context = page.context()
   const at = s => page.locator(s)
@@ -58,6 +135,7 @@ async function check(browser, width, directory, kind) {
   await page.goto(base + "/" + directory)
   await at(".phx-connected #" + directory).waitFor()
   assert.ok(await at("#page-header").evaluate(el => getComputedStyle(el).display === "flex"))
+  await checkRapidSwitch(context, directory, kind)
   await checkRowLinks(page, kind)
   await at("#directory-sort select[name=dir]").selectOption("desc")
   await at("#directory-sort option[value=desc][selected]").waitFor({state:"attached"})
