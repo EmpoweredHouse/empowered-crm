@@ -244,7 +244,10 @@ defmodule CrmWeb.PeopleLive do
       <div
         id="people-results"
         tabindex="-1"
-        phx-hook=".PersonFocus"
+        phx-hook="DirectoryFocus"
+        data-kind="person"
+        data-focus={@return_focus}
+        data-return={@record_links && @record_links.current.back}
         data-selected={@previewed && @preview_id}
       >
         <div :if={@preview_id && !@previewed} role="status" class="mb-3 text-sm">
@@ -277,7 +280,7 @@ defmodule CrmWeb.PeopleLive do
                     if @previewed && @preview_id == person.person_id, do: "person-preview"
                   }
                   patch={path(Map.put(@params, "preview", person.person_id))}
-                  class="inline-flex hover:underline"
+                  class="inline-flex rounded-sm hover:underline focus:outline-2 focus:outline-offset-2 focus:outline-current"
                 >
                   <.record_name name={Records.person_name(person)} shape={:round} />
                 </.link>
@@ -342,7 +345,13 @@ defmodule CrmWeb.PeopleLive do
             label="Person details"
             name={Records.person_name(@previewed)}
             shape={:round}
-            open={~p"/people/#{@previewed.person_id}"}
+            links={@record_links}
+            base={@base}
+            open={
+              if @record_links,
+                do: @record_links.current.detail,
+                else: ~p"/people/#{@previewed.person_id}"
+            }
             close={path(@params)}
           >
             <:field icon="hero-envelope" label="Email">{email(@previewed)}</:field>
@@ -411,53 +420,6 @@ defmodule CrmWeb.PeopleLive do
           </.preview>
         </div>
       </div>
-      <script :type={Phoenix.LiveView.ColocatedHook} name=".PersonFocus">
-        export default {
-          mounted() {
-            this.remember = event => {
-              const row = event.target.closest("tr, article")
-              const link = row?.querySelector("a[id^='open-person-']")
-              if (link && event.target.closest("a, td[phx-click]")) this.opener = link.id
-            }
-            this.escape = event => {
-              if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented &&
-                  event.target.closest("#person-preview")) {
-                event.preventDefault()
-                this.el.querySelector("#preview-close")?.click()
-              }
-            }
-            this.el.addEventListener("click", this.remember, true)
-            this.el.addEventListener("keydown", this.escape)
-            this.updated()
-          },
-          updated() {
-            const id = this.el.dataset.selected
-            if (id === this.selected) return
-            const previous = this.selected
-            this.selected = id
-            requestAnimationFrame(() => {
-              if (!this.el.isConnected || id !== this.selected) return
-              if (id) {
-                this.el.querySelector("#preview-close")?.focus()
-                if (window.matchMedia("(max-width: 767px)").matches) {
-                  this.el.querySelector("#person-preview")?.scrollIntoView({block: "start"})
-                }
-              } else if (previous) {
-                const link = document.getElementById("open-person-" + previous)
-                const fallback = document.querySelector("#directory-retry, #people-toolbar-search input")
-                const opener = link && link.id === this.opener ? link : null
-                const target = opener || fallback || this.el
-                target.focus()
-                this.opener = null
-              }
-            })
-          },
-          destroyed() {
-            this.el.removeEventListener("click", this.remember, true)
-            this.el.removeEventListener("keydown", this.escape)
-          }
-        }
-      </script>
       <DirectoryComponents.pages
         :if={!@paused}
         controls={@controls}

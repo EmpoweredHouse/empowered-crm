@@ -11,7 +11,25 @@ defmodule CrmWeb.DirectorySnapshots do
 
   @spec put(map(), String.t(), struct()) :: String.t()
   def put(session, subject, controls) do
-    key = binding_key(session, subject, controls.kind)
+    store(session, subject, controls.kind, controls)
+  end
+
+  @spec anchor(map(), map()) :: String.t()
+  def anchor(a, position), do: store(a.session, a.actor.subject, {:anchor, a.kind}, position)
+
+  @spec position(map(), String.t(), String.t()) :: {:ok, map()} | :invalid
+  def position(a, view, ref) do
+    with {:ok, %{view: ^view, revision: revision} = position} <-
+           retrieve(a.session, a.actor.subject, {:anchor, a.kind}, ref),
+         true <- revision == a.saved.revision do
+      {:ok, position}
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp store(session, subject, kind, controls) do
+    key = binding_key(session, subject, kind)
     # Keep decrypted filters out of the long-lived process, including its crash reports.
     token =
       Phoenix.Token.encrypt(CrmWeb.Endpoint, "directory-snapshot", {key, controls},
@@ -23,11 +41,19 @@ defmodule CrmWeb.DirectorySnapshots do
 
   @spec fetch(map(), String.t(), atom(), String.t()) :: {:ok, struct()} | :invalid
   def fetch(session, subject, kind, ref) do
+    with {:ok, c} <- retrieve(session, subject, kind, ref),
+         true <- current?(subject, kind, c.revision) do
+      {:ok, c}
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp retrieve(session, subject, kind, ref) do
     key = binding_key(session, subject, kind)
 
     with {:ok, token} <- GenServer.call(__MODULE__, {:fetch, key, ref}),
-         {:ok, {^key, c}} <- Phoenix.Token.decrypt(CrmWeb.Endpoint, "directory-snapshot", token),
-         true <- current?(subject, kind, c.revision) do
+         {:ok, {^key, c}} <- Phoenix.Token.decrypt(CrmWeb.Endpoint, "directory-snapshot", token) do
       {:ok, c}
     else
       _ -> :invalid

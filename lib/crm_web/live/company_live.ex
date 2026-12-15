@@ -8,12 +8,13 @@ defmodule CrmWeb.CompanyLive do
   use CrmWeb, :live_view
 
   alias CrmWeb.{AccountContext, ContractCall, QualificationPanel}
-  alias CrmWeb.Live.{Records, RecordTabs}
+  alias CrmWeb.Live.{DirectoryRecord, Records, RecordTabs}
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
     socket =
       socket
+      |> DirectoryRecord.attach(:company, id)
       |> assign(:company_id, id)
       |> assign(:editing, false)
       |> QualificationPanel.attach()
@@ -21,7 +22,7 @@ defmodule CrmWeb.CompanyLive do
 
     case socket.assigns.company do
       nil ->
-        {:ok, socket |> put_flash(:error, "No such company") |> push_navigate(to: ~p"/companies")}
+        {:ok, socket |> put_flash(:error, "No such company")}
 
       company ->
         {:ok,
@@ -31,6 +32,9 @@ defmodule CrmWeb.CompanyLive do
     end
   end
 
+  @impl true
+  def handle_params(_, uri, socket), do: {:noreply, DirectoryRecord.open(socket, uri)}
+
   defp load(socket) do
     id = socket.assigns.company_id
 
@@ -39,17 +43,22 @@ defmodule CrmWeb.CompanyLive do
     |> assign(:account_message, nil)
     |> assign(:company, ContractCall.row(socket, "crm.find_company", %{company_id: id}))
     |> QualificationPanel.refresh()
-    |> assign(:people, ContractCall.rows(socket, "crm.list_people", %{company_id: id}))
+    |> assign(:people, DirectoryRecord.related(socket, "crm.list_people", %{company_id: id}))
     |> assign(
       :opportunities,
-      ContractCall.rows(socket, "crm.list_opportunities", %{company_id: id})
+      DirectoryRecord.related(socket, "crm.list_opportunities", %{company_id: id})
     )
   end
 
   @impl true
   def handle_event(event, params, socket)
-      when event in ~w(reload-qualification draft-qualification save-qualification),
-      do: {:noreply, QualificationPanel.handle(socket, event, params)}
+      when event in ~w(reload-qualification draft-qualification save-qualification) do
+    updated = QualificationPanel.handle(socket, event, params)
+
+    if event == "draft-qualification",
+      do: {:noreply, updated},
+      else: {:noreply, DirectoryRecord.refresh(updated)}
+  end
 
   def handle_event(event, params, socket)
       when event in ~w(save-account draft-account reload-account) do
@@ -77,7 +86,11 @@ defmodule CrmWeb.CompanyLive do
     case ContractCall.command(socket, "crm.edit_company", input) do
       {:ok, _receipt} ->
         {:noreply,
-         socket |> put_flash(:info, "Company changed") |> assign(:editing, false) |> load()}
+         socket
+         |> put_flash(:info, "Company changed")
+         |> assign(:editing, false)
+         |> load()
+         |> DirectoryRecord.refresh()}
 
       {:error, message} ->
         {:noreply,
@@ -122,7 +135,7 @@ defmodule CrmWeb.CompanyLive do
         {:noreply,
          socket
          |> put_flash(:info, "Company deleted for good")
-         |> push_navigate(to: ~p"/companies?trash=true")}
+         |> DirectoryRecord.destroyed()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -132,7 +145,12 @@ defmodule CrmWeb.CompanyLive do
   defp command(socket, name, input, done) do
     case ContractCall.command(socket, name, input) do
       {:ok, _receipt} ->
-        {:noreply, socket |> put_flash(:info, done) |> load() |> RecordTabs.load()}
+        {:noreply,
+         socket
+         |> put_flash(:info, done)
+         |> load()
+         |> RecordTabs.load()
+         |> DirectoryRecord.refresh()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -165,6 +183,8 @@ defmodule CrmWeb.CompanyLive do
   end
 
   @impl true
+  def render(%{record_denied: true} = assigns), do: DirectoryRecord.denied(assigns)
+
   def render(assigns) do
     assigns = assign(assigns, :deleted, assigns.company.deleted_at != nil)
 
@@ -176,10 +196,11 @@ defmodule CrmWeb.CompanyLive do
       favorites={@favorites}
       flush
     >
-      <:title back={~p"/companies"} parent="Companies">
+      <:title back={@directory_back} parent="Companies">
         {Records.name(@company.name, "Unnamed company")}
       </:title>
       <:actions>
+        <DirectoryRecord.controls links={@record_links} base={@base} />
         <.favorite_button kind="company" id={@company_id} favorites={@favorite_keys} />
         <.button
           :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_company")}
@@ -300,7 +321,13 @@ defmodule CrmWeb.CompanyLive do
           <QualificationPanel.panel state={@qualification} message={@qualification_message} />
           <AccountContext.panel :if={!@deleted} account={@account} message={@account_message} />
 
-          <.related id="company-people-section" label="People" count={length(@people)}>
+          <p :if={@people == :unavailable} role="status">People unavailable.</p>
+          <.related
+            :if={is_list(@people)}
+            id="company-people-section"
+            label="People"
+            count={length(@people)}
+          >
             <.empty :if={@people == []} id="company-people-empty">Nobody works here yet.</.empty>
             <ul id="company-people" class="flex flex-col">
               <li :for={person <- @people} id={"company-person-#{person.person_id}"}>
@@ -320,7 +347,9 @@ defmodule CrmWeb.CompanyLive do
             </ul>
           </.related>
 
+          <p :if={@opportunities == :unavailable} role="status">Opportunities unavailable.</p>
           <.related
+            :if={is_list(@opportunities)}
             id="company-opportunities-section"
             label="Opportunities"
             count={length(@opportunities)}

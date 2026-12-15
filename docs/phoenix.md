@@ -516,6 +516,73 @@ company controls on a fresh list. If an existing selection depends on lost
 access, the list pauses. Retry reads the same selection with current permissions.
 Reset deliberately returns to the default list. Neither action repeats a command.
 
+### Returning from a record
+
+Enter or a click opens a preview. Escape and Close restore the name link that
+opened it. A preview loaded directly falls back to the search control. Previous
+and Next follow the applied directory order across pages, regardless of board,
+calendar or local table grouping. A row click binds the position before the
+list refreshes. Direct records and previews opened without a row position
+have no neighbors, even when the record happens to be visible.
+
+The server binds only the activated row. The browser pushes its positioned
+URL once, so Back returns to the list and Forward restores the same preview.
+Previous and Next keep keyboard focus while the control remains available.
+A second Enter continues across page breaks. At the first or last result,
+if the focused link disappears, focus moves to the preview navigation region.
+It describes the boundary and ignores Enter. Tab reaches the remaining link
+and Escape closes the preview. The [Chromium regression](../integration/directory_navigation_test.js)
+checks both directions with immediate and delayed replies.
+
+During a row lookup, patch, Back or Forward, the directory keeps the latest
+row, Close or neighbor action. It follows the current link after the matching
+reply updates the panel. A neighbor step uses the newly displayed record.
+An immediate switch via Close replaces the intermediate closed entry, so Back
+returns to the previous preview. A new history traversal or directory change,
+a disconnect or removal of the target cancels a queued action.
+
+When a preview leaves its page, the list replaces the preview history entry
+with a return to the same results. Reload, Retry and reconnect resolve that
+position again. An expired position still pauses the list. An independent
+preview keeps its own record lookup even outside the filter.
+
+On a full record, every interaction checks the actor, record access, position,
+view revision and permitted fields. Editing a draft leaves the neighbor links
+in place only while those checks pass. Opening a destination, saving a change,
+retrying or receiving the periodic refresh resolves the results again.
+
+A change to just the Companies or People paging grants keeps the open form
+if the same member can still read the record. The page uses the renewed
+credential for reads and saves. Without paging access it hides the return
+link and neighbors, including on a direct visit. Restoring access only
+restores neighbors after the page validates the view and position again.
+A different identity, changed scopes or any other grant change closes
+access to the open record.
+
+A modified or middle click on a table name follows the native link in a
+separate tab without activating the cell underneath it. The original tab
+keeps its preview, focus, selection and grouping.
+
+[DirectoryNavigation](../lib/crm_web/directory_navigation.ex) pairs a
+[temporary view](#temporary-links) with a separate encrypted position bound to
+that view, session, member, directory, revision and record ID. The position
+holds the page, offset and adjacent IDs. Each destination checks its own
+record access and resolves the list again. A lost reference or changed view
+offers Retry and explicit reopening. Retry only reads. Local grouping,
+selection, drafts and explanations stay out of both references.
+
+The breadcrumb and browser Back from the full record return to the results.
+After a change to totals the table first recalculates on page one. A deliberate
+return then checks the original page and at most one page on each side under
+the new totals. Focus follows the record ID, then the next surviving match,
+then the preceding match or the list heading. A record moved farther away
+than that window uses the same fallback. The browser remembers the scroll
+offset under an opaque reference and brings the focused link into view.
+
+Run [the signed-in navigation check](../integration/directory_navigation_browser_test.exs)
+with built assets and Playwright Chromium available to Node. Set
+`DIRECTORY_SHOTS` to an existing private directory for synthetic screenshots.
+
 ### Companies table
 
 **Group by** offers one visible field at a time. Grouping starts on page one

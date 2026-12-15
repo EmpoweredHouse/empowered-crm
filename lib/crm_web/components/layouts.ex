@@ -279,7 +279,9 @@ defmodule CrmWeb.Layouts do
                 {render_slot(title)}
               </h1>
             </nav>
-            <h1 :if={!title[:back]} class="text-[16px] font-medium">{render_slot(title)}</h1>
+            <h1 :if={!title[:back]} tabindex="-1" class="text-[16px] font-medium">
+              {render_slot(title)}
+            </h1>
             <span :if={title[:count]} id="page-count" class="tabular-nums text-fg-tertiary">
               {title.count}
             </span>

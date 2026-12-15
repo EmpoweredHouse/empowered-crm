@@ -127,6 +127,25 @@ defmodule CrmWeb.CompanyRefreshTest do
 
   for page <- [1, 2] do
     @page page
+    test "first preview and neighbor survive a changed booking cut on page #{@page}", %{
+      conn: conn
+    } do
+      member = signed_in(conn)
+      f = Crm.DeclarationFixtures.requests("find_company_abv", CrmWeb.ApiCase.member("seller"))
+      {view, _} = open(member, f.expected["metric_id"])
+      if @page == 1, do: view |> element("[phx-click='directory:previous']") |> render_click()
+      [first, second | _] = state(view).rows
+      change_currency()
+      view |> element("#open-company-#{first.company_id}") |> render_click()
+      assert has_element?(view, "#company-preview")
+      assert state(view).controls.page == @page
+      send(view.pid, :directory_access)
+      view |> element("#directory-next") |> render_click()
+      assert state(view).preview_id == second.company_id
+      assert state(view).controls.page == @page
+      refute Crm.Bookings.Abv.stale?(state(view).actor, state(view).booking_cut)
+    end
+
     test "first grouping after an ABV change on page #{@page} starts a fresh traversal", %{
       conn: conn
     } do
