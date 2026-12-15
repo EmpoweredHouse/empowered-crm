@@ -240,3 +240,11 @@ if config_env() == :prod and System.get_env("FORMULA_DRAFTING_ENABLED") == "true
     enabled: true,
     key: System.get_env("FORMULA_DRAFTING_KEY")
 end
+
+if config_env() == :prod do
+  config :crm, :explanation_keys,
+    installation: System.get_env("CRM_EXPLANATION_INSTALLATION"),
+    issuer: System.get_env("CRM_EXPLANATION_ISSUER"),
+    keys: System.get_env("CRM_EXPLANATION_KEYS"),
+    redacted: System.get_env("CRM_EXPLANATION_LOGS_REDACTED") == "true"
+end

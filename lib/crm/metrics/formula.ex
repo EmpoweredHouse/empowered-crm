@@ -33,6 +33,40 @@ defmodule Crm.Metrics.Formula do
     end
   end
 
+  @doc "Explain only the operations executed by the bounded v1 interpreter."
+  @spec explain(map(), map(), struct(), boolean()) :: tuple() | atom()
+  def explain(pinned, current, actor, replay?) do
+    permitted =
+      if replay?,
+        do: Snapshot.historical?(pinned, current, actor),
+        else: Snapshot.authorized?(pinned, current, actor)
+
+    with true <- permitted, {:ok, tree} <- compile_expression(pinned) do
+      {value, steps} = trace(tree, Jason.decode!(pinned.expression)["root"], [])
+      {Quantity.finish(pinned.unit, value), Enum.reverse(steps)}
+    end
+  end
+
+  defp trace({:if, test, a, b}, %{"args" => [condition, yes, no]}, acc) do
+    {choice, steps} = trace(test, condition, acc)
+    select_branch(choice, a, b, yes, no, [%{op: "if", condition: choice} | steps])
+  end
+
+  defp trace({op, x, y}, %{"args" => [left, right]}, acc) do
+    {a, first} = trace(x, left, acc)
+    {b, second} = trace(y, right, first)
+    result = Quantity.calculate(op, a, b)
+    {result, [%{op: op, left: exact(a), right: exact(b), result: exact(result)} | second]}
+  end
+
+  defp trace(value, %{"ref" => ref}, acc), do: {value, [%{ref: ref} | acc]}
+  defp trace(value, node, acc), do: {value, [Map.take(node, ["unit", "value"]) | acc]}
+  defp select_branch(true, a, _, yes, _, steps), do: trace(a, yes, steps)
+  defp select_branch(false, _, b, _, no, steps), do: trace(b, no, steps)
+  defp select_branch(other, _, _, _, _, steps), do: {other, steps}
+  defp exact({n, d}), do: %{numerator: to_string(n), denominator: to_string(d)}
+  defp exact(other), do: other
+
   defp prepare(pinned, current, actor) do
     if Snapshot.authorized?(pinned, current, actor) do
       compile_expression(pinned)

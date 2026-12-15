@@ -207,6 +207,66 @@ defmodule Crm.CustomValues.Store do
 
   defp consistent?(_, _, _), do: false
 
+  @doc "Match the selected event revision to its sealed row and both live lifecycle markers."
+  @spec evidence(atom(), binary(), binary(), map(), boolean()) :: map()
+  def evidence(kind, id, field, record, current?) do
+    true = ready?(kind)
+    h = table(kind, :history)
+    t = table(kind, :current)
+
+    for source <- [t, h] do
+      [%{revision: 0, status: "active", lifecycle_revision: n, sealed: nil, field_version: nil}] =
+        repo().all(rows(source, [id], ""), @opts)
+
+      true = n == record.current
+    end
+
+    events =
+      Enum.filter(
+        record.events,
+        &(&1.payload["field_id"] == field and
+            String.ends_with?(&1.type, [".custom_value_set", ".custom_value_cleared"]))
+      )
+
+    true = Enum.with_index(events, 1) |> Enum.all?(fn {e, n} -> e.payload["revision"] == n end)
+    version = length(events)
+    query = from r in rows(h, [id], field), where: r.revision <= ^version, order_by: r.revision
+    history = repo().all(query, @opts)
+    true = length(history) == version
+
+    true =
+      Enum.zip(history, events)
+      |> Enum.all?(fn {r, e} ->
+        e.payload["subject_id"] == id and
+          Enum.all?(
+            [:revision, :field_version, :lifecycle_revision],
+            &(r[&1] == e.payload[to_string(&1)])
+          ) and
+          r.status == if(String.ends_with?(e.type, "_set"), do: "set", else: "cleared")
+      end)
+
+    selected = List.last(history)
+
+    if current? do
+      now = repo().one(rows(t, [id], field), @opts)
+      true = consistent?(kind, now, selected) and readable?(kind, id, field, now)
+    end
+
+    selected_value(h, kind, selected, List.last(events))
+  end
+
+  defp selected_value(_, _, nil, nil),
+    do: %{revision: 0, field_version: nil, lifecycle_revision: nil, value: :never, at: nil}
+
+  defp selected_value(h, kind, r, e) do
+    {:ok, raw} = open(h, kind, r)
+    true = raw == Map.get(EhosContract.Consumer.decode!(e), :value_json)
+
+    Map.take(r, [:revision, :field_version, :lifecycle_revision])
+    |> Map.put(:value, raw || :cleared)
+    |> Map.put(:at, e.occurred_at)
+  end
+
   @spec read(atom(), atom(), struct(), struct(), module()) :: list()
   def read(kind, mode, p, actor, module) do
     input = Map.new(Map.from_struct(p), fn {k, v} -> {to_string(k), v} end)

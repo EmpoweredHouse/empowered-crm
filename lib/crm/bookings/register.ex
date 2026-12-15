@@ -79,6 +79,65 @@ defmodule Crm.Bookings.Register do
 
   def evidence(_), do: nil
 
+  @doc "Check registered revisions against the complete ordered booking prefix before selecting owners."
+  @spec at(integer(), binary()) :: list()
+  def at(pos, company) do
+    events =
+      Repo.all(
+        from(e in Event,
+          where:
+            e.contract == "crm.bookings" and not is_nil(e.payload["booking_id"]) and
+              e.position <= ^pos,
+          order_by: e.position,
+          select:
+            {e.position, e.stream_version, fragment("? - 'evidence_json'", e.payload),
+             e.stream_id}
+        ),
+        @opts
+      )
+
+    fields = [:position, :subject_id | @fields]
+
+    rows =
+      Repo.all(
+        from(r in @table,
+          where: r.position <= ^pos,
+          order_by: r.position,
+          select: map(r, ^fields)
+        ),
+        @opts
+      )
+
+    true = length(events) == length(rows)
+
+    positions =
+      Enum.zip(events, rows)
+      |> Enum.reduce(%{}, fn {{p, n, data, key}, r}, acc ->
+        id = r.booking_id
+
+        true =
+          key == EhosContract.Key.stream(:booking, [id]) and
+            n == Map.get(acc, id, %{revision: 0}).revision + 1
+
+        ^r = reconcile(r, {p, n, data})
+        Map.put(acc, id, r)
+      end)
+      |> Map.values()
+      |> Enum.filter(&(&1.company_id == company))
+      |> Enum.map(& &1.position)
+
+    columns = [:sealed | fields]
+
+    Repo.all(
+      from(r in @table,
+        where: r.position in ^positions,
+        order_by: r.booking_id,
+        select: map(r, ^columns)
+      ),
+      @opts
+    )
+  end
+
   @spec head(binary()) :: map() | nil
   def head(id) do
     row =

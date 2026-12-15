@@ -8,6 +8,7 @@ defmodule CrmWeb.WorkspaceViewAccess do
   alias Crm.WorkspaceViews.Definition
   @qualifications Crm.Companies.Qualifications.writes()
   @booking_writes Crm.Bookings.writes()
+  @explanations Crm.Explanations.Access.actions()
   @booking_reads Crm.Bookings.reads()
   @values Crm.CustomValues.actions()
   @behaviour Plug
@@ -16,6 +17,12 @@ defmodule CrmWeb.WorkspaceViewAccess do
   @impl true
   def call(%{method: "GET", path_info: [api, queries, action]} = conn, _) do
     case Enum.map([api, queries, action], &URI.decode/1) do
+      ["api", "queries", name] when name in @explanations ->
+        conn
+        |> put_resp_header("cache-control", "private, no-store")
+        |> EhosContract.Auth.Plug.call([])
+        |> explanation_access(name)
+
       ["api", "queries", "crm.list_company_qualifications"]
       when conn.private.ambiguous_workspace_params ->
         %{conn | query_params: Map.put(conn.query_params, "record_ids", "invalid")}
@@ -64,6 +71,38 @@ defmodule CrmWeb.WorkspaceViewAccess do
   end
 
   def call(conn, _), do: conn
+
+  defp explanation_access(%{halted: true} = conn, _), do: conn
+
+  defp explanation_access(conn, name) do
+    p = conn.query_params
+
+    keys =
+      case name do
+        "crm.explain_company_abv" -> ~w(company_id surface view_id reference cursor)
+        "crm.explain_company_metric" -> ~w(company_id metric_id surface view_id reference)
+        _ -> ~w(opportunity_id metric_id surface reference)
+      end
+
+    cond do
+      not Crm.Authorizer.direct?(conn.assigns.ehos_contract_actor, name) ->
+        # EHOS records the action refusal before it decodes parameters.
+        conn
+
+      not Crm.Explanations.Access.allowed?(conn.assigns.ehos_contract_actor, name, %{
+        reference: p["reference"],
+        view_id: p["view_id"]
+      }) ->
+        deny(conn)
+
+      conn.private[:ambiguous_workspace_params] or
+          not Enum.all?(p, fn {k, v} -> k in keys and is_binary(v) and v != "" end) ->
+        respond(conn, 422, %{error: "invalid_parameters"})
+
+      true ->
+        conn
+    end
+  end
 
   defp allowed_read_or_write?(actor, "crm.company_directory_totals"),
     do: Crm.Companies.Totals.allowed?(actor)

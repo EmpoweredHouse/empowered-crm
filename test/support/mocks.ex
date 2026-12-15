@@ -1,3 +1,4 @@
+Hammox.defmock(Crm.Explanations.RuntimeMock, for: Crm.Explanations.Runtime)
 Hammox.defmock(CrmWeb.RecordCommandMock, for: CrmWeb.RecordCommand)
 Hammox.defmock(CrmWeb.RecordQueryMock, for: CrmWeb.RecordQuery)
 Hammox.defmock(Crm.Metrics.DraftingMock, for: Crm.Metrics.Drafting)
@@ -19,6 +20,7 @@ defmodule Crm.Mocks do
   def setup_mocks(tags) do
     Hammox.set_mox_from_context(tags)
     Hammox.verify_on_exit!(tags)
+    Hammox.stub_with(Crm.Explanations.RuntimeMock, Crm.Explanations.RuntimeImpl)
     Hammox.stub_with(CrmWeb.RecordCommandMock, CrmWeb.ContractCall)
     Hammox.stub_with(CrmWeb.RecordQueryMock, CrmWeb.RecordQueryImpl)
     :ok

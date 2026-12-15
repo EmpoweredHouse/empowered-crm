@@ -51,3 +51,45 @@ Run the probe with `mix run` and argument `populate` on the migrated parent, the
 migrate the new code and run it with `upgrade` in the same partition. The
 [committed races](../integration/custom_values_race_test.exs) require a separate
 fresh partition beginning with `gro241race`. Both probes retain their databases.
+
+## Replaying a calculation
+
+A formula reads the active reviewed version for one company or opportunity.
+It retains native units. Only confirmed bookings use [reporting conversion](reporting.md).
+A missing contract start makes an annual parameter unavailable. A missing
+or cleared input is unknown when evaluated. Zero is a known value.
+All dependencies need current access, including unselected branches. Replay
+also requires history access for record values. Erasure, a changed view
+revision or an unverifiable source withholds the entire explanation.
+
+Use the signed-in [contract call](../lib/crm_web/contract_call.ex) on every
+open, reconnect and page request. Table and linked preview actions carry
+the shared view ID. Recheck the displayed revision against the current view
+in the same consistent read before showing a result. A cursor travels only
+with its original reference. Each page carries the full result once.
+Clear the display on a refusal or absent row. Keep references out of links,
+saved views, logs, traces and persistent browser state.
+
+### Operating the reference keys
+
+Issuance and replay are off by default. Before enabling them, verify that
+the entire HTTP path suppresses raw query strings, request parameters and
+response bodies, including failed requests. Set `CRM_EXPLANATION_LOGS_REDACTED`
+to `true` only after that check. Provision identical settings on every node
+through the release environment. Use a unique stable
+`CRM_EXPLANATION_INSTALLATION` per installation and a dedicated
+`CRM_EXPLANATION_KEYS` secret containing comma-separated
+`id:base64` pairs. Each ID uses 1–32 ASCII letters, digits, underscores or
+hyphens. Generate 32 independent random bytes per key. Never reuse IDs,
+session keys or vault material. Set `CRM_EXPLANATION_ISSUER` to one ID.
+
+Roll out the expanded ring first, then switch the issuer across nodes.
+Other keys only decrypt. Retain them and the v1 evaluator for 12 UTC
+calendar months from last issuance. Expiry clamps to the last day of a
+shorter month. To revoke early, remove the key and restart every node,
+draining nodes with stale settings. Old references then fail immediately.
+After recovery verify the original event positions and identities, policy
+and observation histories, seals and erasure ledger before serving traffic.
+A rebuild may change ciphertext. Never replace a missing revision with
+another one. The [committed race](../integration/explanations_race_test.exs)
+uses a fresh disposable test partition starting with `gro245race`.
