@@ -1,5 +1,25 @@
 defmodule Crm.DirectoryFields do
   @moduledoc "Fields available to a directory with or without company relationships."
+  @spec qualify(map(), term()) :: map()
+  def qualify(opts, actor) do
+    cond do
+      actor == :syntax ->
+        add(opts, ~w(icp employee_count industry_id))
+
+      not Crm.Companies.Qualifications.allowed?(actor, "crm.list_company_qualifications") ->
+        opts
+
+      Crm.Authorizer.direct?(actor, "crm.get_industry_tree") ->
+        add(opts, ~w(icp employee_count industry_id))
+
+      true ->
+        add(opts, ~w(icp employee_count))
+    end
+  end
+
+  defp add(opts, extra),
+    do: %{opts | columns: opts.columns ++ extra, fields: opts.fields ++ extra}
+
   @spec options(atom(), boolean()) :: map()
   def options(:company, _) do
     %{

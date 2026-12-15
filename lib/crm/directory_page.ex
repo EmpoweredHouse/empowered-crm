@@ -94,6 +94,7 @@ defmodule Crm.DirectoryPage do
   end
 
   defp compare(field, "unknown", _), do: dynamic(is_nil(^field))
+  defp compare(field, "in", ids), do: dynamic(^field in ^ids)
   defp compare(field, "eq", value), do: dynamic(^field == ^value)
   defp compare(field, "lt", value), do: dynamic(^field < ^value)
   defp compare(field, "lte", value), do: dynamic(^field <= ^value)

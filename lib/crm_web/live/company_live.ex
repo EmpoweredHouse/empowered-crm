@@ -7,12 +7,17 @@ defmodule CrmWeb.CompanyLive do
 
   use CrmWeb, :live_view
 
-  alias CrmWeb.{AccountContext, ContractCall}
+  alias CrmWeb.{AccountContext, ContractCall, QualificationPanel}
   alias CrmWeb.Live.{Records, RecordTabs}
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
-    socket = socket |> assign(:company_id, id) |> assign(:editing, false) |> load()
+    socket =
+      socket
+      |> assign(:company_id, id)
+      |> assign(:editing, false)
+      |> QualificationPanel.attach()
+      |> load()
 
     case socket.assigns.company do
       nil ->
@@ -33,6 +38,7 @@ defmodule CrmWeb.CompanyLive do
     |> assign(:account, AccountContext.load(socket))
     |> assign(:account_message, nil)
     |> assign(:company, ContractCall.row(socket, "crm.find_company", %{company_id: id}))
+    |> QualificationPanel.refresh()
     |> assign(:people, ContractCall.rows(socket, "crm.list_people", %{company_id: id}))
     |> assign(
       :opportunities,
@@ -41,6 +47,10 @@ defmodule CrmWeb.CompanyLive do
   end
 
   @impl true
+  def handle_event(event, params, socket)
+      when event in ~w(reload-qualification draft-qualification save-qualification),
+      do: {:noreply, QualificationPanel.handle(socket, event, params)}
+
   def handle_event(event, params, socket)
       when event in ~w(save-account draft-account reload-account) do
     {account, message} = AccountContext.handle(socket, event, params)
@@ -287,6 +297,7 @@ defmodule CrmWeb.CompanyLive do
             session={@session}
             company={@company_id}
           />
+          <QualificationPanel.panel state={@qualification} message={@qualification_message} />
           <AccountContext.panel :if={!@deleted} account={@account} message={@account_message} />
 
           <.related id="company-people-section" label="People" count={length(@people)}>

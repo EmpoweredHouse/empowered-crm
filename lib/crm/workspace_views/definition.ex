@@ -2,7 +2,7 @@ defmodule Crm.WorkspaceViews.Definition do
   @moduledoc "Canonical value-free definitions. Syntax is independent of the current viewer."
   alias Crm.{Authorizer, DirectoryFields}
 
-  @company DirectoryFields.options(:company, true)
+  @company DirectoryFields.options(:company, true) |> DirectoryFields.qualify(:syntax)
   @person DirectoryFields.options(:person, true)
   @known Map.new([:fields, :columns, :sorts], &{&1, @company[&1] ++ @person[&1]})
 
@@ -37,6 +37,9 @@ defmodule Crm.WorkspaceViews.Definition do
     if directory?(actor, kind),
       do:
         DirectoryFields.options(kind, kind == :person and directory?(actor, :company))
+        |> then(fn opts ->
+          if kind == :company, do: DirectoryFields.qualify(opts, actor), else: opts
+        end)
         |> Map.merge(%{actor: actor, kind: kind})
   end
 

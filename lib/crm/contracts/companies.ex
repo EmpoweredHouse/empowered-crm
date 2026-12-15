@@ -106,6 +106,178 @@ defmodule Crm.Contracts.Companies do
       "Only a present value can be cleared, including zero and false"
     )
 
+    invariant(
+      :company_qualification_revision_current,
+      "The field and company lifecycle revisions must both match the reviewed revisions"
+    )
+
+    invariant(
+      :valid_company_employee_count,
+      "Employee count is a whole number from 0 to 9223372036854775807"
+    )
+
+    invariant(
+      :company_industry_tree_current,
+      "The reviewed industry directory version must still be current"
+    )
+
+    invariant(
+      :company_industry_available,
+      "Only an active industry in the current directory can be assigned"
+    )
+
+    invariant(
+      :company_qualification_present,
+      "Only a known value can be cleared, including false, zero or an archived industry"
+    )
+
+    command :set_company_icp, "Set company ICP",
+      by: :member,
+      source: "GRO-71 v1",
+      description: """
+      Direct human members need unrestricted grants for this action, crm.edit_company,
+      crm.list_company_qualifications, crm.list_companies and crm.find_company.
+      Recheck access on every retry. Return the prior result for the same key and request.
+      Refuse changed retries. Check both revisions under the append lock and advance only
+      the ICP revision.
+      """,
+      emits: :company_icp_set,
+      rejects: [:only_an_active_company, :company_qualification_revision_current],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:icp, :boolean)
+      field(:revision_current, :boolean, supplied_by: :host)
+    end
+
+    command :clear_company_icp, "Clear company ICP",
+      by: :member,
+      source: "GRO-71 v1",
+      description: """
+      Direct human members need unrestricted grants for this action, crm.edit_company,
+      crm.list_company_qualifications, crm.list_companies and crm.find_company.
+      Recheck access on every retry. Return the prior result for the same key and request.
+      Refuse changed retries. Check both revisions under the append lock and advance only
+      the ICP revision.
+      """,
+      emits: :company_icp_cleared,
+      rejects: [
+        :only_an_active_company,
+        :company_qualification_revision_current,
+        :company_qualification_present
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:value_present, :boolean, supplied_by: :host)
+    end
+
+    command :set_company_employee_count, "Set company employee count",
+      by: :member,
+      source: "GRO-71 v1",
+      description: """
+      Direct human members need unrestricted grants for this action, crm.edit_company,
+      crm.list_company_qualifications, crm.list_companies and crm.find_company.
+      Recheck access on every retry. Return the prior result for the same key and request.
+      Refuse changed retries. Check both revisions under the append lock and advance only
+      the employee count revision.
+      """,
+      emits: :company_employee_count_set,
+      rejects: [
+        :only_an_active_company,
+        :company_qualification_revision_current,
+        :valid_company_employee_count
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:employee_count, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+    end
+
+    command :clear_company_employee_count, "Clear company employee count",
+      by: :member,
+      source: "GRO-71 v1",
+      description: """
+      Direct human members need unrestricted grants for this action, crm.edit_company,
+      crm.list_company_qualifications, crm.list_companies and crm.find_company.
+      Recheck access on every retry. Return the prior result for the same key and request.
+      Refuse changed retries. Check both revisions under the append lock and advance only
+      the employee count revision.
+      """,
+      emits: :company_employee_count_cleared,
+      rejects: [
+        :only_an_active_company,
+        :company_qualification_revision_current,
+        :company_qualification_present
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:value_present, :boolean, supplied_by: :host)
+    end
+
+    command :set_company_industry, "Set company industry",
+      by: :member,
+      source: "GRO-71 v1",
+      description: """
+      Direct human members need unrestricted grants for this action, crm.edit_company,
+      crm.list_company_qualifications, crm.list_companies and crm.find_company.
+      Require unrestricted crm.get_industry_tree.
+      Check the directory version and active node under the same lock.
+      Recheck access on every retry. Return the prior result for the same key and request.
+      Refuse changed retries. Check both revisions under the append lock and advance only
+      the industry revision.
+      """,
+      emits: :company_industry_set,
+      rejects: [
+        :only_an_active_company,
+        :company_qualification_revision_current,
+        :company_industry_tree_current,
+        :company_industry_available
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:industry_id, :id)
+      field(:expected_tree_version, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:tree_current, :boolean, supplied_by: :host)
+      field(:industry_available, :boolean, supplied_by: :host)
+    end
+
+    command :clear_company_industry, "Clear company industry",
+      by: :member,
+      source: "GRO-71 v1",
+      description: """
+      Direct human members need unrestricted grants for this action, crm.edit_company,
+      crm.list_company_qualifications, crm.list_companies and crm.find_company.
+      Require unrestricted crm.get_industry_tree. Allow clearing an archived assignment.
+      Recheck access on every retry. Return the prior result for the same key and request.
+      Refuse changed retries. Check both revisions under the append lock and advance only
+      the industry revision.
+      """,
+      emits: :company_industry_cleared,
+      rejects: [
+        :only_an_active_company,
+        :company_qualification_revision_current,
+        :company_qualification_present
+      ],
+      from: :active,
+      or_rejects: :only_an_active_company do
+      field(:expected_revision, :integer)
+      field(:expected_lifecycle_revision, :integer)
+      field(:revision_current, :boolean, supplied_by: :host)
+      field(:value_present, :boolean, supplied_by: :host)
+    end
+
     command :set_company_custom_value, "Set a company custom value",
       by: :member,
       source: "GRO-241 v1",
@@ -335,6 +507,24 @@ defmodule Crm.Contracts.Companies do
       or_rejects: :only_a_deleted_company do
       field(:expected_deletion_id, :id, optional: true, supplied_by: :host)
     end
+
+    event :company_icp_set, "Company ICP set", source: "GRO-71 v1" do
+      field(:icp, :boolean)
+    end
+
+    event(:company_icp_cleared, "Company ICP cleared", source: "GRO-71 v1")
+
+    event :company_employee_count_set, "Company employee count set", source: "GRO-71 v1" do
+      field(:employee_count, :integer)
+    end
+
+    event(:company_employee_count_cleared, "Company employee count cleared", source: "GRO-71 v1")
+
+    event :company_industry_set, "Company industry set", source: "GRO-71 v1" do
+      field(:industry_id, :id)
+    end
+
+    event(:company_industry_cleared, "Company industry cleared", source: "GRO-71 v1")
 
     event :custom_value_set, "Company custom value set", source: "GRO-241 v1" do
       field(:subject_id, :id, subject: :company_custom_values)
@@ -569,6 +759,46 @@ defmodule Crm.Contracts.Companies do
     source: "GRO-75 v2"
   )
 
+  read_model :company_qualifications, "Company qualifications",
+    delivery: :in_transaction,
+    projects: [
+      :added,
+      :deleted,
+      :restored,
+      :destroyed,
+      :company_icp_set,
+      :company_icp_cleared,
+      :company_employee_count_set,
+      :company_employee_count_cleared,
+      :company_industry_set,
+      :company_industry_cleared
+    ] do
+    field(:company_id, :id)
+    field(:icp, :boolean, optional: true)
+    field(:employee_count, :integer, optional: true)
+    field(:industry_id, :id, optional: true)
+    field(:icp_revision, :integer)
+    field(:employee_count_revision, :integer)
+    field(:industry_revision, :integer, optional: true)
+    field(:lifecycle_revision, :integer)
+  end
+
+  query :list_company_qualifications, "Read company qualifications",
+    reads: :company_qualifications,
+    by: :member,
+    source: "GRO-71 v1",
+    description: """
+    Direct human members need unrestricted crm.list_company_qualifications, crm.list_companies
+    and crm.find_company. Without unrestricted crm.get_industry_tree, hide industry ID and
+    revision together. Return accessible companies in input order for the selected state.
+    Invalid lists return no rows. Preserve false and zero separately from unknown values.
+    Pause direct archived industry filters until restored or repaired. Active parents include
+    archived descendants.
+    """ do
+    param(:record_ids, :string, label: "One to 100 distinct comma-separated company IDs")
+    param(:in_trash, :boolean, optional: true, label: "Trash only when true, default false")
+  end
+
   read_model :company_custom_values, "Company custom value state",
     delivery: :in_transaction,
     projects: [:added, :deleted, :restored, :destroyed, :custom_value_set, :custom_value_cleared] do
@@ -646,6 +876,174 @@ defmodule Crm.Contracts.Companies do
     on(:deleted, sets: :purge)
     timer(:purge, "The end of its time in the trash", wait: {30, :day}, issues: :destroy_company)
     ends_on(:destroyed)
+  end
+
+  scenario "a member records that a company does not fit the ideal customer profile" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_icp, %{
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      icp: false,
+      revision_current: true
+    })
+
+    expect(:company_icp_set, %{icp: false})
+  end
+
+  scenario "a form from before trash and restoration cannot change ICP" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:deleted)
+    given(:restored)
+
+    command(:set_company_icp, %{
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      icp: false,
+      revision_current: false
+    })
+
+    rejected(:company_qualification_revision_current)
+  end
+
+  scenario "a member clears an explicit negative ICP assessment" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:company_icp_set, %{icp: false})
+
+    command(:clear_company_icp, %{
+      expected_revision: 1,
+      expected_lifecycle_revision: 0,
+      revision_current: true,
+      value_present: true
+    })
+
+    expect(:company_icp_cleared)
+  end
+
+  scenario "an unknown ICP assessment cannot be cleared" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:clear_company_icp, %{
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      revision_current: true,
+      value_present: false
+    })
+
+    rejected(:company_qualification_present)
+  end
+
+  scenario "a member records zero employees" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_employee_count, %{
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      employee_count: 0,
+      revision_current: true
+    })
+
+    expect(:company_employee_count_set, %{employee_count: 0})
+  end
+
+  scenario "a negative employee count is refused" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_employee_count, %{
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      employee_count: -1,
+      revision_current: true
+    })
+
+    rejected(:valid_company_employee_count)
+  end
+
+  scenario "a member clears a known count of zero employees" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:company_employee_count_set, %{employee_count: 0})
+
+    command(:clear_company_employee_count, %{
+      expected_revision: 1,
+      expected_lifecycle_revision: 0,
+      revision_current: true,
+      value_present: true
+    })
+
+    expect(:company_employee_count_cleared)
+  end
+
+  scenario "a member selects an active industry in the reviewed tree" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_industry, %{
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      industry_id: "industry-1",
+      expected_tree_version: 1,
+      revision_current: true,
+      tree_current: true,
+      industry_available: true
+    })
+
+    expect(:company_industry_set, %{industry_id: "industry-1"})
+  end
+
+  scenario "a changed industry tree requires a fresh selection" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_industry, %{
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      industry_id: "industry-1",
+      expected_tree_version: 1,
+      revision_current: true,
+      tree_current: false,
+      industry_available: true
+    })
+
+    rejected(:company_industry_tree_current)
+  end
+
+  scenario "an archived industry cannot be selected in the current tree" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+
+    command(:set_company_industry, %{
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      industry_id: "industry-1",
+      expected_tree_version: 2,
+      revision_current: true,
+      tree_current: true,
+      industry_available: false
+    })
+
+    rejected(:company_industry_available)
+  end
+
+  scenario "a member clears a retained industry by company revision" do
+    actor(:member)
+    given(:added, %{company_id: "company-1", name: "Example"})
+    given(:company_industry_set, %{industry_id: "industry-1"})
+
+    command(:clear_company_industry, %{
+      expected_revision: 1,
+      expected_lifecycle_revision: 0,
+      revision_current: true,
+      value_present: true
+    })
+
+    expect(:company_industry_cleared)
   end
 
   scenario "a member sets zero on the company at revision one" do

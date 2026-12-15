@@ -226,10 +226,9 @@ record SQL. [Main contact](operations.md#company-main-contact) and [account cont
 The filter catalogue uses the stored company and owner IDs, company name, primary
 domain URL and customer annual revenue, separate from [organization metrics](phoenix.md#organization-metrics). The URL includes scheme and
 path. Domain uniqueness uses the host separately. Owner order uses the ID displayed
-by the member component. No member name lookup is available. Industry and custom
-fields lack an authorized source, so even one such branch returns an empty page
-before reading records. A negative stored amount fails every money comparison and
-remains distinct from missing revenue.
+by the member component. [Qualification filters](industries.md#company-qualification) require their own sources.
+Unavailable fields invalidate the entire filter before record SQL, even under OR.
+Negative revenue fails every money comparison and stays distinct from missing revenue.
 
 Search matches literal text in the name alone. PostgreSQL applies trash state,
 search and the full filter before paging. Text order follows the same normalization

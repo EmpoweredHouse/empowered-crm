@@ -39,6 +39,60 @@ defmodule Crm.Companies.Company do
   end
 
   @impl true
+  def set_company_icp(%{revision_current: false}, _),
+    do: reject(:company_qualification_revision_current)
+
+  def set_company_icp(c, _), do: emit(%CompanyIcpSet{company_id: c.company_id, icp: c.icp})
+
+  @impl true
+  def clear_company_icp(%{revision_current: false}, _),
+    do: reject(:company_qualification_revision_current)
+
+  def clear_company_icp(%{value_present: false}, _), do: reject(:company_qualification_present)
+  def clear_company_icp(c, _), do: emit(%CompanyIcpCleared{company_id: c.company_id})
+
+  @impl true
+  def set_company_employee_count(%{revision_current: false}, _),
+    do: reject(:company_qualification_revision_current)
+
+  def set_company_employee_count(%{employee_count: count}, _)
+      when count not in 0..9_223_372_036_854_775_807, do: reject(:valid_company_employee_count)
+
+  def set_company_employee_count(c, _),
+    do: emit(%CompanyEmployeeCountSet{company_id: c.company_id, employee_count: c.employee_count})
+
+  @impl true
+  def clear_company_employee_count(%{revision_current: false}, _),
+    do: reject(:company_qualification_revision_current)
+
+  def clear_company_employee_count(%{value_present: false}, _),
+    do: reject(:company_qualification_present)
+
+  def clear_company_employee_count(c, _),
+    do: emit(%CompanyEmployeeCountCleared{company_id: c.company_id})
+
+  @impl true
+  def set_company_industry(%{revision_current: false}, _),
+    do: reject(:company_qualification_revision_current)
+
+  def set_company_industry(%{tree_current: false}, _), do: reject(:company_industry_tree_current)
+
+  def set_company_industry(%{industry_available: false}, _),
+    do: reject(:company_industry_available)
+
+  def set_company_industry(c, _),
+    do: emit(%CompanyIndustrySet{company_id: c.company_id, industry_id: c.industry_id})
+
+  @impl true
+  def clear_company_industry(%{revision_current: false}, _),
+    do: reject(:company_qualification_revision_current)
+
+  def clear_company_industry(%{value_present: false}, _),
+    do: reject(:company_qualification_present)
+
+  def clear_company_industry(c, _), do: emit(%CompanyIndustryCleared{company_id: c.company_id})
+
+  @impl true
   def assign_account_owner(%AssignAccountOwner{} = command, _state),
     do:
       emit(%AccountOwnerAssigned{

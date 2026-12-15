@@ -471,7 +471,7 @@ defmodule CrmWeb.DirectoryComponents do
             phx-click="directory:panel"
             phx-value-panel="filters"
           >
-            {summary(@controls.filter, @companies, @controls.kind)}
+            {summary(@controls.filter, filter_labels(@opts, @companies), @controls.kind)}
           </button>
           <button
             phx-click="directory:clear"
@@ -671,32 +671,55 @@ defmodule CrmWeb.DirectoryComponents do
         )}
       </select>
       <%= if @node.op != "unknown" do %>
-        <%= if @opts.picker && @node.field == "company_id" do %>
-          <select class="select select-sm max-w-full" name={@prefix <> "[value]"} aria-label="Company">
-            {Phoenix.HTML.Form.options_for_select(
-              [{"Select company", ""} | choices(@choices, @node.value, @companies)],
-              @node.value
-            )}
-          </select>
-        <% else %>
-          <input
-            aria-label="Value"
-            name={@prefix <> "[value]"}
-            value={@node.value}
-            maxlength="256"
-            placeholder={if @node.field == "annual_revenue", do: "Amount", else: "Value"}
-            inputmode={if @node.field == "annual_revenue", do: "decimal"}
-            class="input input-sm min-w-0 max-w-full sm:w-56"
-          />
-          <input
-            :if={@node.field == "annual_revenue"}
-            aria-label="Currency"
-            name={@prefix <> "[currency]"}
-            value={@node.currency}
-            maxlength="3"
-            placeholder="EUR"
-            class="input input-sm w-20 uppercase"
-          />
+        <%= cond do %>
+          <% @node.field in ["icp","industry_id"] -> %>
+            <select
+              class="select select-sm max-w-full"
+              name={@prefix <> "[value]"}
+              aria-label={Controls.label(@node.field)}
+              required
+            >
+              {Phoenix.HTML.Form.options_for_select(
+                [
+                  {"Choose…", ""}
+                  | if(@node.field == "icp",
+                      do: [{"Yes", "true"}, {"No", "false"}],
+                      else: @opts.industries
+                    )
+                ],
+                @node.value
+              )}
+            </select>
+          <% @opts.picker && @node.field == "company_id" -> %>
+            <select
+              class="select select-sm max-w-full"
+              name={@prefix <> "[value]"}
+              aria-label="Company"
+            >
+              {Phoenix.HTML.Form.options_for_select(
+                [{"Select company", ""} | choices(@choices, @node.value, @companies)],
+                @node.value
+              )}
+            </select>
+          <% true -> %>
+            <input
+              aria-label="Value"
+              name={@prefix <> "[value]"}
+              value={@node.value}
+              maxlength="256"
+              placeholder={if @node.field == "annual_revenue", do: "Amount", else: "Value"}
+              inputmode={%{"annual_revenue" => "decimal", "employee_count" => "numeric"}[@node.field]}
+              class="input input-sm min-w-0 max-w-full sm:w-56"
+            />
+            <input
+              :if={@node.field == "annual_revenue"}
+              aria-label="Currency"
+              name={@prefix <> "[currency]"}
+              value={@node.currency}
+              maxlength="3"
+              placeholder="EUR"
+              class="input input-sm w-20 uppercase"
+            />
         <% end %>
       <% end %>
       <button
@@ -1034,6 +1057,11 @@ defmodule CrmWeb.DirectoryComponents do
       else: rows
   end
 
+  defp filter_labels(%{industries: choices}, _),
+    do: Map.new(choices, fn {path, id} -> {id, path} end)
+
+  defp filter_labels(_, companies), do: companies
+
   defp summary(%{children: children, join: join}, labels, kind),
     do:
       "(" <>
@@ -1043,7 +1071,14 @@ defmodule CrmWeb.DirectoryComponents do
   defp summary(node, labels, kind) do
     company = kind == :person && node.field == "company_id"
     field = if company, do: "Company", else: Controls.label(node.field)
-    value = if company, do: labels[node.value], else: node.value
+
+    value =
+      cond do
+        company or node.field == "industry_id" -> labels[node.value]
+        node.field == "icp" -> %{"true" => "Yes", "false" => "No"}[node.value]
+        true -> node.value
+      end
+
     Enum.join([field, Controls.label(node.op), value, node.currency], " ") |> String.trim()
   end
 end

@@ -209,6 +209,7 @@ defmodule CrmWeb.Live.DirectoryList do
       value_cells: %{},
       booking_cut: nil,
       rows: [],
+      qualifications: %{},
       calendar: nil,
       more: false,
       opts: opts,
