@@ -620,7 +620,7 @@ EMPLOYEE = """defmodule Crm.Contracts.Probe do
     identity(:probe_id, generated: :uuid)
     invariant(:valid_company_employee_count, "Employee count cannot be negative")
 
-    command :set_company_employee_count, "Set employee count", by: :member, creates: true,
+    command :set_probe_employee_count, "Set employee count", by: :member, creates: true,
       emits: :employee_count_set, rejects: :valid_company_employee_count do
       field(:employee_count, :integer)
     end
@@ -631,12 +631,12 @@ EMPLOYEE = """defmodule Crm.Contracts.Probe do
   end
 
   scenario "zero is a valid count" do
-    command(:set_company_employee_count, %{employee_count: 0})
+    command(:set_probe_employee_count, %{employee_count: 0})
     expect(:employee_count_set, %{employee_count: 0})
   end
 
   scenario "negative count refused" do
-    command(:set_company_employee_count, %{employee_count: -1})
+    command(:set_probe_employee_count, %{employee_count: -1})
     rejected(:valid_company_employee_count)
   end
 end
@@ -646,16 +646,16 @@ EMPLOYEE_HANDLER = """defmodule Crm.Probe do
   use Crm.Contracts.Probe, aggregate: :probe
 
   @impl true
-  def set_company_employee_count(%SetCompanyEmployeeCount{employee_count: n}, _) when n < 0,
+  def set_probe_employee_count(%SetProbeEmployeeCount{employee_count: n}, _) when n < 0,
     do: reject(:valid_company_employee_count)
 
-  def set_company_employee_count(c, _),
+  def set_probe_employee_count(c, _),
     do: emit(%EmployeeCountSet{probe_id: c.probe_id, employee_count: c.employee_count})
 end
 """
 
 EMPLOYEE_REQUESTS = """
-  def requests("set_company_employee_count", _) do
+  def requests("set_probe_employee_count", _) do
     %{success: %{employee_count: 0}, rejection: %{},
       refusals: %{"valid_company_employee_count" => %{employee_count: -1}}}
   end
@@ -663,7 +663,7 @@ EMPLOYEE_REQUESTS = """
 
 
 def prove_employee(root):
-    command = "set_company_employee_count"
+    command = "set_probe_employee_count"
     rule = "valid_company_employee_count"
     api = "scripts/declaration_api_test.exs"
     archive = subprocess.check_output(["git", "archive", "HEAD"])

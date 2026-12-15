@@ -526,7 +526,7 @@ class DeclarationTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "wrong parent"):
                     d.tooling_manifest(record)
 
-    def test_signed_transition_keeps_both_freezes_and_later_reviews(self):
+    def signed_history(self):
         import os
         import tempfile
         from contextlib import chdir
@@ -540,6 +540,10 @@ class DeclarationTest(unittest.TestCase):
         self.enterContext(chdir(root))
         d.git("init", "-q")
         Path("anchor").write_text("before")
+        Path("mix.lock").write_text("old")
+        layout = Path("lib/crm_web/components/layouts.ex")
+        layout.parent.mkdir(parents=True)
+        layout.write_text("before")
         first = snapshot()
         for path, status in (d.TOOLING | d.SIGNED_TOOLING).items():
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -561,6 +565,8 @@ class DeclarationTest(unittest.TestCase):
                              protectedDiff=manifest["protectedDiff"])
             proof = dict(manifest=manifest, review=review, playtest=play, authorized=True,
                          checks=dict.fromkeys(d.TOOLING_CHECKS, 0))
+            if issue == "GRO-274":
+                proof["checks"].update(locked=0, audit=0)
             external = Path(folder, issue + ".json")
             external.write_text(json.dumps(proof))
             os.environ[issue.replace("-", "_") + "_MANIFEST"] = str(external)
@@ -587,6 +593,14 @@ class DeclarationTest(unittest.TestCase):
         later = snapshot()
         following = declaration("GRO-71", candidate, later)
         records = [following, original, between, signed, prior]
+        return records, later, external, historical, transition, declaration
+
+    def test_signed_transition_keeps_both_freezes_and_later_reviews(self):
+        from unittest.mock import patch
+        from prove_declaration import snapshot
+
+        records, later, external, historical, _, _ = self.signed_history()
+        following, original, between, signed, prior = records
         with patch.object(d, "reviewed", side_effect=["first", "middle", "last"]) as reviewed, \
                 patch.object(d, "executable") as executable:
             d.integrated(records, later)
@@ -621,3 +635,216 @@ class DeclarationTest(unittest.TestCase):
             edit.write_text(saved)
             with self.assertRaisesRegex(ValueError, "outside verified"):
                 d.integrated(records, snapshot())
+
+    def dependency_history(self):
+        from unittest.mock import patch
+
+        records, base, _, _, transition, declaration = self.signed_history()
+        self.enterContext(patch.object(d, "DEPENDENCY_BASE", base))
+        self.enterContext(patch.object(d, "DEPENDENCY_TREE", d.git("rev-parse", base + "^{tree}")))
+        Path("payload").write_text("GRO-274")
+        target = d.git("hash-object", "payload")
+        Path("payload").unlink()
+        pins = {path: (d.git("rev-parse", base + ":" + path), target) for path in d.DEPENDENCY_BLOBS}
+        self.enterContext(patch.object(d, "DEPENDENCY_BLOBS", pins))
+        record, proof = transition("GRO-274", d.DEPENDENCY)
+        return records, record, proof, declaration
+
+    def test_dependency_history_requires_all_reviews_and_freezes_the_merge(self):
+        from unittest.mock import patch
+        from prove_declaration import snapshot
+
+        earlier, repair, _, declaration = self.dependency_history()
+        old = self.historical_workspace()
+        child = d.git("rev-parse", "HEAD")
+        merge = d.git("commit-tree", "HEAD^{tree}", "-p", d.DEPENDENCY_BASE, "-p", child, "-m", "integrate")
+        d.dependency_integration(child, child)
+        unrelated = d.git("commit-tree", "HEAD^{tree}", "-p", d.DEPENDENCY_BASE, "-m", "other child")
+        wrong = d.git("commit-tree", "HEAD^{tree}", "-p", unrelated, "-p", child, "-m", "wrong base")
+        with self.assertRaisesRegex(ValueError, "integration"):
+            d.dependency_integration(child, wrong)
+        Path("anchor").write_text("extra merge edit")
+        d.git("add", "anchor")
+        altered = d.git("commit-tree", d.git("write-tree"), "-p", d.DEPENDENCY_BASE, "-p", child, "-m", "altered")
+        with self.assertRaisesRegex(ValueError, "integration"):
+            d.dependency_integration(child, altered)
+        d.git("reset", "--hard", merge)
+        Path("lib/crm_web/components/layouts.ex").write_text("later UI work")
+        Path(d.FIXTURE).write_text("next declaration")
+        head = snapshot()
+        following = declaration("GRO-81", merge, head)
+        records = [following, repair, *earlier]
+        with patch.object(d, "reviewed", side_effect=["first", "middle", "last", "next"]) as reviewed, \
+                patch.object(d, "executable") as executable:
+            d.integrated(records, head)
+            self.assertEqual(reviewed.call_args.args[:2], (following, "last"))
+            self.assertEqual([call.kwargs["historical"] for call in reviewed.call_args_list],
+                             [old, old, old, None])
+            executable.assert_called_once_with([following, earlier[0], earlier[2], earlier[4]],
+                                               committed=True, expected="next")
+        with self.assertRaises(ValueError):
+            d.integrated([repair, earlier[1], earlier[3]], head)
+        for record in (repair, earlier[1], earlier[3]):
+            with self.assertRaises(ValueError):
+                d.integrated([r for r in records if r != record], head)
+            with self.assertRaises(ValueError):
+                d.integrated(records + [record], head)
+        for stage in ("decision", "specify"):
+            invalid = copy.deepcopy(repair)
+            invalid["events"].append(dict(stage=stage, mode="declaration", sha=child))
+            with self.assertRaises(ValueError):
+                d.integrated([invalid, *earlier], head)
+        for path in ("mix.lock", "scripts/factory.py", "scripts/declaration_model.exs",
+                     "docs/milestone-dispatch/declarations.md"):
+            original = Path(path).read_text()
+            Path(path).write_text("drift")
+            drift = snapshot()
+            with self.assertRaises(ValueError):
+                d.integrated(records, drift)
+            Path(path).write_text(original)
+            restored = snapshot()
+            with self.assertRaises(ValueError):
+                d.integrated(records, restored)
+            side = d.git("commit-tree", head + "^{tree}", "-p", head, "-p", restored, "-m", "side")
+            d.git("reset", "--hard", side)
+            with self.assertRaises(ValueError):
+                d.integrated(records, side)
+            d.git("reset", "--hard", head)
+
+    def test_dependency_manifest_binds_lock_inventory_and_independent_results(self):
+        from unittest.mock import patch
+
+        _, record, external, _ = self.dependency_history()
+        proof = json.loads(external.read_text())
+        d.normal_revision(record)
+        handoff = copy.deepcopy(record)
+        handoff["events"].append(dict(stage="handoff", outcome="pass", sha=d.git("rev-parse", "HEAD")))
+        d.normal_revision(handoff)
+        handoff["events"][-1]["outcome"] = "fail"
+        with self.assertRaises(ValueError):
+            d.normal_revision(handoff)
+        external.unlink()
+        with self.assertRaises(ValueError):
+            d.normal_revision(record)
+        for invalid in (json.loads((external.parent / "GRO-268.json").read_text()),
+                        {**proof, "authorized": 1}, {**proof, "manifest": {**proof["manifest"], "diff": ""}},
+                        {**proof, "checks": dict.fromkeys(d.TOOLING_CHECKS, 0)}):
+            external.write_text(json.dumps(invalid))
+            with self.assertRaises(ValueError):
+                d.normal_revision(record)
+        for check in proof["checks"]:
+            for result in (1, False):
+                external.write_text(json.dumps({**proof, "checks": {**proof["checks"], check: result}}))
+                with self.assertRaises(ValueError):
+                    d.normal_revision(record)
+        for index, key, value in ((3, "session", "builder"), (4, "session", "review"),
+                                  (3, "manifest", "other"), (4, "protectedDiff", ""), (3, "fixtureReview", "")):
+            bad = copy.deepcopy(record)
+            event = bad["events"][index]
+            event[key] = value
+            external.write_text(json.dumps({**proof, event["stage"]: event}))
+            with self.assertRaises(ValueError):
+                d.normal_revision(bad)
+        for index, key, value in ((1, "changes", ["query"]), (1, "base", d.SIGNED_BASE),
+                                  (2, "contractBase", d.SIGNED_BASE)):
+            bad = copy.deepcopy(record)
+            bad["events"][index][key] = value
+            with self.assertRaises(ValueError):
+                d.tooling_manifest(bad)
+        with patch.object(d, "DEPENDENCY_TREE", "wrong"):
+            with self.assertRaises(ValueError):
+                d.tooling_manifest(record)
+        retry = copy.deepcopy(record)
+        retry["events"].insert(3, retry["events"][2])
+        with self.assertRaises(ValueError):
+            d.tooling_manifest(retry)
+
+        base = d.DEPENDENCY_BASE
+        child = d.git("rev-parse", "HEAD")
+
+        def reject(*parents):
+            sha = d.git("commit-tree", d.git("write-tree"), *parents, "-m", "invalid")
+            bad = copy.deepcopy(record)
+            for event in bad["events"][2:]:
+                event["sha"] = sha
+            with self.assertRaises(ValueError):
+                d.tooling_manifest(bad)
+            d.git("reset", "--hard", child)
+
+        reject("-p", child)
+        reject("-p", base, "-p", child)
+        self.assertEqual(set(d.DEPENDENCY_BLOBS), {
+            "mix.lock", "scripts/prove_declaration.py", "lib/crm_web/components/layouts.ex"})
+        self.assertEqual(len(d.DEPENDENCY), 6)
+        for path in d.DEPENDENCY_BLOBS:
+            Path(path).write_text("GRO-274 with unrelated edit")
+            d.git("add", path)
+            reject("-p", base)
+            d.git("restore", "--source", base, "--staged", "--", path)
+            reject("-p", base)
+        for value in ("other version", "other checksum", "GRO-274\nsecond package", "GRO-274 "):
+            Path("mix.lock").write_text(value)
+            d.git("add", "mix.lock")
+            reject("-p", base)
+        d.git("restore", "--source", base, "--staged", "--", "mix.lock")
+        reject("-p", base)
+        d.git("update-index", "--chmod=+x", "mix.lock")
+        reject("-p", base)
+        Path("mix.lock").unlink()
+        Path("mix.lock").symlink_to("anchor")
+        d.git("add", "mix.lock")
+        reject("-p", base)
+        d.git("mv", "mix.lock", "renamed")
+        reject("-p", base)
+        Path("extra").write_text("unexpected")
+        d.git("add", "extra")
+        reject("-p", base)
+
+    def test_reverted_lock_drift_in_an_ordinary_gap(self):
+        from prove_declaration import snapshot
+
+        records, base, *_ = self.signed_history()
+        Path("mix.lock").write_text("unreviewed")
+        with self.assertRaises(ValueError):
+            d.implementation_changes(base, snapshot(), {})
+        Path("mix.lock").write_text("old")
+        with self.assertRaisesRegex(ValueError, "lock"):
+            d.integrated(records, snapshot())
+
+    def historical_workspace(self):
+        import os
+
+        root = Path.cwd().parent / "old"
+        source = root / "deps/phoenix_live_view/mix.exs"
+        app = root / "_build/dev/lib/phoenix_live_view/ebin/phoenix_live_view.app"
+        source.parent.mkdir(parents=True)
+        app.parent.mkdir(parents=True)
+        source.write_text('@version "1.2.16"')
+        app.write_text('{vsn,"1.2.16"}')
+        (root / "mix.lock").write_text("old")
+        os.environ["GRO_274_HISTORICAL_ROOT"] = str(root)
+        return root
+
+    def test_historical_root_must_match_the_old_lock_sources_and_build(self):
+        import os
+
+        self.dependency_history()
+        current = Path("deps").resolve()
+        os.environ.pop("GRO_274_HISTORICAL_ROOT", None)
+        with self.assertRaises(ValueError):
+            d.historical_root(current)
+        root = self.historical_workspace()
+        self.assertEqual(d.historical_root(current), root)
+        with self.assertRaises(ValueError):
+            d.historical_root(root / "deps")
+        for path in ("mix.lock", "deps/phoenix_live_view/mix.exs",
+                     "_build/dev/lib/phoenix_live_view/ebin/phoenix_live_view.app"):
+            file = root / path
+            original = file.read_text()
+            file.write_text("1.2.17")
+            with self.assertRaises(ValueError):
+                d.historical_root(current)
+            file.unlink()
+            with self.assertRaises(ValueError):
+                d.historical_root(current)
+            file.write_text(original)

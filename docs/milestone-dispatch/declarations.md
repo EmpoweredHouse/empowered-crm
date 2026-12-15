@@ -264,12 +264,67 @@ exactly the five `SIGNED_TOOLING` paths as regular 100644 blobs.
 
 Replay both transitions once with all intervening and later declaration histories.
 GRO-251 paths stay frozen through the GRO-268 base. Only the verified child may
-change the assessed files. Both inventories stay frozen thereafter, including
-edits reverted before handoff. Without GRO-268 the original freeze extends to HEAD.
+change the assessed files. Both inventories stay frozen until the verified GRO-274
+transition below, including edits reverted before handoff. Without GRO-268 the original freeze extends to HEAD.
 The disposable proof exercises the isolated package, scenarios and authenticated
 API. It checks the named 422 refusal without an append, a 200 with an append for
 zero, and failure when either boundary moves. Repeat on the real GRO-71 package
 at its own checkpoint.
+
+### LiveView dependency repair and GRO-274
+
+[GRO-274](https://linear.app/empoweredhouse/issue/GRO-274) moves only
+`phoenix_live_view` from 1.2.16 to 1.2.17. The base is
+`4bcde3862f5db044aaaf6b3f35498593783ff83e` with tree
+`fe2257e4f4231f97ba12489ba26f6782fe2fb5d0`. Keep the failed base audit separate.
+The lead checks the frozen inventory against the entire diff, including this guide.
+One direct non-merge child modifies exactly the six regular 100644 files in
+`DEPENDENCY`. Check the before and after blobs in `DEPENDENCY_BLOBS` against
+the independent inventory. GRO-71 owns the real employee count command, so
+the disposable proof uses `set_probe_employee_count` and its generated module
+while retaining the refusal and acceptance scenarios. LiveView formatting
+changes only whitespace before Help in the layout.
+The lock blob must move from `25645162acbacc8beace2a888abc16a92fdbd7d5`
+to `f710737b7f5637234131d7bc250238dec0f2cafe`. Use the trusted base factory
+for authorization and candidate verification. No contract or fixture changes apply.
+
+Keep both prior proofs unchanged. Supply a separate absolute external
+`GRO_274_MANIFEST` in the same format, with the five existing checks plus
+`locked` for `mix deps.get --check-locked` and `audit` for online `mix hex.audit`.
+Require seven integer zero exits and bind both fresh independent checks to this
+candidate, manifest digest, fixture review and trusted protected diff. Verify impact,
+identities, login and access loss separately. Preserve all three builds and their
+histories. Freeze the lock from the first declaration and both earlier inventories
+from their respective transitions through the repair base. After the repair,
+freeze the tooling and lock through HEAD, including reverted edits on merged
+branches. The layout pin applies only to the repair. Later UI work can edit it. Integrate with parents in base, child
+order and the exact child tree. Keep subsequent declarations in review order.
+
+Historical reports need the sources and dev beams matching the archived lock.
+Prepare a fresh private directory once per replay worker. From the checkout root,
+with the worker partition and current dependencies already configured, run
+
+```sh
+unset MIX_BUILD_PATH MIX_BUILD_ROOT HEX_OFFLINE
+export MISE_ACTIVATE_AGGRESSIVE=1
+mkdir -p _build
+export GRO_274_HISTORICAL_ROOT="$(mktemp -d "$PWD/_build/history.XXXXXXXX")"
+git archive 4bcde3862f5db044aaaf6b3f35498593783ff83e .tool-versions mix.exs mix.lock |
+  tar -xf - -C "$GRO_274_HISTORICAL_ROOT"
+(
+  cd "$GRO_274_HISTORICAL_ROOT" || exit 1
+  export MIX_ENV=dev MIX_DEPS_PATH="$PWD/deps"
+  mise exec -- mix deps.get --check-locked && mise exec -- mix deps.compile
+)
+```
+
+Stop on failure. Use a physical absolute path with private dependencies and build
+directories. Only cumulative replay of verified pre-repair revisions uses this root.
+Later revisions, credentialed checks, audits, precommit and EHOS use current dependencies.
+Recover missing evidence from the lead and rebuild a mismatched historical root from
+the pinned archive. Never replace an archived lock or skip dependency checks. A failed
+candidate needs fresh assessment and authorization on the pinned base before another
+direct build. Repeat independent checks and full replay at integration.
 
 ## Decisions
 
