@@ -122,8 +122,17 @@ export default {
     this.el.addEventListener("keydown", this.escape)
     this.updated()
   },
+  beforeUpdate() {
+    this.neighbor = this.el.querySelector("#directory-next:focus, #directory-previous:focus")?.id
+  },
   updated() {
     const {selected, kind, focus} = this.el.dataset
+    // A removed link leaves focus on body. Keep Enter inert at the end of
+    // the list, and let Tab reach the remaining direction.
+    if (selected && this.neighbor && document.activeElement === document.body) {
+      const target = this.el.querySelector("#" + this.neighbor) || this.el.querySelector("#preview-navigation")
+      target?.focus()
+    }
     const previous = this.selected
     if (selected === previous && focus === this.focus) return
     this.selected = selected
@@ -134,7 +143,7 @@ export default {
       if (active.closest("[phx-hook=Directory]") || this.patch || this.binding || !this.el.isConnected || selected !== this.selected || focus !== this.focus ||
           (document.activeElement !== active && document.activeElement !== document.body)) return
       if (selected) {
-        if (!active.isConnected || !active.matches("#directory-next, #directory-previous")) {
+        if (!active.isConnected || !active.matches("#directory-next, #directory-previous, #preview-navigation")) {
           this.el.querySelector("#preview-close")?.focus()
         }
         if (matchMedia("(max-width: 767px)").matches) {

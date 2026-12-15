@@ -154,7 +154,77 @@ async function checkRapidSwitch(context, directory, kind) {
   assert.equal(new URL(page.url()).searchParams.has("preview"), false)
   assert.equal(await page.locator("#preview-open").count(), 0)
   await open(6)
+  await page.goto(list)
+  await page.locator(".phx-connected #" + directory).waitFor()
+  await checkBoundaries(page, kind, ids, rows, preview, checkPreview, overlap)
   await page.close()
+}
+
+async function checkBoundaries(page, kind, ids, rows, preview, checkPreview, overlap) {
+  // Read both pages independently of the neighbor links under test.
+  const split = ids.length
+  await page.locator("[phx-click='directory:next']").click()
+  await page.locator("nav[aria-label='Directory pages']").getByText(/Page 2/).waitFor()
+  ids.push(...await rows.evaluateAll(links => links.map(a => new URL(a.href).searchParams.get("preview"))))
+  assert.equal(ids.length, 47)
+  const enter = () => page.keyboard.press("Enter")
+  const row = index => "#open-" + kind + "-" + ids[index]
+  const start = async (index, direction) => {
+    await page.locator(row(index)).press("Enter")
+    await preview(index)
+    await page.locator("#directory-" + direction).focus()
+  }
+  const escape = async index => {
+    await page.keyboard.press("Escape")
+    await page.locator(row(index) + ":focus").waitFor()
+  }
+  const twice = async () => {
+    await enter()
+    await enter()
+  }
+
+  for (const queued of [false, true]) {
+    // Visit the last result on page two, cross to page one, then return.
+    for (const [direction, step, end, reverse, edge] of [
+      ["next", 1, ids.length - 1, "previous", split],
+      ["previous", -1, 0, "next", split - 1]
+    ]) {
+      await start(end - step, direction)
+      if (queued) await overlap(twice)
+      else await enter()
+      await checkPreview(end)
+      assert.equal(await page.locator("#directory-" + direction).count(), 0)
+      const boundary = page.locator("#" + kind + "-preview nav:focus")
+      await boundary.waitFor()
+      assert.equal(await boundary.getAttribute("aria-description"), end === 0 ? "First record" : "Last record")
+      const url = page.url()
+      await enter()
+      await checkPreview(end)
+      assert.equal(page.url(), url)
+      if (queued) {
+        await escape(end)
+      } else {
+        await page.keyboard.press("Tab")
+        await page.locator("#directory-" + reverse + ":focus").waitFor()
+        await enter()
+        await checkPreview(end - step)
+        await escape(end - step)
+      }
+
+      // At a page break the same direction still works on the second Enter.
+      await start(edge + step, reverse)
+      if (queued) {
+        await overlap(twice)
+      } else {
+        await enter()
+        await checkPreview(edge)
+        await enter()
+      }
+      await checkPreview(edge - step)
+      await page.locator("#directory-" + reverse + ":focus").waitFor()
+      await escape(edge - step)
+    }
+  }
 }
 
 async function checkRowLinks(page, kind) {

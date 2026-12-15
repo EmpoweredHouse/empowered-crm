@@ -207,7 +207,14 @@ defmodule CrmWeb.Live.DirectoryRecord do
       <button type="button" class="btn btn-sm" phx-click="directory-retry">Retry</button>
       <.link navigate={@base} class="btn btn-sm">Reopen list</.link>
     </div>
-    <nav :if={is_map(@links)} aria-label="Records in this list" class="flex gap-1">
+    <nav
+      :if={is_map(@links)}
+      id={@preview && "preview-navigation"}
+      tabindex={@preview && "-1"}
+      aria-label="Records in this list"
+      aria-description={@preview && boundary(@links)}
+      class="flex gap-1"
+    >
       <.link
         :for={
           {direction, label, link} <- [
@@ -228,4 +235,9 @@ defmodule CrmWeb.Live.DirectoryRecord do
     </nav>
     """
   end
+
+  defp boundary(%{previous: nil, next: nil}), do: "Only record"
+  defp boundary(%{previous: nil}), do: "First record"
+  defp boundary(%{next: nil}), do: "Last record"
+  defp boundary(_), do: nil
 end

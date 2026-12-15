@@ -528,7 +528,11 @@ have no neighbors, even when the record happens to be visible.
 The server binds only the activated row. The browser pushes its positioned
 URL once, so Back returns to the list and Forward restores the same preview.
 Previous and Next keep keyboard focus while the control remains available.
-A second Enter therefore continues through the results.
+A second Enter continues across page breaks. At the first or last result,
+if the focused link disappears, focus moves to the preview navigation region.
+It describes the boundary and ignores Enter. Tab reaches the remaining link
+and Escape closes the preview. The [Chromium regression](../integration/directory_navigation_test.js)
+checks both directions with immediate and delayed replies.
 
 During a row lookup, patch, Back or Forward, the directory keeps the latest
 row, Close or neighbor action. It follows the current link after the matching
