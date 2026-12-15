@@ -31,6 +31,9 @@ defmodule CrmWeb.Live.DirectoryList do
       custom_columns: [],
       value_cells: %{},
       booking_cut: nil,
+      summary_cut: nil,
+      directory_totals: [],
+      abv_totals: [],
       shared: nil,
       submission: nil,
       shared_error: false,
@@ -95,6 +98,7 @@ defmodule CrmWeb.Live.DirectoryList do
          true <- SavedDirectory.current?(a) do
       socket
       |> refresh_favorites(refresh)
+      |> assign(summary_cut: nil, directory_totals: [], abv_totals: [])
       |> assign(page)
       |> assign(
         custom_columns: custom,
@@ -122,8 +126,13 @@ defmodule CrmWeb.Live.DirectoryList do
     end
   end
 
+  defp page_with_cells(a, %{kind: :company, layout: "table"} = c, custom) do
+    group = if "owner" in c.columns, do: :owner
+    CrmWeb.CompanyTable.load(a, c, custom, group)
+  end
+
   defp page_with_cells(a, c, custom) do
-    if Enum.any?(custom, &Map.get(&1, :abv, false)) and
+    if not c.trash and Enum.any?(custom, &Map.get(&1, :abv, false)) and
          Crm.Bookings.allowed?(a.actor, "crm.find_company_abv") do
       {result, cut} =
         Abv.page(a.actor, a.booking_cut, fn changed ->
@@ -138,7 +147,12 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp read_cells(a, c, custom) do
     with {:ok, page} <- Directory.load(a.session, a.actor, c) do
-      {:ok, page, CrmWeb.RecordValues.cells(a, custom, page.rows)}
+      {:ok, page,
+       CrmWeb.RecordValues.cells(
+         a,
+         if(c.trash, do: Enum.reject(custom, &Map.get(&1, :abv, false)), else: custom),
+         page.rows
+       )}
     end
   end
 
@@ -208,6 +222,9 @@ defmodule CrmWeb.Live.DirectoryList do
       custom_columns: [],
       value_cells: %{},
       booking_cut: nil,
+      summary_cut: nil,
+      directory_totals: [],
+      abv_totals: [],
       rows: [],
       qualifications: %{},
       calendar: nil,
@@ -235,6 +252,23 @@ defmodule CrmWeb.Live.DirectoryList do
     {:halt, reload(socket)}
   end
 
+  defp check(:directory_access, %{assigns: %{summary_cut: cut}} = socket) when not is_nil(cut) do
+    schedule_check()
+    a = socket.assigns
+
+    # A periodic check must not discard an in-progress shared column selection.
+    with true <- valid?(socket),
+         {:ok, %{summary_cut: ^cut} = page, cells, nil} <-
+           page_with_cells(a, a.controls, a.custom_columns),
+         true <- valid?(socket) do
+      {:halt, socket |> assign(page) |> assign(value_cells: cells) |> refresh_menu()}
+    else
+      _ -> {:halt, reload(socket)}
+    end
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> {:halt, pause(socket)}
+  end
+
   defp check(:directory_access, socket) do
     schedule_check()
     {:halt, if(valid?(socket), do: refresh_shared(socket), else: invalidate(socket))}
@@ -250,11 +284,21 @@ defmodule CrmWeb.Live.DirectoryList do
   defp refresh_shared(socket) do
     a = socket.assigns
 
-    socket =
-      assign(socket,
-        shared: WorkspaceDirectory.field_page(a, a.shared.cursor),
-        value_cells: CrmWeb.RecordValues.cells(a, a.custom_columns, a.rows)
-      )
+    fields =
+      if a.trash,
+        do: Enum.reject(a.custom_columns, &Map.get(&1, :abv, false)),
+        else: a.custom_columns
+
+    socket |> assign(value_cells: CrmWeb.RecordValues.cells(a, fields, a.rows)) |> refresh_menu()
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> pause(socket)
+  end
+
+  defp refresh_menu(%{assigns: %{shared: nil}} = socket), do: socket
+
+  defp refresh_menu(socket) do
+    a = socket.assigns
+    socket = assign(socket, shared: WorkspaceDirectory.field_page(a, a.shared.cursor))
 
     if a.submission && WorkspaceDirectory.recover(a, a.submission.token) != {:ok, a.submission},
       do: assign(socket, submission: nil, shared_error: true),
@@ -650,7 +694,11 @@ defmodule CrmWeb.Live.DirectoryList do
 
     case DirectoryControls.query(c, a.opts) do
       {:ok, _} ->
-        ref = DirectorySnapshots.put(a.session, a.actor.subject, c)
+        traversal =
+          if c.kind == :company and c.layout == "table" and c.page > 1,
+            do: %{summary: a.summary_cut, booking: a.booking_cut}
+
+        ref = DirectorySnapshots.put(a.session, a.actor.subject, %{c | traversal: traversal})
         params = if preview, do: %{view: ref, preview: preview}, else: %{view: ref}
         push_patch(socket, to: a.base <> "?" <> URI.encode_query(params))
 
