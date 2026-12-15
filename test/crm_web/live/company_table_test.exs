@@ -116,15 +116,53 @@ defmodule CrmWeb.CompanyTableTest do
     assert has_element?(view, "#company-selection", "Selected 0 of 1")
   end
 
-  test "owner IDs that differ only by whitespace remain distinguishable", %{conn: conn} do
-    for {name, owner} <- [{"A", "Owner Same"}, {"B", "Owner Same "}] do
-      given("crm.add_company", %{name: name, account_owner_id: owner})
+  test "owner headings show readable labels and exact IDs even without a matching peer", %{
+    conn: conn
+  } do
+    owners = [
+      {"Owner Same", "Owner Same", ~S|Owner Same|},
+      {"Owner Same ", "Owner Same", ~S|Owner Same\u0020|},
+      {" Owner Same", "Owner Same", ~S|\u0020Owner Same|},
+      {"Owner  Same", "Owner Same", ~S|Owner\u0020\u0020Same|},
+      {"Owner\tSame", "Owner Same", ~S|Owner\tSame|},
+      {"Owner\nSame", "Owner Same", ~S|Owner\nSame|},
+      {"Owner\u00A0Same", "Owner Same", ~S|Owner\u00A0Same|},
+      {"Owner\u3000Same", "Owner Same", ~S|Owner\u3000Same|},
+      {"Owner Same\u200B", "Owner Same", ~S|Owner Same\u200B|},
+      {"Owner\u200DSame", "OwnerSame", ~S|Owner\u200DSame|},
+      {"Owner Same\u00A0", "Owner Same", ~S|Owner Same\u00A0|},
+      {"Hidden\u007F", "Hidden", ~S|Hidden\u007F|},
+      {"Solo\uFEFF", "Solo", ~S|Solo\uFEFF|},
+      {" ", "Blank owner ID", ~S|\u0020|},
+      {~S|Solo\uFEFF|, ~S|Solo\uFEFF|, ~S|Solo\\uFEFF|},
+      {~S|Owner\tSame|, ~S|Owner\tSame|, ~S|Owner\\tSame|}
+    ]
+
+    for {{owner, _, _}, n} <- Enum.with_index(owners) do
+      given("crm.add_company", %{name: "Firm #{n}", account_owner_id: owner})
     end
 
+    given("crm.add_company", %{name: "Normal", account_owner_id: "Jo Smith"})
+    given("crm.add_company", %{name: "None"})
     {:ok, view, _} = live(signed_in(conn), "/companies")
     view |> form("#company-group", dimension: "owner") |> render_change()
-    assert has_element?(view, "#companies th", ~s|ID "Owner Same"|)
-    assert has_element?(view, "#companies th", ~s|ID "Owner Same "|)
+
+    headings =
+      render(view)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#companies th")
+      |> Enum.map(fn th ->
+        label = th |> LazyHTML.query("strong") |> LazyHTML.text()
+        hint = th |> LazyHTML.query("strong + span") |> LazyHTML.text()
+        {label, hint}
+      end)
+
+    assert {"Account owner · Jo Smith", "1 on this page"} in headings
+    assert {"Account owner · Unassigned", "1 on this page"} in headings
+
+    for {_, label, escaped} <- owners do
+      assert {"Account owner · #{label}", ~s|(ID "#{escaped}")|} in headings
+    end
   end
 
   test "identical owner labels do not merge groups or attach the wrong coverage", %{conn: conn} do

@@ -118,9 +118,7 @@ defmodule CrmWeb.CompanyTableComponents do
                 >
                   <div class="sticky left-0 w-fit max-w-[98cqw] space-y-1 px-3 py-2 [overflow-wrap:anywhere]">
                     <strong>{DirectoryControls.label(to_string(@dimension))} · {group.label}</strong>
-                    <span :if={group.duplicate} class="whitespace-pre-wrap text-fg-secondary">
-                      {group_hint(@dimension, group.key)}
-                    </span>
+                    <span :if={group.hint} class="text-fg-secondary">{group.hint}</span>
                     <span class="ml-2 text-xs text-fg-secondary">{length(group.rows)} on this page</span>
                     <.totals summary={group.summary} title="All matches in group" />
                   </div>
@@ -206,18 +204,52 @@ defmodule CrmWeb.CompanyTableComponents do
 
         label =
           if d == :owner,
-            do: (k || "Unassigned") |> String.split() |> Enum.join(" "),
+            do: owner_label(k),
             else: a.qualifications[hd(rows).company_id][to_string(d)]
 
         %{key: k, label: label, rows: rows, summary: summary(a, d, k)}
       end
 
     counts = Enum.frequencies_by(groups, & &1.label)
-    Enum.map(groups, &Map.put(&1, :duplicate, counts[&1.label] > 1))
+
+    Enum.map(groups, fn group ->
+      hint = if counts[group.label] > 1 or needs_hint?(d, group), do: group_hint(d, group.key)
+      Map.put(group, :hint, hint)
+    end)
   end
 
+  defp owner_label(nil), do: "Unassigned"
+
+  defp owner_label(key) do
+    key
+    |> String.replace(~r/[\p{Cf}\x{034F}\x{FE00}-\x{FE0F}]/u, "")
+    |> String.split(~r/[\s\p{Z}\p{Cc}]+/u, trim: true)
+    |> case do
+      [] -> "Blank owner ID"
+      words -> Enum.join(words, " ")
+    end
+  end
+
+  defp needs_hint?(:owner, %{key: key, label: label}) when is_binary(key) do
+    key != label or key == "Unassigned" or String.contains?(key, "\\")
+  end
+
+  defp needs_hint?(_, _), do: false
+
   defp group_hint(_, nil), do: "(no assignment)"
-  defp group_hint(:owner, key), do: "(ID #{Jason.encode!(key)})"
+
+  defp group_hint(:owner, key) do
+    id =
+      key
+      |> Jason.encode!(escape: :unicode_safe)
+      |> String.replace("\u007F", "\\u007F")
+      |> String.replace(~r/ {2,}|(?<=^") | (?="$)/, fn spaces ->
+        String.duplicate("\\u0020", byte_size(spaces))
+      end)
+
+    "(ID #{id})"
+  end
+
   defp group_hint(_, key), do: "(ID #{key})"
 
   defp summary(a, dimension, key) do
