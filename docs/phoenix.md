@@ -516,6 +516,34 @@ company controls on a fresh list. If an existing selection depends on lost
 access, the list pauses. Retry reads the same selection with current permissions.
 Reset deliberately returns to the default list. Neither action repeats a command.
 
+### Returning from a record
+
+Enter or a click opens a preview. Escape and Close restore the name link that
+opened it. A preview loaded directly falls back to the search control. Previous
+and Next follow the applied directory order across pages, regardless of board,
+calendar or local table grouping. Direct records and previews outside the
+results have no neighbors.
+
+[DirectoryNavigation](../lib/crm_web/directory_navigation.ex) pairs a
+[temporary view](#temporary-links) with a separate encrypted position bound to
+that view, session, member, directory, revision and record ID. The position
+holds the page, offset and adjacent IDs. Each destination checks its own
+record access and resolves the list again. A lost reference or changed view
+offers Retry and explicit reopening. Retry only reads. Local grouping,
+selection, drafts and explanations stay out of both references.
+
+The breadcrumb and browser Back from the full record return to the results.
+After a change to totals the table first recalculates on page one. A deliberate
+return then checks the original page and at most one page on each side under
+the new totals. Focus follows the record ID, then the next surviving match,
+then the preceding match or the list heading. A record moved farther away
+than that window uses the same fallback. The browser remembers the scroll
+offset under an opaque reference and brings the focused link into view.
+
+Run [the signed-in navigation check](../integration/directory_navigation_browser_test.exs)
+with built assets and Playwright Chromium available to Node. Set
+`DIRECTORY_SHOTS` to an existing private directory for synthetic screenshots.
+
 ### Companies table
 
 **Group by** offers one visible field at a time. Grouping starts on page one

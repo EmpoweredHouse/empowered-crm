@@ -145,7 +145,7 @@ defmodule CrmWeb.CompaniesLiveTest do
     assert panel =~ "airbnb.com"
     assert panel =~ "Brian"
     assert panel =~ "Renewal"
-    assert has_element?(view, ~s(#preview-open[href="/companies/#{airbnb}"]))
+    assert has_element?(view, ~s(#preview-open[href^="/companies/#{airbnb}?"]))
     refute view |> element("#companies-toolbar-trash") |> render() =~ "preview"
 
     view |> element("#preview-close") |> render_click()

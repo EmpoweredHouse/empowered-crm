@@ -10,6 +10,7 @@ defmodule CrmWeb.Live.DirectoryList do
     ContractCall,
     Directory,
     DirectoryControls,
+    DirectoryNavigation,
     DirectorySnapshots,
     Navigation,
     SavedDirectory,
@@ -28,6 +29,8 @@ defmodule CrmWeb.Live.DirectoryList do
     |> assign(
       kind: kind,
       base: path,
+      record_links: nil,
+      return_focus: nil,
       restart_ref: nil,
       table_group: nil,
       selection: nil,
@@ -57,12 +60,33 @@ defmodule CrmWeb.Live.DirectoryList do
   def open(socket, uri) do
     params = Directory.parse(URI.parse(uri).query)
     ref = socket.assigns.restart_ref
-    socket = assign(socket, request: params, restart_ref: nil)
+    origin = selection_origin(socket.assigns, params)
+    socket = assign(socket, request: params, restart_ref: nil, selection_origin: origin)
+
+    socket =
+      if returning?(params), do: assign(socket, table_group: nil, selection: nil), else: socket
 
     if is_binary(ref) and params == {:ok, %{"view" => ref}},
       do: refresh_table(socket),
       else: reload(socket)
   end
+
+  # A valid in-place step can introduce a snapshot for a bare or private
+  # directory. Keep the selection scope only for that same view.
+  defp selection_origin(
+         %{record_links: %{current: %{view: view}}} = a,
+         {:ok, %{"view" => view, "focus" => _, "preview" => _}}
+       ),
+       do: a.selection_origin
+
+  defp selection_origin(%{preview_id: id, params: p} = a, {:ok, p}) when is_binary(id),
+    do: a.selection_origin
+
+  defp selection_origin(_, {:ok, params}), do: Map.drop(params, ["preview", "focus"])
+  defp selection_origin(_, _), do: nil
+
+  defp returning?({:ok, %{"focus" => _} = params}), do: not Map.has_key?(params, "preview")
+  defp returning?(_), do: false
 
   @spec reload(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def reload(socket) do
@@ -100,7 +124,8 @@ defmodule CrmWeb.Live.DirectoryList do
          {:ok, c} <- SavedDirectory.resolve(a, data, params),
          true <- WorkspaceDirectory.current?(a, c),
          {:ok, custom} <- WorkspaceDirectory.columns(a, c),
-         {:ok, page, cells, cut} <- page_with_cells(a, c, custom),
+         {:ok, page, cells, cut, links} <- DirectoryNavigation.read(a, c, custom, params),
+         true <- DirectoryNavigation.current?(a, params, c),
          {:ok, ^custom} <- WorkspaceDirectory.columns(a, c),
          true <- WorkspaceDirectory.current?(a, c),
          true <- SavedDirectory.current?(a) do
@@ -123,7 +148,9 @@ defmodule CrmWeb.Live.DirectoryList do
         shared: if(c.workspace, do: WorkspaceDirectory.menu(%{a | custom_columns: custom}, 1)),
         submission: nil,
         shared_error: false,
-        params: Map.take(params, ~w(view trash)),
+        source_controls: c,
+        record_links: links,
+        params: list_params(a, params, c, page.controls),
         paused: false,
         search_error: false,
         lookup_error: false,
@@ -133,44 +160,25 @@ defmodule CrmWeb.Live.DirectoryList do
         draft: nil,
         issue: nil
       )
-      |> socket.view.preview(params["preview"])
+      |> socket.view.preview(page.requested_preview)
       |> confirm_viewer(actor)
-      |> restart_url(c.page)
+      |> restart_url(if(params["focus"], do: 1, else: c.page))
     else
       :repair -> paused_menu(socket, data.selected)
       _ -> paused_menu(socket, nil)
     end
   end
 
-  defp page_with_cells(a, %{kind: :company, layout: "table"} = c, custom) do
-    group = if a.table_group in CrmWeb.CompanyTable.dimensions(c), do: a.table_group
-    CrmWeb.CompanyTable.load(a, c, custom, group)
-  end
+  defp list_params(_, params, c, c), do: Map.take(params, ~w(view trash))
 
-  defp page_with_cells(a, c, custom) do
-    if not c.trash and Enum.any?(custom, &Map.get(&1, :abv, false)) and
-         Crm.Bookings.allowed?(a.actor, "crm.find_company_abv") do
-      {result, cut} =
-        Abv.page(a.actor, a.booking_cut, fn changed ->
-          read_cells(a, if(changed, do: %{c | page: 1}, else: c), custom)
-        end)
-
-      with {:ok, page, cells} <- result, do: {:ok, page, cells, cut}
-    else
-      with {:ok, page, cells} <- read_cells(a, c, custom), do: {:ok, page, cells, nil}
-    end
-  end
-
-  defp read_cells(a, c, custom) do
-    with {:ok, page} <- Directory.load(a.session, a.actor, c) do
-      {:ok, page,
-       CrmWeb.RecordValues.cells(
-         a,
-         if(c.trash, do: Enum.reject(custom, &Map.get(&1, :abv, false)), else: custom),
-         page.rows
-       )}
-    end
-  end
+  defp list_params(a, _, _, controls),
+    do: %{
+      "view" =>
+        DirectorySnapshots.put(a.session, a.actor.subject, %{
+          controls
+          | revision: a.saved.revision
+        })
+    }
 
   defp restart_url(%{assigns: %{paused: false, controls: %{page: 1} = c}} = socket, page)
        when page > 1,
@@ -233,6 +241,8 @@ defmodule CrmWeb.Live.DirectoryList do
       repair: nil,
       view_error: false,
       paused: true,
+      record_links: nil,
+      return_focus: nil,
       search_error: false,
       lookup_error: false,
       custom_columns: [],
@@ -267,6 +277,16 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp schedule_check, do: Process.send_after(self(), :directory_access, :timer.seconds(30))
 
+  defp check(:directory_access, %{assigns: %{preview_id: id}} = socket) when is_binary(id) do
+    schedule_check()
+
+    {:halt,
+     if(valid?(socket) and preview_current?(socket.assigns),
+       do: refresh_table(socket),
+       else: invalidate(socket)
+     )}
+  end
+
   defp check(:directory_access, %{assigns: %{summary_cut: cut}} = socket) when not is_nil(cut) do
     schedule_check()
     {:halt, update_table(socket, :timer)}
@@ -286,6 +306,13 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp check(_, socket), do: {:cont, socket}
 
+  defp preview_current?(%{record_links: %{current: link}} = a) do
+    match?({:ok, _}, DirectorySnapshots.fetch(a.session, a.actor.subject, a.kind, link.view)) and
+      match?({:ok, _}, DirectorySnapshots.position(a, link.view, link.focus))
+  end
+
+  defp preview_current?(_), do: true
+
   defp clear_changed_explanation(
          %{assigns: %{explanation: %{id: id, cut: cut}, booking_cut: booking}} = socket,
          page,
@@ -304,7 +331,8 @@ defmodule CrmWeb.Live.DirectoryList do
     a = socket.assigns
 
     with true <- valid?(socket),
-         {:ok, page, cells, booking} <- page_with_cells(a, a.controls, a.custom_columns),
+         {:ok, page, cells, booking} <-
+           DirectoryNavigation.page_with_cells(a, a.controls, a.custom_columns),
          true <- valid?(socket) do
       socket
       |> clear_changed_explanation(page, booking)
@@ -318,6 +346,8 @@ defmodule CrmWeb.Live.DirectoryList do
   end
 
   defp finish_table(%{assigns: %{paused: true}} = socket, _, _), do: socket
+
+  defp finish_table(socket, :navigation, _), do: socket
 
   defp finish_table(socket, :timer, page), do: restart_url(socket, page)
 
@@ -424,6 +454,19 @@ defmodule CrmWeb.Live.DirectoryList do
        when not is_nil(cut) and action in ~w(edit apply cancel group rule remove),
        do: update_table(socket, {action, params})
 
+  defp stale_event(socket, "directory:" <> action, params)
+       when action in ~w(search sort header trash clear layout month column panel) do
+    # Refresh the read first. Only the requested action may issue a patch.
+    fresh = update_table(socket, :navigation)
+
+    if fresh.assigns.paused || fresh.redirected do
+      fresh
+    else
+      result = change(action, params, fresh, fresh.assigns.controls)
+      if result.redirected, do: result, else: restart_url(result, socket.assigns.controls.page)
+    end
+  end
+
   defp stale_event(socket, _, _), do: refresh_table(socket)
 
   defp route(
@@ -484,8 +527,7 @@ defmodule CrmWeb.Live.DirectoryList do
   defp current?(a, actor) do
     {:ok, params} = a.request
 
-    (not Map.has_key?(params, "view") or
-       Directory.resolve(a.session, actor, a.kind, params) == {:ok, a.controls}) and
+    DirectoryNavigation.current?(a, params, a.source_controls) and
       Directory.options(a.kind, actor) == a.opts and WorkspaceDirectory.current?(a, a.controls) and
       WorkspaceDirectory.columns(a, a.controls) == {:ok, a.custom_columns}
   end

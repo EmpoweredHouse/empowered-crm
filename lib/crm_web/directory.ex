@@ -36,6 +36,7 @@ defmodule CrmWeb.Directory do
     params = Map.new(URI.query_decoder(query))
 
     if length(pairs) == map_size(params) and Enum.all?(params, &valid?/1) and
+         (not Map.has_key?(params, "focus") or Map.has_key?(params, "view")) and
          not (Map.has_key?(params, "view") and Map.has_key?(params, "trash")) and
          (not Map.has_key?(params, "create") or map_size(params) == 1),
        do: {:ok, params},
@@ -44,7 +45,9 @@ defmodule CrmWeb.Directory do
 
   def parse(_), do: :invalid
 
-  defp valid?({"view", ref}), do: Regex.match?(~r/\A[A-Za-z0-9_-]{43}\z/, ref)
+  defp valid?({key, ref}) when key in ["view", "focus"],
+    do: Regex.match?(~r/\A[A-Za-z0-9_-]{43}\z/, ref)
+
   defp valid?({"preview", id}), do: Regex.match?(~r/\A[a-zA-Z0-9_-]{1,128}\z/, id)
   defp valid?({"trash", "true"}), do: true
   defp valid?({"create", "1"}), do: true

@@ -117,8 +117,8 @@ defmodule CrmWeb.CompanyTable do
     members = Enum.map(page.rows, &{&1.company_id, group_key(&1, page.qualifications, group)})
 
     context =
-      {Map.drop(params, ["preview"]), DirectoryControls.shared_fields(page.controls),
-       page.controls.page, cut, group, members}
+      {a[:selection_origin] || Map.drop(params, ["preview", "focus"]),
+       DirectoryControls.shared_fields(page.controls), page.controls.page, cut, group, members}
 
     scope = :crypto.hash(:sha256, :erlang.term_to_binary(context))
 

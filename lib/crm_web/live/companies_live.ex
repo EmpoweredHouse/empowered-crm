@@ -50,8 +50,7 @@ defmodule CrmWeb.CompaniesLive do
   end
 
   defp related(socket, query, id) do
-    if ContractCall.can?(socket.assigns.actor, query),
-      do: ContractCall.rows(socket, query, %{company_id: id})
+    CrmWeb.Live.DirectoryRecord.related(socket, query, %{company_id: id})
   end
 
   defp table_actions(%{controls: %{layout: "table", workspace: workspace}, trash: false} = a),
@@ -229,12 +228,22 @@ defmodule CrmWeb.CompaniesLive do
         </.form>
       </.form_panel>
 
+      <div :if={@preview_id && !@previewed} role="status">
+        Company unavailable. <button class="btn btn-sm" phx-click="directory-retry">Retry</button>
+        <.link patch={path(@params)} class="btn btn-sm">Close</.link>
+      </div>
       <.empty :if={!@paused && @rows == []} id="companies-empty">
         {if(@trash, do: "The trash is empty.", else: "No companies match.")}
       </.empty>
 
       <div
-        :if={!@paused || @previewed}
+        id="companies-results"
+        tabindex="-1"
+        phx-hook="DirectoryFocus"
+        data-kind="company"
+        data-selected={@previewed && @preview_id}
+        data-focus={@return_focus}
+        data-return={@record_links && @record_links.current.back}
         class="flex flex-wrap items-start gap-4"
       >
         <div :if={!@paused} class="min-w-0 flex-[999_1_480px]">
@@ -267,8 +276,9 @@ defmodule CrmWeb.CompaniesLive do
           >
             <:col :let={company} label="Name" sort="name">
               <.link
+                id={"open-company-#{company.company_id}"}
                 patch={path(Map.put(@params, "preview", company.company_id))}
-                class="inline-flex hover:underline"
+                class="inline-flex rounded-sm hover:underline focus:outline-2 focus:outline-offset-2 focus:outline-current"
               >
                 <.record_name name={Records.name(company.name, "Unnamed company")} />
               </.link>
@@ -347,7 +357,13 @@ defmodule CrmWeb.CompaniesLive do
           deleted={@previewed.company.deleted_at != nil}
           label="Company details"
           name={Records.name(@previewed.company.name, "Unnamed company")}
-          open={~p"/companies/#{@previewed.company.company_id}"}
+          links={@record_links}
+          base={@base}
+          open={
+            if @record_links,
+              do: @record_links.current.detail,
+              else: ~p"/companies/#{@previewed.company.company_id}"
+          }
           close={path(@params)}
         >
           <:field icon="hero-globe-alt" label="Domain">
@@ -365,6 +381,14 @@ defmodule CrmWeb.CompaniesLive do
           <:field icon="hero-calendar" label="Added">
             <span class="tabular-nums">{Records.day(@previewed.company.added_at)}</span>
           </:field>
+          <:calculation :if={
+            @previewed.people == :unavailable || @previewed.opportunities == :unavailable
+          }>
+            <p role="status">
+              Related records unavailable.
+              <button class="btn btn-sm" phx-click="directory-retry">Retry</button>
+            </p>
+          </:calculation>
           <:calculation :if={!@trash && is_nil(@previewed.company.deleted_at)}>
             <.live_component
               :for={{id, scope} <- preview_scopes(assigns)}
@@ -376,7 +400,7 @@ defmodule CrmWeb.CompaniesLive do
               scope={scope}
             />
           </:calculation>
-          <:section :if={@previewed.people} label="People" count={length(@previewed.people)}>
+          <:section :if={is_list(@previewed.people)} label="People" count={length(@previewed.people)}>
             <p :if={@previewed.people == []} class="text-fg-tertiary">Nobody works here yet.</p>
             <div class="flex flex-wrap gap-1.5">
               <.link
@@ -393,7 +417,7 @@ defmodule CrmWeb.CompaniesLive do
             </div>
           </:section>
           <:section
-            :if={@previewed.opportunities}
+            :if={is_list(@previewed.opportunities)}
             label="Opportunities"
             count={length(@previewed.opportunities)}
           >
