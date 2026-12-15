@@ -20,12 +20,12 @@ defmodule Crm.Contracts.OrganizationMetrics do
   a pending draft in place of the active version. A compatible change retaining
   table support can activate even when a shared column references the metric.
 
-  Local evaluation reads only authorized synthetic snapshots. It writes no
+  Settings evaluation reads only authorized synthetic snapshots. It writes no
   results and calls no provider. Settings can save one immutable package per
   latest formula draft. Restore copies configuration into a fresh draft for
   new review. Preserve manual identities and activation. ABV and ARR are
   editable templates only. Never activate either formula for production,
-  calculate live values or infer an order, eligibility or conversion.
+  calculate live values with either template or infer an order, eligibility or conversion.
 
   Require the exact action for each save, activation and version lookup.
   Preview requires the corresponding action on its draft or saved version.

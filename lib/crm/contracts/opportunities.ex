@@ -329,6 +329,54 @@ defmodule Crm.Contracts.Opportunities do
     param(:in_trash, :boolean, optional: true, label: "The trash instead of the active ones")
   end
 
+  read_model :opportunity_metric_explanation, "Evidence for an active opportunity formula",
+    projects: [] do
+    field(:opportunity_id, {:id, :opportunity})
+    field(:metric_id, {:id, :metric})
+    field(:metric_version, :integer)
+    field(:metric_revision, :integer)
+    field(:effective_date, :date)
+    field(:as_of, :timestamp)
+    field(:state, {:enum, [:known, :unknown, :calculation_error]})
+    field(:expression_version, :integer)
+    field(:evaluator_version, :integer)
+    field(:unit, :string)
+
+    field(:value, :string,
+      optional: true,
+      label: "Exact decimal text or integer millionths for money"
+    )
+
+    field(:inputs_json, :string,
+      label: "Typed inputs with units, states, source versions, revisions and effective dates"
+    )
+
+    field(:steps_json, :string,
+      label: "Evaluated operations in order without formula packages or test cases"
+    )
+
+    field(:reference, :string)
+    field(:expires_at, :timestamp)
+  end
+
+  query :explain_opportunity_metric, "Explain an active opportunity formula",
+    reads: :opportunity_metric_explanation,
+    by: :member,
+    returns: :one,
+    source: "GRO-245 v1",
+    description: """
+    Require direct unrestricted human grants for this read, list and find for
+    metrics and opportunities, find_custom_field and list_opportunity_custom_values
+    for every referenced field. Replay also requires opportunity_custom_value_history.
+    Use an enabled effective same-record formula. Detail includes preview.
+    Reject other surfaces. Never infer a missing contract start date.
+    """ do
+    param(:opportunity_id, {:id, :opportunity})
+    param(:metric_id, {:id, :metric})
+    param(:surface, {:enum, [:detail]}, label: "Detail including preview")
+    param(:reference, :string, optional: true)
+  end
+
   query :find_opportunity, "An opportunity",
     reads: :opportunities,
     by: [:member, :workflow],
