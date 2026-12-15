@@ -3,7 +3,8 @@ const assert = require("node:assert/strict")
 const base = "http://localhost:" + process.argv[2]
 
 async function check(browser, width, directory, kind) {
-  const page = await browser.newPage({viewport: {width, height: 800}})
+  const context = await browser.newContext({viewport: {width, height: 800}})
+  const page = await context.newPage()
   page.setDefaultTimeout(9000)
   const errors = []
   page.on("pageerror", e => errors.push(e.message))
@@ -37,6 +38,11 @@ async function check(browser, width, directory, kind) {
   assert.ok(y > 0)
   await origin.press("Enter")
   await at("#preview-close:focus").waitFor()
+  assert.ok(new URL(page.url()).searchParams.has("focus"), "row preview needs a bound position")
+  const observer = await page.context().newPage()
+  observer.setDefaultTimeout(9000)
+  await observer.goto(page.url())
+  await observer.locator(".phx-connected #preview-close:focus").waitFor()
   await page.keyboard.press("Escape")
   await at("#" + id + ":focus").waitFor()
   await origin.click()
@@ -75,8 +81,20 @@ async function check(browser, width, directory, kind) {
     await at(".phx-connected #back").click()
     await at("#" + next + ":focus").waitFor()
   }
+  // The other tab either receives a periodic refresh or reconnects with the old URL.
+  if (width === 390) await observer.reload()
+  await observer.locator(".phx-connected #" + next + ":focus").waitFor({timeout: 40000})
+  const recovered = new URL(observer.url())
+  assert.ok(recovered.searchParams.has("focus"))
+  assert.ok(!recovered.searchParams.has("preview"))
+  assert.equal(await observer.locator("#preview-open, #directory-paused").count(), 0)
+  await observer.reload()
+  await observer.locator(".phx-connected #" + next + ":focus").waitFor()
+  assert.equal(await observer.locator("#directory-sort select[name=dir]").inputValue(), "desc")
+  assert.equal(await observer.locator(".dir-chip").count(), 1)
+  await observer.close()
   assert.deepEqual(errors, [])
-  await page.close()
+  await context.close()
 }
 
 chromium.launch().then(async browser => {

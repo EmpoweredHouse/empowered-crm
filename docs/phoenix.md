@@ -521,8 +521,19 @@ Reset deliberately returns to the default list. Neither action repeats a command
 Enter or a click opens a preview. Escape and Close restore the name link that
 opened it. A preview loaded directly falls back to the search control. Previous
 and Next follow the applied directory order across pages, regardless of board,
-calendar or local table grouping. Direct records and previews outside the
-results have no neighbors.
+calendar or local table grouping. A row click binds the position before the
+list refreshes. Direct records and previews opened without a row position
+have no neighbors, even when the record happens to be visible.
+
+When a preview leaves its page, the list replaces the preview history entry
+with a return to the same results. Reload, Retry and reconnect resolve that
+position again. An expired position still pauses the list. An independent
+preview keeps its own record lookup even outside the filter.
+
+On a full record, every interaction checks the actor, record access, position,
+view revision and permitted fields. Editing a draft leaves the neighbor links
+in place only while those checks pass. Opening a destination, saving a change,
+retrying or receiving the periodic refresh resolves the results again.
 
 [DirectoryNavigation](../lib/crm_web/directory_navigation.ex) pairs a
 [temporary view](#temporary-links) with a separate encrypted position bound to

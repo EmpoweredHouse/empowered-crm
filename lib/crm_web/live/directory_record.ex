@@ -44,22 +44,22 @@ defmodule CrmWeb.Live.DirectoryRecord do
 
   defp tick(:directory_access, socket) do
     schedule()
-    {:halt, verify(socket)}
+    {:halt, verify(socket, true)}
   end
 
   defp tick(_, socket), do: {:cont, socket}
 
   defp event(event, _, socket) do
-    checked = verify(socket)
+    checked = verify(socket, event == "directory-retry")
 
     if checked.assigns.record_denied || event == "directory-retry",
       do: {:halt, checked},
       else: {:cont, checked}
   end
 
-  defp verify(%{assigns: %{record_denied: true}} = socket), do: socket
+  defp verify(%{assigns: %{record_denied: true}} = socket, _), do: socket
 
-  defp verify(socket) do
+  defp verify(socket, reload) do
     a = socket.assigns
 
     {query, key} =
@@ -71,13 +71,26 @@ defmodule CrmWeb.Live.DirectoryRecord do
 
     with {:ok, actor} when actor == a.actor <- ContractCall.actor(socket),
          %{^key => ^id} <- ContractCall.row(socket, query, %{key => id}) do
-      refresh(socket)
+      check_links(socket, reload, a.directory_request)
     else
       _ -> unavailable(socket)
     end
   rescue
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> unavailable(socket)
   end
+
+  defp check_links(socket, true, _), do: refresh(socket)
+  defp check_links(socket, _, {:ok, params}) when map_size(params) == 0, do: refresh(socket)
+
+  defp check_links(socket, _, {:ok, params}) do
+    a = socket.assigns
+
+    if DirectoryNavigation.valid_detail?(a, params, a.directory_id),
+      do: socket,
+      else: assign(socket, record_links: :invalid, directory_back: nil)
+  end
+
+  defp check_links(socket, _, _), do: assign(socket, record_links: :invalid, directory_back: nil)
 
   defp unavailable(socket) do
     assign(socket,

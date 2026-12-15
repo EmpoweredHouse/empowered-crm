@@ -59,6 +59,19 @@ defmodule CrmWeb.Live.DirectoryList do
   @spec open(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def open(socket, uri) do
     params = Directory.parse(URI.parse(uri).query)
+
+    case DirectoryNavigation.row_preview(socket.assigns, params) do
+      nil ->
+        open_request(socket, params)
+
+      link ->
+        socket
+        |> assign(record_links: %{current: link})
+        |> push_patch(to: link.preview, replace: true)
+    end
+  end
+
+  defp open_request(socket, params) do
     ref = socket.assigns.restart_ref
     origin = selection_origin(socket.assigns, params)
     socket = assign(socket, request: params, restart_ref: nil, selection_origin: origin)
@@ -162,7 +175,7 @@ defmodule CrmWeb.Live.DirectoryList do
       )
       |> socket.view.preview(page.requested_preview)
       |> confirm_viewer(actor)
-      |> restart_url(if(params["focus"], do: 1, else: c.page))
+      |> reconcile_url(params, c.page)
     else
       :repair -> paused_menu(socket, data.selected)
       _ -> paused_menu(socket, nil)
@@ -179,6 +192,18 @@ defmodule CrmWeb.Live.DirectoryList do
           | revision: a.saved.revision
         })
     }
+
+  defp reconcile_url(
+         %{assigns: %{paused: false, preview_id: nil}} = socket,
+         %{"focus" => _, "preview" => _} = params,
+         _
+       ) do
+    path = socket.assigns.base <> "?" <> URI.encode_query(Map.delete(params, "preview"))
+    if connected?(socket), do: push_patch(socket, to: path, replace: true), else: socket
+  end
+
+  defp reconcile_url(socket, %{"focus" => _}, _), do: socket
+  defp reconcile_url(socket, _, page), do: restart_url(socket, page)
 
   defp restart_url(%{assigns: %{paused: false, controls: %{page: 1} = c}} = socket, page)
        when page > 1,
@@ -869,11 +894,20 @@ defmodule CrmWeb.Live.DirectoryList do
             do: %{summary: a.summary_cut, booking: a.booking_cut}
 
         ref = DirectorySnapshots.put(a.session, a.actor.subject, %{c | traversal: traversal})
-        params = if preview, do: %{view: ref, preview: preview}, else: %{view: ref}
-        socket = assign(socket, :restart_ref, if(restart, do: ref))
-        push_patch(socket, to: a.base <> "?" <> URI.encode_query(params))
+        patch_view(socket, ref, preview, restart)
 
       _ ->
+        pause(socket)
+    end
+  end
+
+  defp patch_view(socket, ref, preview, restart) do
+    case DirectoryNavigation.preview_params(socket.assigns, ref, preview) do
+      {:ok, params} ->
+        socket = assign(socket, :restart_ref, if(restart, do: ref))
+        push_patch(socket, to: socket.assigns.base <> "?" <> URI.encode_query(params))
+
+      :invalid ->
         pause(socket)
     end
   end

@@ -52,9 +52,13 @@ defmodule CrmWeb.CompanyLive do
 
   @impl true
   def handle_event(event, params, socket)
-      when event in ~w(reload-qualification draft-qualification save-qualification),
-      do:
-        {:noreply, QualificationPanel.handle(socket, event, params) |> DirectoryRecord.refresh()}
+      when event in ~w(reload-qualification draft-qualification save-qualification) do
+    updated = QualificationPanel.handle(socket, event, params)
+
+    if event == "draft-qualification",
+      do: {:noreply, updated},
+      else: {:noreply, DirectoryRecord.refresh(updated)}
+  end
 
   def handle_event(event, params, socket)
       when event in ~w(save-account draft-account reload-account) do

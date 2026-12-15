@@ -99,6 +99,19 @@ defmodule CrmWeb.Directory do
     end
   end
 
+  @spec available?(struct(), DirectoryControls.t()) :: boolean()
+  def available?(actor, controls) do
+    opts = options(controls.kind, actor)
+
+    with {:ok, _} <- DirectoryControls.query(controls, opts),
+         true <- available?(controls),
+         {:ok, _} <- labels(actor, opts, controls, [], []) do
+      true
+    else
+      _ -> false
+    end
+  end
+
   defp available?(%{kind: :company, filter: tree}) do
     not Enum.any?(
       DirectoryControls.nodes(tree),

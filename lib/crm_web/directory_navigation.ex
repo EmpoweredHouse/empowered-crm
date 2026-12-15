@@ -43,6 +43,45 @@ defmodule CrmWeb.DirectoryNavigation do
 
   def current?(_, _, _), do: true
 
+  # Bind an in-place row activation to the page the member actually saw.
+  # A fresh visit with only a preview ID has no referring row.
+  @spec row_preview(map(), term()) :: map() | nil
+  def row_preview(
+        %{params: applied, paused: false, rows: rows} = a,
+        {:ok, %{"preview" => id} = params}
+      )
+      when is_list(rows) do
+    with true <- Map.delete(params, "preview") == applied,
+         ids = ids(a),
+         index when is_integer(index) <- Enum.find_index(ids, &(&1 == id)) do
+      ref =
+        applied["view"] ||
+          DirectorySnapshots.put(a.session, a.actor.subject, %{
+            a.controls
+            | revision: a.saved.revision
+          })
+
+      target(a, ref, ids, index, (a.controls.page - 1) * 25 + index, nil)
+    else
+      _ -> nil
+    end
+  end
+
+  def row_preview(_, _), do: nil
+
+  @spec preview_params(map(), String.t(), String.t() | nil) :: {:ok, map()} | :invalid
+  def preview_params(_, view, nil), do: {:ok, %{view: view}}
+  def preview_params(%{record_links: nil}, view, id), do: {:ok, %{view: view, preview: id}}
+
+  def preview_params(%{record_links: %{current: link}} = a, view, id) do
+    with {:ok, %{id: ^id} = position} <- DirectorySnapshots.position(a, link.view, link.focus) do
+      focus = DirectorySnapshots.anchor(a, %{position | view: view})
+      {:ok, %{view: view, focus: focus, preview: id}}
+    else
+      _ -> :invalid
+    end
+  end
+
   @spec read(map(), struct(), list(), map()) ::
           {:ok, map(), map(), term(), map() | nil} | :invalid
   def read(a, c, fields, params) do
@@ -52,7 +91,7 @@ defmodule CrmWeb.DirectoryNavigation do
            {:ok, result, values, booking} <-
              locate(a, c, fields, params, position, {page, cells, cut}),
            context = a |> Map.merge(result) |> Map.put(:custom_columns, fields),
-           id = if(a[:directory_id], do: a.directory_id, else: result.requested_preview),
+           id = a[:directory_id] || (position && result.requested_preview),
            links when links != :invalid <- links(context, id, params) do
         {:ok, result, values, booking, links}
       end
@@ -74,7 +113,6 @@ defmodule CrmWeb.DirectoryNavigation do
     # A changed cut has already restarted the table. Only deliberate record
     # navigation can now seek a verified identity under the new cut.
     preview = params["preview"]
-    was_visible = preview && a[:rows] && preview in ids(a)
     restart = c.page != page.controls.page
     target = if pos, do: pos.page, else: c.page
     seek = pos != nil or (restart and is_binary(preview))
@@ -82,25 +120,13 @@ defmodule CrmWeb.DirectoryNavigation do
     fresh = %{a | summary_cut: page[:summary_cut], booking_cut: cut, paused: false}
     current = {page, cells, cut}
 
-    with {:ok, result} <- seek(fresh, fields, current, traversal, if(seek, do: target)),
-         {found, _, _} = result,
-         ids = ids(found),
-         true <- is_nil(pos) or is_nil(preview) or preview in ids do
-      cond do
-        pos && is_nil(preview) ->
-          restore(fresh, fields, result, traversal, pos, ids)
+    with {:ok, {found, _, _} = result} <-
+           seek(fresh, fields, current, traversal, if(seek, do: target)) do
+      ids = ids(found)
 
-        restart and preview not in ids ->
-          finish(current, nil, nil)
-
-        was_visible && preview not in ids ->
-          finish(result, nil, nil)
-
-        true ->
-          finish(result, nil, preview)
-      end
-    else
-      _ -> :invalid
+      if pos && (is_nil(preview) or preview not in ids),
+        do: restore(fresh, fields, result, traversal, pos, ids),
+        else: finish(result, nil, preview)
     end
   end
 
@@ -177,7 +203,7 @@ defmodule CrmWeb.DirectoryNavigation do
          {:ok, after_rows} <- adjacent(a, index >= length(rows) - 2 and a.more, 1),
          true <- SavedDirectory.current?(a) and WorkspaceDirectory.current?(a, c),
          {:ok, fields} when fields == a.custom_columns <- WorkspaceDirectory.columns(a, c) do
-      ref = params["view"] || original_view(a, c)
+      ref = Map.fetch!(params, "view")
       all = before ++ rows ++ after_rows
       offset = length(before) + index
 
@@ -188,16 +214,6 @@ defmodule CrmWeb.DirectoryNavigation do
     else
       _ -> :invalid
     end
-  end
-
-  defp original_view(a, c) do
-    previous = a[:record_links] && a.record_links.current.view
-    controls = %{c | revision: a.saved.revision}
-
-    if previous &&
-         DirectorySnapshots.fetch(a.session, a.actor.subject, a.kind, previous) == {:ok, controls},
-       do: previous,
-       else: DirectorySnapshots.put(a.session, a.actor.subject, controls)
   end
 
   defp adjacent(_, false, _), do: {:ok, []}
@@ -245,8 +261,32 @@ defmodule CrmWeb.DirectoryNavigation do
   defp ids(%{controls: %{kind: :company}, rows: rows}), do: Enum.map(rows, & &1.company_id)
   defp ids(%{rows: rows}), do: Enum.map(rows, & &1.person_id)
 
+  @spec valid_detail?(map(), map(), String.t()) :: boolean()
+  def valid_detail?(a, params, id) do
+    with {:ok, context, controls, _} <- context(a, params, id),
+         true <- Directory.available?(a.actor, controls) do
+      SavedDirectory.current?(context)
+    else
+      _ -> false
+    end
+  end
+
   @spec detail(map(), map(), String.t()) :: {:ok, map() | nil} | :invalid
-  def detail(a, %{"view" => view, "focus" => ref} = params, id) when map_size(params) == 2 do
+  def detail(a, params, id) do
+    with {:ok, a, c, fields} <- context(a, params, id),
+         {:ok, _, _, _, links} <- read(a, c, fields, params),
+         {:ok, ^fields} <- WorkspaceDirectory.columns(a, c),
+         true <- WorkspaceDirectory.current?(a, c) and SavedDirectory.current?(a),
+         true <- current?(a, params, c) do
+      {:ok, links}
+    else
+      _ -> :invalid
+    end
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> :invalid
+  end
+
+  defp context(a, %{"view" => view, "focus" => ref} = params, id) when map_size(params) == 2 do
     with {:ok, data} <- SavedDirectory.read(a),
          a =
            Map.merge(a, %{
@@ -261,18 +301,12 @@ defmodule CrmWeb.DirectoryNavigation do
          {:ok, %{id: ^id}} <- DirectorySnapshots.position(a, view, ref),
          {:ok, c} <- SavedDirectory.resolve(a, data, params),
          true <- WorkspaceDirectory.current?(a, c),
-         {:ok, fields} <- WorkspaceDirectory.columns(a, c),
-         {:ok, _, _, _, links} <- read(a, c, fields, params),
-         {:ok, ^fields} <- WorkspaceDirectory.columns(a, c),
-         true <- WorkspaceDirectory.current?(a, c) and SavedDirectory.current?(a),
-         true <- current?(a, params, c) do
-      {:ok, links}
+         {:ok, fields} <- WorkspaceDirectory.columns(a, c) do
+      {:ok, a, c, fields}
     else
       _ -> :invalid
     end
-  rescue
-    _ in [DBConnection.ConnectionError, Postgrex.Error] -> :invalid
   end
 
-  def detail(_, _, _), do: :invalid
+  defp context(_, _, _), do: :invalid
 end
