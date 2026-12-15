@@ -138,7 +138,7 @@ defmodule CrmWeb.CompaniesLiveTest do
     {:ok, view, _html} = live(signed_in(conn), ~p"/companies")
     refute has_element?(view, "#company-preview")
 
-    view |> element("#company-#{airbnb} > td:first-child") |> render_click()
+    view |> element("#company-#{airbnb} > td:nth-child(2)") |> render_click()
     assert_patch(view, ~p"/companies?preview=#{airbnb}")
 
     panel = view |> element("#company-preview") |> render()

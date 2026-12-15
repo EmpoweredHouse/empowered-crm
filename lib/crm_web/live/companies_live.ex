@@ -55,14 +55,14 @@ defmodule CrmWeb.CompaniesLive do
   end
 
   defp table_actions(%{controls: %{layout: "table", workspace: workspace}, trash: false} = a),
-    do: ExplanationPanel.linked(a.actor, a.custom_columns, workspace, :table)
+    do: ExplanationPanel.linked(a.actor, a.table_fields, workspace, :table)
 
   defp table_actions(_), do: []
 
   defp preview_scopes(%{controls: %{workspace: nil}}), do: [{"preview-direct", :detail}]
 
   defp preview_scopes(a) do
-    for item <- ExplanationPanel.linked(a.actor, a.custom_columns, a.controls.workspace, :detail),
+    for item <- ExplanationPanel.linked(a.actor, a.table_fields, a.controls.workspace, :detail),
         do: {"preview-" <> item.metric, item.scope}
   end
 
@@ -234,10 +234,10 @@ defmodule CrmWeb.CompaniesLive do
       </.empty>
 
       <div
-        :if={@rows != [] || @previewed || @controls.layout != "table"}
+        :if={!@paused || @previewed}
         class="flex flex-wrap items-start gap-4"
       >
-        <div :if={@rows != [] || @controls.layout != "table"} class="min-w-0 flex-[999_1_480px]">
+        <div :if={!@paused} class="min-w-0 flex-[999_1_480px]">
           <.live_component
             :if={@explanation && @explanation.cut == @summary_cut}
             module={ExplanationPanel}
@@ -252,6 +252,11 @@ defmodule CrmWeb.CompaniesLive do
           />
           <DirectoryComponents.results
             calendar={@calendar}
+            selection={@selection}
+            dimension={@table_group}
+            directory_totals={@directory_totals}
+            abv_totals={@abv_totals}
+            qualifications={@qualifications}
             controls={@controls}
             companies={@companies}
             id="companies"
@@ -289,7 +294,10 @@ defmodule CrmWeb.CompaniesLive do
             >
               {@qualifications[record.company_id][key]}
             </:col>
-            <:col :let={record} :for={field <- @custom_columns} label={field.name}>
+            <:col :let={company} :if={@main_contacts} label="Main contact">
+              {@main_contacts[company.company_id]}
+            </:col>
+            <:col :let={record} :for={field <- @table_fields} label={field.name}>
               <span class="text-fg-secondary">{Map.get(
                 @value_cells,
                 {field.field_id, record.company_id},

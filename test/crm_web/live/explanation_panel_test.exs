@@ -207,6 +207,46 @@ defmodule CrmWeb.ExplanationPanelTest do
     refute has_element?(v, "#calculations button", "Next lines")
   end
 
+  test "the first explanation after a currency change uses fresh data and closes on grouping", %{
+    conn: conn
+  } do
+    f = Fixtures.requests("find_company_abv", CrmWeb.ApiCase.member("reader"))
+    metric = f.expected["metric_id"]
+    company = f.success.company_id
+
+    json =
+      ~s|{"columns":["name","owner","metric:#{metric}"],"dir":"asc","filter":null,"sort":"name","version":1}|
+
+    given("crm.publish_workspace_view", %{kind: "company", definition: json})
+    v = shared(signed_in(conn, "reader", without(["crm.company_abv_totals"])))
+    selector = "#explain-#{company}-#{metric}"
+
+    given("crm.set_reporting_currency", %{
+      reporting_id: "organization",
+      expected_revision: 1,
+      currency_code: "EUR"
+    })
+
+    v |> element(selector) |> render_click()
+    assert has_element?(v, "#table-calculations-result", "EUR")
+    refute has_element?(v, "#company-preview")
+    v |> form("#company-group", dimension: "owner") |> render_change()
+    assert has_element?(v, "#companies th", "Account owner")
+    refute has_element?(v, "#table-calculations-result")
+
+    v |> element(selector) |> render_click()
+    assert has_element?(v, "#table-calculations-result", "reporting currency EUR")
+
+    given("crm.set_reporting_currency", %{
+      reporting_id: "organization",
+      expected_revision: 2,
+      currency_code: "PLN"
+    })
+
+    v |> element("#select-#{company}") |> render_click()
+    refute has_element?(v, "#table-calculations-result")
+  end
+
   test "table and linked preview keep distinct references and lose a replaced column", %{
     conn: conn
   } do

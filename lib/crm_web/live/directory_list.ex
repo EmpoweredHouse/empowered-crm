@@ -29,6 +29,8 @@ defmodule CrmWeb.Live.DirectoryList do
       kind: kind,
       base: path,
       restart_ref: nil,
+      table_group: nil,
+      selection: nil,
       custom_columns: [],
       value_cells: %{},
       booking_cut: nil,
@@ -104,7 +106,15 @@ defmodule CrmWeb.Live.DirectoryList do
          true <- SavedDirectory.current?(a) do
       socket
       |> refresh_favorites(refresh)
-      |> assign(summary_cut: nil, directory_totals: [], abv_totals: [])
+      |> assign(
+        summary_cut: nil,
+        directory_totals: [],
+        abv_totals: [],
+        table_group: nil,
+        selection: nil,
+        main_contacts: nil,
+        table_fields: custom
+      )
       |> assign(page)
       |> assign(
         custom_columns: custom,
@@ -133,7 +143,7 @@ defmodule CrmWeb.Live.DirectoryList do
   end
 
   defp page_with_cells(a, %{kind: :company, layout: "table"} = c, custom) do
-    group = if "owner" in c.columns, do: :owner
+    group = if a.table_group in CrmWeb.CompanyTable.dimensions(c), do: a.table_group
     CrmWeb.CompanyTable.load(a, c, custom, group)
   end
 
@@ -231,6 +241,10 @@ defmodule CrmWeb.Live.DirectoryList do
       summary_cut: nil,
       directory_totals: [],
       abv_totals: [],
+      table_group: nil,
+      selection: nil,
+      main_contacts: nil,
+      table_fields: [],
       rows: [],
       qualifications: %{},
       calendar: nil,
@@ -255,24 +269,7 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp check(:directory_access, %{assigns: %{summary_cut: cut}} = socket) when not is_nil(cut) do
     schedule_check()
-    a = socket.assigns
-
-    # A periodic check must not discard an in-progress shared column selection.
-    with true <- valid?(socket),
-         {:ok, page, cells, booking} <- page_with_cells(a, a.controls, a.custom_columns),
-         true <- valid?(socket) do
-      updated =
-        socket
-        |> clear_changed_explanation(page)
-        |> assign(page)
-        |> assign(value_cells: cells, booking_cut: booking)
-        |> refresh_menu()
-        |> restart_url(a.controls.page)
-
-      {:halt, updated}
-    else
-      _ -> {:halt, refresh_table(socket)}
-    end
+    {:halt, update_table(socket, :timer)}
   rescue
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> {:halt, pause(socket)}
   end
@@ -289,13 +286,54 @@ defmodule CrmWeb.Live.DirectoryList do
 
   defp check(_, socket), do: {:cont, socket}
 
-  defp clear_changed_explanation(%{assigns: %{explanation: %{id: id, cut: cut}}} = socket, page) do
+  defp clear_changed_explanation(
+         %{assigns: %{explanation: %{id: id, cut: cut}, booking_cut: booking}} = socket,
+         page,
+         booking
+       ) do
     if page.summary_cut == cut and Enum.any?(page.rows, &(&1.company_id == id)),
       do: socket,
       else: assign(socket, explanation: nil)
   end
 
-  defp clear_changed_explanation(socket, _), do: socket
+  defp clear_changed_explanation(socket, _, _), do: assign(socket, explanation: nil)
+
+  # Validate the original page reference before the read can reset pagination.
+  # Only editor input can accompany a restart. Writes never enter this path.
+  defp update_table(socket, interaction) do
+    a = socket.assigns
+
+    with true <- valid?(socket),
+         {:ok, page, cells, booking} <- page_with_cells(a, a.controls, a.custom_columns),
+         true <- valid?(socket) do
+      socket
+      |> clear_changed_explanation(page, booking)
+      |> assign(page)
+      |> assign(value_cells: cells, booking_cut: booking)
+      |> refresh_menu()
+      |> finish_table(interaction, a.controls.page)
+    else
+      _ -> refresh_table(socket)
+    end
+  end
+
+  defp finish_table(%{assigns: %{paused: true}} = socket, _, _), do: socket
+
+  defp finish_table(socket, :timer, page), do: restart_url(socket, page)
+
+  defp finish_table(socket, {:select, params}, page) do
+    socket
+    |> assign(selection: CrmWeb.CompanyTable.select(socket.assigns, params))
+    |> restart_url(page)
+  end
+
+  defp finish_table(socket, {action, params}, page) do
+    updated = change(action, params, socket, socket.assigns.controls)
+
+    if action == "apply" and is_nil(updated.assigns.issue),
+      do: updated,
+      else: restart_url(updated, page)
+  end
 
   # Only a background reload or its own page-one patch can carry an editor forward.
   defp refresh_table(socket) do
@@ -356,8 +394,20 @@ defmodule CrmWeb.Live.DirectoryList do
       a.booking_cut != nil and fresh(socket) != {:ok, a.actor} ->
         {:halt, pause(socket)}
 
+      event == "company-select" and not is_nil(a.selection) ->
+        {:halt, update_table(socket, {:select, params})}
+
+      # Explain is a read. Resolve the row and its visible metric against the refreshed table.
+      event == "explain" and not is_nil(a.summary_cut) ->
+        refreshed = update_table(socket, :timer)
+        if refreshed.assigns.paused, do: {:halt, refreshed}, else: route(event, params, refreshed)
+
+      # Grouping already validates the view and loads a fresh page one through its patch.
+      event == "company-group" ->
+        route(event, params, socket)
+
       a.booking_cut != nil and Abv.stale?(a.actor, a.booking_cut) ->
-        {:halt, refresh_table(socket)}
+        {:halt, stale_event(socket, event, params)}
 
       true ->
         route(event, params, socket)
@@ -365,6 +415,16 @@ defmodule CrmWeb.Live.DirectoryList do
   rescue
     _ in [DBConnection.ConnectionError, Postgrex.Error] -> {:halt, pause(socket)}
   end
+
+  defp stale_event(
+         %{assigns: %{summary_cut: cut, panel: "filters"}} = socket,
+         "directory:" <> action,
+         params
+       )
+       when not is_nil(cut) and action in ~w(edit apply cancel group rule remove),
+       do: update_table(socket, {action, params})
+
+  defp stale_event(socket, _, _), do: refresh_table(socket)
 
   defp route(
          "directory-default",
@@ -429,6 +489,27 @@ defmodule CrmWeb.Live.DirectoryList do
       Directory.options(a.kind, actor) == a.opts and WorkspaceDirectory.current?(a, a.controls) and
       WorkspaceDirectory.columns(a, a.controls) == {:ok, a.custom_columns}
   end
+
+  defp dispatch("company-select", _, socket), do: {:halt, socket}
+
+  defp dispatch(
+         "company-group",
+         %{"dimension" => dimension},
+         %{assigns: %{selection: %{}, controls: c}} = socket
+       ) do
+    group = Enum.find(CrmWeb.CompanyTable.dimensions(c), &(to_string(&1) == dimension))
+
+    if dimension == "" or not is_nil(group) do
+      {:halt,
+       socket
+       |> assign(table_group: group, selection: nil, explanation: nil)
+       |> patch(%{c | page: 1})}
+    else
+      {:halt, socket}
+    end
+  end
+
+  defp dispatch("company-group", _, socket), do: {:halt, socket}
 
   defp dispatch("workspace:" <> action, params, socket) do
     {:halt, workspace(action, params, socket)}

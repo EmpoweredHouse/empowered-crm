@@ -120,7 +120,11 @@ defmodule CrmWeb.Directory do
         {:ok,
          Map.new(
            values,
-           &{&1.company_id, CrmWeb.QualificationPanel.display(&1, Map.get(opts, :nodes))}
+           fn row ->
+             display = CrmWeb.QualificationPanel.display(row, Map.get(opts, :nodes))
+             keys = Map.take(row, [:icp, :industry_id])
+             {row.company_id, Map.put(display, :keys, keys)}
+           end
          )}
       else
         _ -> :invalid

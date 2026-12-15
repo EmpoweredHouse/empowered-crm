@@ -781,6 +781,9 @@ defmodule CrmWeb.DirectoryComponents do
   end
 
   @spec results(map()) :: Phoenix.LiveView.Rendered.t()
+  def results(%{controls: %{kind: :company, layout: "table"}} = assigns),
+    do: CrmWeb.CompanyTableComponents.table(assigns)
+
   def results(%{controls: %{layout: "table"}} = assigns) do
     CrmWeb.CoreComponents.table(assigns)
   end

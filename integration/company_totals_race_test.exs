@@ -136,6 +136,8 @@ defmodule Crm.CompanyTotalsRaceTest do
     end
 
     view |> form("#workspace-review") |> render_submit()
+    view |> form("#company-group", dimension: "owner") |> render_change()
+    assert_patch(view)
     {view, signed}
   end
 end
