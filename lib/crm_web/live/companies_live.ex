@@ -195,12 +195,17 @@ defmodule CrmWeb.CompaniesLive do
       </.empty>
 
       <div
-        :if={@rows != [] || @previewed || @controls.layout != "table"}
+        :if={!@paused || @previewed}
         class="flex flex-wrap items-start gap-4"
       >
-        <div :if={@rows != [] || @controls.layout != "table"} class="min-w-0 flex-[999_1_480px]">
+        <div :if={!@paused} class="min-w-0 flex-[999_1_480px]">
           <DirectoryComponents.results
             calendar={@calendar}
+            selection={@selection}
+            dimension={@table_group}
+            directory_totals={@directory_totals}
+            abv_totals={@abv_totals}
+            qualifications={@qualifications}
             controls={@controls}
             companies={@companies}
             id="companies"
@@ -238,7 +243,10 @@ defmodule CrmWeb.CompaniesLive do
             >
               {@qualifications[record.company_id][key]}
             </:col>
-            <:col :let={record} :for={field <- @custom_columns} label={field.name}>
+            <:col :let={company} :if={@main_contacts} label="Main contact">
+              {@main_contacts[company.company_id]}
+            </:col>
+            <:col :let={record} :for={field <- @table_fields} label={field.name}>
               <span class="text-fg-secondary">{Map.get(
                 @value_cells,
                 {field.field_id, record.company_id},

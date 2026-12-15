@@ -11,6 +11,8 @@ defmodule CrmWeb.DirectoryBrowserTest do
 
     {:ok, {_, port}} = ThousandIsland.listener_info(pid)
 
+    signed = signed_in(conn)
+
     for {name, person, title, owner} <- [
           {"Orchid Studio", "Ada Park", "Design lead", "Ada"},
           {"Harbor Works", "Mira Lake", "Director", "Mira"},
@@ -28,7 +30,7 @@ defmodule CrmWeb.DirectoryBrowserTest do
             account_owner_id: owner,
             domain_name: %{primary_link_url: domain},
             annual_revenue: %{
-              currency_code: "EUR",
+              currency_code: if(name == "Northlight", do: "USD", else: "EUR"),
               amount_micros: String.length(name) * 10_000_000_000
             }
           },
@@ -37,15 +39,41 @@ defmodule CrmWeb.DirectoryBrowserTest do
 
       [first, last] = String.split(person)
 
-      given("crm.add_person", %{
-        company_id: company,
-        job_title: title,
-        name: %{first_name: first, last_name: last},
-        emails: %{primary_email: String.downcase(first) <> "@" <> domain}
-      })
+      employee =
+        given(
+          "crm.add_person",
+          %{
+            company_id: company,
+            job_title: title,
+            name: %{first_name: first, last_name: last},
+            emails: %{primary_email: String.downcase(first) <> "@" <> domain}
+          },
+          :person_id
+        )
+
+      if name == "Orchid Studio" do
+        current =
+          CrmWeb.ContractCall.row(signed, "crm.find_company_main_contact", %{
+            company_id: company,
+            candidate_id: employee
+          })
+
+        given("crm.select_main_contact", %{
+          company_id: company,
+          person_id: employee,
+          expected_revision: current.revision
+        })
+
+        given("crm.set_company_icp", %{
+          company_id: company,
+          icp: true,
+          expected_revision: 0,
+          expected_lifecycle_revision: 0
+        })
+      end
     end
 
-    cookie = get(signed_in(conn), "/companies").resp_cookies["_crm_key"].value
+    cookie = get(signed, "/companies").resp_cookies["_crm_key"].value
 
     {output, code} =
       System.cmd("node", ["integration/directory_test.js", to_string(port)],

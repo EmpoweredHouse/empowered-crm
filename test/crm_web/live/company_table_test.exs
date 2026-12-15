@@ -1,0 +1,236 @@
+defmodule CrmWeb.CompanyTableTest do
+  use CrmWeb.LiveCase
+  alias CrmWeb.ContractCall
+
+  test "only an explicit active employee appears, and transfer or trash clears the selection", %{
+    conn: conn
+  } do
+    id = given("crm.add_company", %{name: "North"}, :company_id)
+    other = given("crm.add_company", %{name: "South"}, :company_id)
+
+    person =
+      given(
+        "crm.add_person",
+        %{company_id: id, name: %{first_name: "Mira", last_name: "Park"}},
+        :person_id
+      )
+
+    signed = signed_in(conn)
+    {:ok, view, _} = live(signed, "/companies")
+    assert has_element?(view, "#company-#{id}", "Unassigned")
+    refute has_element?(view, "#companies", "Mira")
+    select_contact(signed, id, person)
+    send(view.pid, :directory_access)
+    assert has_element?(view, "#company-#{id}", "Mira Park")
+    {:ok, denied, _} = live(signed_in(conn, "reader", without(["crm.list_people"])), "/companies")
+    refute has_element?(denied, "th", "Main contact")
+    refute render(denied) =~ "Mira Park"
+    given("crm.move_person_to_company", %{person_id: person, company_id: other})
+    send(view.pid, :directory_access)
+    refute has_element?(view, "#companies", "Mira Park")
+    select_contact(signed, other, person)
+    given("crm.delete_company", %{company_id: other})
+    view |> element("#companies-toolbar-trash") |> render_click()
+    refute has_element?(view, "th", "Main contact")
+    given("crm.restore_company", %{company_id: other})
+    view |> element("#companies-toolbar-trash") |> render_click()
+    assert has_element?(view, "#company-#{other}", "Unassigned")
+    refute has_element?(view, "#companies", "Mira Park")
+  end
+
+  test "false and missing are separate groups, and zero and mixed currencies survive", %{
+    conn: conn
+  } do
+    a =
+      given(
+        "crm.add_company",
+        %{name: "A", annual_revenue: %{currency_code: "EUR", amount_micros: 0}},
+        :company_id
+      )
+
+    b =
+      given(
+        "crm.add_company",
+        %{name: "B", annual_revenue: %{currency_code: "USD", amount_micros: 1_000_000}},
+        :company_id
+      )
+
+    given("crm.add_company", %{name: "C"})
+
+    given("crm.set_company_icp", %{
+      company_id: a,
+      icp: false,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0
+    })
+
+    given("crm.set_company_employee_count", %{
+      company_id: b,
+      employee_count: 0,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0
+    })
+
+    {:ok, view, _} = live(signed_in(conn), "/companies")
+    view |> form("#company-group", dimension: "icp") |> render_change()
+    assert has_element?(view, "#companies th", "ICP · No")
+    assert has_element?(view, "#companies th", "ICP · Unknown")
+    assert has_element?(view, "#companies th:first-child", "0.00 EUR")
+    assert has_element?(view, "#company-#{b} td", ~r/^0$/)
+    assert has_element?(view, "#company-footer", "2 known · 1 unknown")
+    assert has_element?(view, "#company-footer", "1.00 USD")
+    assert has_element?(view, "#company-footer", "0.00 EUR")
+    view |> form("#companies-toolbar-search", q: "Nothing") |> render_change()
+    assert has_element?(view, "#company-footer", "0 companies")
+    refute has_element?(view, "#companies")
+    view |> element("#directory-fields") |> render_click()
+    view |> element("#column-revenue") |> render_click()
+    refute has_element?(view, "#company-footer")
+  end
+
+  test "a changed page rejects stale clicks even without aggregate access", %{conn: conn} do
+    id = given("crm.add_company", %{name: "A"}, :company_id)
+    given("crm.add_company", %{name: "B"})
+
+    {:ok, view, _} =
+      live(signed_in(conn, "reader", without(["crm.company_directory_totals"])), "/companies")
+
+    refute has_element?(view, "#company-footer")
+    view |> element("#select-#{id}") |> render_click()
+    assert has_element?(view, "#company-select-page[aria-checked=mixed]")
+    refute has_element?(view, "#company-preview")
+    generation = state(view).selection.generation
+    render_click(view, "company-select", %{"generation" => generation, "id" => "foreign"})
+    assert state(view).selection.selected == MapSet.new([id])
+    given("crm.add_company", %{name: "C"})
+    render_click(view, "company-select", %{"generation" => generation, "id" => "all"})
+    assert has_element?(view, "#company-selection", "Selected 0 of 3")
+    render_click(view, "company-select", %{"generation" => generation, "id" => id})
+    assert has_element?(view, "#company-selection", "Selected 0 of 3")
+    view |> element("#company-select-page") |> render_click()
+    given("crm.delete_company", %{company_id: id})
+    send(view.pid, :directory_access)
+    assert has_element?(view, "#company-selection", "Selected 0 of 2")
+    view |> element("#company-select-page") |> render_click()
+    view |> form("#companies-toolbar-search", q: "B") |> render_change()
+    assert has_element?(view, "#company-selection", "Selected 0 of 1")
+  end
+
+  test "identical owner labels do not merge groups or attach the wrong coverage", %{conn: conn} do
+    given("crm.add_company", %{
+      name: "A",
+      account_owner_id: "Unassigned",
+      annual_revenue: %{currency_code: "EUR", amount_micros: 1_000_000}
+    })
+
+    given("crm.add_company", %{name: "B"})
+    given("crm.add_company", %{name: "C"})
+    {:ok, view, _} = live(signed_in(conn), "/companies")
+    view |> form("#company-group", dimension: "owner") |> render_change()
+
+    [first, second] =
+      render(view)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#companies th")
+      |> Enum.map(&LazyHTML.text/1)
+
+    assert first =~ "1 company"
+    assert first =~ "1.00 EUR"
+    assert second =~ "2 companies"
+    refute second =~ "EUR"
+    view |> element("#directory-fields") |> render_click()
+    view |> element("#column-owner") |> render_click()
+    refute has_element?(view, "#company-group option[value=owner]")
+    refute has_element?(view, "#companies th")
+  end
+
+  test "an active parent includes the archived direct assignment with its full path", %{
+    conn: conn
+  } do
+    given("crm.add_industry", %{tree_id: "directory", expected_version: 0, name: "Manufacturing"})
+    [parent] = Crm.Industries.Directory.current().industries
+
+    given("crm.add_industry", %{
+      tree_id: "directory",
+      expected_version: 1,
+      name: "Pharma",
+      parent_id: parent.industry_id
+    })
+
+    child = Enum.find(Crm.Industries.Directory.current().industries, &(&1.name == "Pharma"))
+    id = given("crm.add_company", %{name: "North"}, :company_id)
+    given("crm.add_company", %{name: "Other"})
+
+    given("crm.set_company_industry", %{
+      company_id: id,
+      industry_id: child.industry_id,
+      expected_revision: 0,
+      expected_lifecycle_revision: 0,
+      expected_tree_version: 2
+    })
+
+    given("crm.archive_industry", %{
+      tree_id: "directory",
+      expected_version: 2,
+      industry_id: child.industry_id
+    })
+
+    {:ok, view, _} = live(signed_in(conn), "/companies")
+    view |> form("#company-group", dimension: "industry_id") |> render_change()
+    view |> element("#directory-filter") |> render_click()
+    [rule] = state(view).draft.children
+
+    view
+    |> form("#directory-editor", filter: %{rule.id => %{field: "industry_id"}})
+    |> render_change()
+
+    view
+    |> form("#directory-editor", filter: %{rule.id => %{value: parent.industry_id}})
+    |> render_submit()
+
+    assert has_element?(view, "#companies th", "Manufacturing / Pharma (archived)")
+    assert has_element?(view, "#company-footer", "1 company")
+    refute has_element?(view, "#companies", "Other")
+  end
+
+  test "preview preserves a saved filter selection while a new sort or layout clears it", %{
+    conn: conn
+  } do
+    id = given("crm.add_company", %{name: "North"}, :company_id)
+    {:ok, view, _} = live(signed_in(conn), "/companies")
+    view |> element("#directory-filter") |> render_click()
+    [rule] = state(view).draft.children
+    view |> form("#directory-editor", filter: %{rule.id => %{value: "North"}}) |> render_submit()
+    view |> element("#views-new") |> render_click()
+    view |> form("#view-save", name: "Northern") |> render_submit()
+    view |> element("#select-#{id}") |> render_click()
+    view |> element("#company-#{id} a") |> render_click()
+    assert has_element?(view, "#company-preview")
+    assert has_element?(view, "#company-selection", "Selected 1 of 1")
+    view |> element("#preview-close") |> render_click()
+    assert has_element?(view, "#company-selection", "Selected 1 of 1")
+    view |> element("#sort-name") |> render_click()
+    assert has_element?(view, "#company-selection", "Selected 0 of 1")
+    view |> element("#select-#{id}") |> render_click()
+    view |> element("#layout-board") |> render_click()
+    refute has_element?(view, "#company-selection")
+    view |> element("#layout-table") |> render_click()
+    assert has_element?(view, "#company-selection", "Selected 0 of 1")
+  end
+
+  defp select_contact(signed, company, person) do
+    row =
+      ContractCall.row(signed, "crm.find_company_main_contact", %{
+        company_id: company,
+        candidate_id: person
+      })
+
+    given("crm.select_main_contact", %{
+      company_id: company,
+      person_id: person,
+      expected_revision: row.revision
+    })
+  end
+
+  defp state(view), do: :sys.get_state(view.pid).socket.assigns
+end

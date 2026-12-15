@@ -12,12 +12,16 @@ defmodule CrmWeb.CompanyTable do
     WorkspaceDirectory
   }
 
+  @spec dimensions(map()) :: [atom()]
+  def dimensions(c), do: Enum.filter([:owner, :icp, :industry_id], &(to_string(&1) in c.columns))
+
   @spec load(map(), struct(), list(), atom()) :: {:ok, map(), map(), map() | nil} | :invalid
   def load(a, %{kind: :company, layout: "table"} = c, custom, dimension) do
     Crm.ReadModels.consistent(fn ->
       with true <- SavedDirectory.current?(a),
            true <- WorkspaceDirectory.current?(a, c),
            {:ok, ^custom} <- WorkspaceDirectory.columns(a, c),
+           true <- is_nil(dimension) or dimension in dimensions(c),
            opts = Directory.options(:company, a.actor),
            {:ok, params} <- DirectoryControls.query(c, opts) do
         selection = Map.take(params, [:q, :filter, :in_trash]) |> Map.put(:group_by, dimension)
@@ -56,10 +60,96 @@ defmodule CrmWeb.CompanyTable do
     controls = if restart, do: %{c | page: 1}, else: c
 
     with {:ok, page} <- Directory.load(a.session, a.actor, controls) do
-      cells = RecordValues.cells(a, fields, page.rows)
-      {:ok, Map.merge(page, Map.put(totals, :summary_cut, cut)), cells}
+      visible = if bound, do: fields, else: Enum.reject(fields, &Map.get(&1, :abv, false))
+      cells = RecordValues.cells(a, visible, page.rows)
+
+      table = %{
+        summary_cut: cut,
+        table_group: p.group_by,
+        table_fields: visible,
+        main_contacts: contacts(a.actor, controls, page.rows),
+        selection: selection(a, page, cut, p.group_by, restart)
+      }
+
+      {:ok, page |> Map.merge(totals) |> Map.merge(table), cells}
     end
   end
+
+  defp contacts(_, %{trash: true}, _), do: nil
+
+  defp contacts(actor, _, rows) do
+    if Crm.Authorizer.direct?(actor, "crm.find_company_main_contact") and
+         Crm.Authorizer.companies?(actor) and Crm.Authorizer.people?(actor) do
+      Map.new(rows, &{&1.company_id, contact(actor, &1)})
+    end
+  end
+
+  defp contact(actor, %{company_id: id}) when is_binary(id) do
+    case ContractCall.row(actor, "crm.find_company_main_contact", %{company_id: id}) do
+      %{company_id: ^id, person_id: nil} -> "Unassigned"
+      %{company_id: ^id, person_id: person} when is_binary(person) -> employee(actor, id, person)
+      _ -> "Unavailable"
+    end
+  end
+
+  defp contact(_, _), do: "Unavailable"
+
+  defp employee(actor, company, person) do
+    case ContractCall.row(actor, "crm.find_person", %{person_id: person}) do
+      %{company_id: ^company, person_id: ^person, deleted_at: nil} = row ->
+        CrmWeb.Live.Records.person_name(row)
+
+      _ ->
+        "Unavailable"
+    end
+  end
+
+  @spec group_key(map(), map(), atom()) :: term()
+  def group_key(_, _, nil), do: nil
+  def group_key(row, _, :owner), do: row.account_owner_id
+
+  def group_key(row, qualifications, dimension),
+    do: qualifications[row.company_id].keys[dimension]
+
+  defp selection(a, page, cut, group, restart) do
+    {:ok, params} = a.request
+    # Saved views regenerate editor node IDs when preview opens. Compare the applied criteria.
+    members = Enum.map(page.rows, &{&1.company_id, group_key(&1, page.qualifications, group)})
+
+    context =
+      {Map.drop(params, ["preview"]), DirectoryControls.shared_fields(page.controls),
+       page.controls.page, cut, group, members}
+
+    scope = :crypto.hash(:sha256, :erlang.term_to_binary(context))
+
+    case a.selection do
+      %{scope: ^scope} = selection when not restart -> selection
+      _ -> %{scope: scope, generation: Ecto.UUID.generate(), selected: MapSet.new()}
+    end
+  end
+
+  @spec select(map(), map()) :: map()
+  def select(%{selection: %{generation: gen} = selection, rows: rows}, %{
+        "generation" => gen,
+        "id" => id
+      }) do
+    ids = MapSet.new(rows, & &1.company_id)
+    selected = selection.selected
+
+    next =
+      cond do
+        id == "clear" -> MapSet.new()
+        id == "all" and MapSet.equal?(ids, selected) -> MapSet.new()
+        id == "all" -> ids
+        not MapSet.member?(ids, id) -> selected
+        MapSet.member?(selected, id) -> MapSet.delete(selected, id)
+        true -> MapSet.put(selected, id)
+      end
+
+    %{selection | selected: next}
+  end
+
+  def select(a, _), do: a.selection
 
   defp summaries(actor, c, p, abv) do
     visible =

@@ -516,6 +516,31 @@ company controls on a fresh list. If an existing selection depends on lost
 access, the list pauses. Retry reads the same selection with current permissions.
 Reset deliberately returns to the default list. Neither action repeats a command.
 
+### Companies table
+
+**Group by** offers one visible field at a time. Grouping starts on page one
+and keeps the directory order within each group. It stays local to the table.
+Neither grouping nor checked rows enter a saved view. The heading counts rows
+on this page. [Group and footer totals](reporting.md#company-groups-and-footer)
+cover all matches, including other pages.
+
+The header checkbox selects this page and shows a mixed state for a partial
+selection. Space toggles a focused checkbox. Enter on a company name opens
+its preview without changing the selection. The server checks the current
+view, grants, page membership and selection generation on each toggle and
+refresh. Changing the applied criteria, sort, page, grouping, layout or view
+clears the selection, as does a restart or access change.
+
+**Main contact** requires the selection query and unrestricted list and find
+access to both directories. For each active row the table reads the explicit
+selection and checks that the selected person still works there and is active.
+Only a returned empty selection means unassigned. A failed lookup shows
+unavailable. The table omits the column in trash or without access.
+
+Run the [signed-in directory check](../integration/directory_browser_test.exs)
+with test assets built and Playwright Chromium available to Node. It exercises
+selection, preview, grouping and mixed currencies at desktop and phone widths.
+
 ### People preview
 
 [PersonPreview](../lib/crm_web/person_preview.ex) reads ownership once per distinct person
