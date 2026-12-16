@@ -2,6 +2,7 @@ import copy
 import unittest
 
 import factory
+from test_contract_gate import impact
 
 SHA = "a" * 40
 BASE = {"flow": "milestone", "milestone": "A1", "branch": "milestone/a1", "events": []}
@@ -88,18 +89,40 @@ class QualityTest(unittest.TestCase):
         }
 
     def reviewed(self):
-        self.advance("review", sha=SHA, findings="review link", session="reviewer")
+        self.advance("review", sha=SHA, findings="review link", session="reviewer", impactLog=impact(SHA))
         self.advance("playtest", sha=SHA, results="test link", session="tester")
 
     def test_refuse_stale_review_and_self_review(self):
         for sha, session in [(SHA, "builder"), ("b" * 40, "reviewer")]:
             with self.assertRaises(ValueError):
-                self.advance("review", sha=sha, findings="review", session=session)
+                self.advance("review", sha=sha, findings="review", session=session, impactLog=impact(sha))
+            self.run["events"].pop()
+
+    def test_every_round_requires_impact_and_separate_broad_challenge(self):
+        for log in [None, impact("b"*40), impact(SHA, risk="broad"),
+                    impact(SHA, risk="broad", redSession="builder"),
+                    impact(SHA, diagram="-"), impact(SHA, log="-"),
+                    *(dict(impact(SHA), **{key: " "}) for key in impact(SHA))]:
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                self.advance("review", "fail", sha=SHA, session="r", findings="bug", impactLog=log)
+            self.run["events"].pop()
+        self.advance("review", sha=SHA, session="r", findings="ok",
+                     impactLog=impact(SHA, risk="broad", redSession="red"))
+        with self.assertRaises(ValueError):
+            self.advance("playtest", sha=SHA, session="red", results="ok")
+
+    def test_retry_preserves_authors_and_log(self):
+        self.advance("review", "fail", sha=SHA, session="first", findings="bug", impactLog=impact(SHA))
+        self.advance("build", contractBase=SHA, sha=SHA, tests="log", session="other")
+        for log in (impact(SHA, risk="broad", redSession="builder"),
+                    impact(SHA, log="https://linear.app/empoweredhouse/document/other")):
+            with self.assertRaises(ValueError):
+                self.advance("review", sha=SHA, session="second", findings="ok", impactLog=log)
             self.run["events"].pop()
 
     def test_retry_limit_needs_human(self):
         for attempt in range(3):
-            result = self.advance("review", "fail", sha=SHA, session="reviewer", findings="bug")
+            result = self.advance("review", "fail", sha=SHA, session=f"reviewer-{attempt}", findings="bug", impactLog=impact(SHA))
             if attempt < 2:
                 self.build()
         self.assertEqual(result["stage"], "escalate")

@@ -131,6 +131,20 @@ class EvidenceTest(unittest.TestCase):
 
 
 class FocusTest(unittest.TestCase):
+    def test_impact_entry_after_retry(self):
+        failed = event("review", "fail", sha=OTHER, session="r", findings="bug")
+        run = unchanged(BUILD, failed)
+        self.assertIn("OPEN", ctl.dispatch("impact", run)["markdown"])
+        run["events"].extend([dict(BUILD, sha=REV),
+                              event("review", sha=REV, session="r2", findings="fixed")])
+        run["events"][-1]["impactLog"]["redSession"] = "red2"
+        entry = ctl.dispatch("impact", run)["markdown"]
+        for value in (OTHER, REV, "GRO-1", "mermaid", "What if access expires?", "fixed", "red"):
+            self.assertIn(value, entry)
+        run["events"][-1]["impactLog"]["sha"] = OTHER
+        with self.assertRaises(ValueError):
+            ctl.dispatch("impact", run)
+
     def test_only_next_independent_role_receives_bounded_brief(self):
         run = unchanged(BUILD)
         data = dict(history=run, acceptance="visible", failure="denied", retry="repeat",

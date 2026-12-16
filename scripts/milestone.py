@@ -81,13 +81,25 @@ def status(data):
     require(not set(approved).intersection(outside) and set(approved).union(outside) == set(rows)
             and set(outside.values()) <= CLASSES, "missing or misclassified scope")
     ready, waiting, done, busy = [], {}, [], {}
+    readers = set()
+
+    def conflicts(row):
+        return [name for name in row["resources"] if name in busy or name in readers] + [
+            name for name in row.get("reads", []) if name in busy]
+
+    def reserve(row):
+        busy.update(dict.fromkeys(row["resources"], row["id"]))
+        readers.update(row.get("reads", []))
+
     for key, row in rows.items():
         fields = row["resources"]
         require(isinstance(fields, list) and all(map(filled, fields)), "list shared resources")
+        reads = row.get("reads", [])
+        require(isinstance(reads, list) and all(map(filled, reads))
+                and not set(reads).intersection(fields), "declare reads separately from writes")
         if row["status"] == "In Progress" or "**Active agent session**" in (row.get("description") or ""):
-            for field in fields:
-                require(field not in busy, f"conflicting active writers for {field}")
-                busy[field] = key
+            require(not conflicts(row), "conflicting active resources")
+            reserve(row)
     for key in approved:
         row = rows[key]
         require(isinstance(row["blockedBy"], list), "supply dependency IDs")
@@ -98,12 +110,12 @@ def status(data):
             waiting[key] = "check assignment or current stage"
         else:
             deps = [k for k in row["blockedBy"] if rows.get(k, {}).get("status") != "Done"]
-            conflicts = [field for field in row["resources"] if field in busy]
-            if deps or conflicts:
-                waiting[key] = {"dependencies": deps, "resources": conflicts}
+            blocked = conflicts(row)
+            if deps or blocked:
+                waiting[key] = {"dependencies": deps, "resources": blocked}
             else:
                 ready.append(key)
-                busy.update(dict.fromkeys(row["resources"], key))
+                reserve(row)
     return dict(total=len(approved), done=done, waiting=waiting, ready=ready, outside=outside)
 
 

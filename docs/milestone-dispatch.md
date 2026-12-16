@@ -8,14 +8,14 @@ Local plans and T3 threads may link to Linear. Rebuild progress from Linear on r
 
 ## Dispatch one milestone
 
-“Dispatch CRM A1” selects the milestone by its unique code. A project URL alone selects
-no work. The lead coordinates the run and owns Linear updates, integration and reporting.
+Optionally use [`$discuss-milestone A1`](../.agents/skills/discuss-milestone/SKILL.md) before `$dispatch-milestone A1`.
+Use the CRM Linear project document `CRM <code> — Milestone discussion` for approved revisions.
+The lead coordinates delivery, Linear updates and reporting by unique milestone code.
 
-1. Resolve the project and milestone, read all pages of its issues, relations and relevant
-   comments, including decisions and the previous stage gate. Reconcile existing sessions
-   before claiming anything. Leave completed work, human assignments and live claims intact.
-2. Select the dedicated milestone worktree as described below, even for one issue.
-   Run preflight there before planning, claiming work or starting agents.
+1. Resolve the project and milestone. Read every page of issues, relations and relevant comments,
+   including decisions and the previous gate. Reconcile sessions before claims. Preserve completed
+   work, human assignments and live claims.
+2. Run preflight in the dedicated milestone worktree before planning, claims or launches, even for one issue.
 3. Use the existing stage gate issue for coordination. Claim it under the session rule below
    while actively planning or integrating. Keep its acceptance criteria intact. If there is
    no gate, use a dedicated coordination issue after checking for duplicates. For a single
@@ -123,6 +123,8 @@ delegate. Reserve shared contracts, migrations, routes, layouts, ports and `mix.
 under consistent names. One worker owns dependency updates. Return other workers' audit
 failures to that owner. Recompute after each handoff. The ready list is advisory.
 Report the coordination gate alongside the work count and reconcile both with Linear.
+
+[Split work against reviewed interfaces](../.agents/skills/dispatch-milestone/commands.md#parallel-work-against-a-shared-interface) using shared `reads` and exclusive `resources`.
 
 ## Replay the workflow
 
@@ -264,6 +266,7 @@ A solo agent acts as lead. Link the issue in T3 with `link_issue` as well.
 
 ## Independent checks and scorecards
 
+Generate HTML and update the [Review & Impact Log](../.agents/skills/dispatch-milestone/commands.md#review--impact-log) after every contract and code review, including failures.
 The milestone dispatch event lists unique Growth IDs in `issues`. Each build, review
 and playtest event identifies its T3 run in `session`. Use a fresh, read-only Opus
 session for review and another for playtesting. Test the same SHA, including permission,
@@ -278,14 +281,10 @@ the issue and include the input as `card` in the handoff event after closing ses
 
 ```json
 {
-  "acceptance": "criteria with observed results",
-  "checks": "passing tests and verification report",
-  "review": "independent review link",
-  "contract": "compatibility evidence or why unchanged",
-  "docs": "updated guide or why unchanged",
-  "recovery": "failure and recovery evidence",
-  "integration": "integrated build report",
-  "integratedSha": "<40 lowercase hex digits>",
+  "acceptance": "criteria with observed results", "checks": "passing tests and verification report",
+  "review": "independent review link", "contract": "compatibility evidence or why unchanged",
+  "docs": "updated guide or why unchanged", "recovery": "failure and recovery evidence",
+  "integration": "integrated build report", "integratedSha": "<40 lowercase hex digits>",
   "claims": [], "unresolved": [],
   "evidence": {"ui": true, "desktop": "image link", "narrow": "image link",
                "keyboard": "observed result", "pointer": "observed result"},

@@ -374,8 +374,20 @@ end
     print("Reviewed normal query:", title, flush=True)
 
 
+def fixture_impact(sha, reviewer):
+    return dict(sha=sha, log="https://linear.app/empoweredhouse/document/synthetic-proof",
+                changes="Synthetic declaration", consequences="Disposable fixture only",
+                decision="Replay the proof", radius="Isolated repository",
+                diagram="flowchart LR\n Declaration --> Replay",
+                question="Does the replay check the declaration?", answer="Check the receipt",
+                simplicity="Use the fixture", verification="Synthetic replay",
+                risk="broad", redSession="challenge-" + reviewer)
+
+
 def history(base, changes, spec, cases, model, candidate, index):
     def event(stage, outcome="pass", **fields):
+        if stage in factory.REVIEWS:
+            fields["impactLog"] = fixture_impact(fields["sha"], stage)
         return dict(stage=stage, outcome=outcome, **fields)
 
     declaration = "patch" in cases
@@ -423,7 +435,7 @@ def ordinary(records, candidate):
                       dict(stage="build", outcome="pass", session="builder", tests="fixture",
                            sha=candidate, contractBase=base),
                       dict(stage="review", outcome="pass", session="review", findings="fixture",
-                           fixtureReview="fixture", sha=candidate),
+                           fixtureReview="fixture", sha=candidate, impactLog=fixture_impact(candidate, "review")),
                       dict(stage="playtest", outcome="pass", session="tester", results="fixture", sha=candidate)])
     bind_review(record)
     records.append(record)

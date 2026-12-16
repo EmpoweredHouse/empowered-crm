@@ -11,6 +11,32 @@ from contract_gate import ContractGate, STRUCTURED, authorize, filled, require, 
 
 ROOT = Path(__file__).resolve().parents[1] / ".factory"
 TERMINALS = {"done", "halt"}
+REVIEWS = ("contract_review", "review")
+IMPACT_FIELDS = ("log", "changes", "consequences", "decision", "radius", "diagram",
+                 "question", "answer", "simplicity", "verification")
+
+
+def mermaid(value):
+    return value.lstrip().startswith(("flowchart ", "graph ", "sequenceDiagram"))
+
+
+def check_impact(event, gate, sessions, log):
+    entry = event.get("impactLog")
+    require(isinstance(entry, dict) and entry.get("sha") == event["sha"], "missing or stale impactLog")
+    for field in IMPACT_FIELDS:
+        require(filled(entry.get(field)), f"impactLog needs {field}")
+    require(re.fullmatch(r"https://linear[.]app/empoweredhouse/(?:project/[^/\s]+/)?document/[^\s#]+",
+                         entry["log"]) and log in (None, entry["log"]), "use one Linear impact log")
+    require(mermaid(entry["diagram"]) or entry["diagram"].startswith(entry["log"] + "#"),
+            "provide Mermaid or a previous diagram link")
+    broad = entry.get("risk") == "broad"
+    require(broad or (entry.get("risk") == "local" and not gate.changes),
+            "declare local or broad risk, contract changes require broad")
+    if broad or "redSession" in entry:
+        red = entry.get("redSession")
+        require(filled(red) and red not in sessions and red != event["session"], "independent red team required")
+        sessions.add(red)
+    return entry["log"]
 
 
 def validate(spec):
@@ -26,6 +52,8 @@ def validate(spec):
     require({"brief", "scenarios", "issues"} <= set(milestone["brief"]["requires"])
             and "issues" in milestone["dispatch"]["requires"], "missing approved scope")
     verify_graph(spec["flows"]["issue"])
+    for stage in REVIEWS:
+        require("impactLog" in spec["flows"]["issue"][stage]["requires"], "missing impactLog gate")
     for name, stages in spec["flows"].items():
         require("prepare" in stages and not TERMINALS.intersection(stages), name)
         reachable = {"prepare"}
@@ -82,6 +110,7 @@ def next_stage(spec, run):
     candidate = None
     failures = 0
     sessions = set()
+    log = None
     quality = None
     issues = set()
     require(isinstance(run["events"], list), "events must be ordered")
@@ -93,6 +122,9 @@ def next_stage(spec, run):
         require(outcome in rule["to"], f"invalid outcome at {stage}")
         for key in rule["requires"]:
             if flow == "issue" and key in STRUCTURED.get(stage, ()):
+                continue
+            if key == "impactLog":
+                log = check_impact(event, gate, sessions, log)
                 continue
             if key == "issues":
                 ids = event[key]
@@ -129,9 +161,9 @@ def next_stage(spec, run):
             candidate = event["sha"]
         elif stage in ("review", "playtest", "handoff"):
             require(event["sha"] == candidate, "stale candidate")
-        if stage == "build":
-            sessions = {event["session"]}
-        if stage in ("review", "playtest"):
+        if stage in ("build", "scenarios"):
+            sessions.add(event["session"])
+        if stage in (*REVIEWS, "playtest"):
             require(event["session"] not in sessions, "use a fresh independent session")
             sessions.add(event["session"])
             if outcome == "fail":
@@ -158,10 +190,13 @@ def next_stage(spec, run):
 def check_records(spec, run, issues, candidate, records):
     require(isinstance(records, list) and len(records) == len(issues), "missing or duplicate issue")
     seen = set()
+    logs = set()
     for record in records:
         require(record["flow"] == "issue" and record["milestone"] == run["milestone"],
                 "wrong issue scope")
         require(next_stage(spec, record)["stage"] == "done", "unfinished issue")
+        logs.update(e["impactLog"]["log"] for e in record["events"] if e["stage"] in REVIEWS)
+        require(len(logs) <= 1, "use one milestone impact log")
         last = record["events"][-1]
         if last["stage"] != "decision":
             require(last["card"]["integratedSha"] == candidate, "stale integration evidence")
