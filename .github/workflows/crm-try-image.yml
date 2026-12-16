@@ -1,0 +1,65 @@
+name: Build CRM trial 6fa4d3b
+on:
+  push:
+    branches: [deploy/crm-try-6fa4d3b]
+permissions:
+  contents: read
+  packages: write
+env:
+  IMAGE: ghcr.io/empoweredhouse/crm
+  SOURCE: 6fa4d3b6b9ebda662b1add550567bae38813a860
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = 06c0196d9125a24ef83e1f43c7dcff1cc1045b16
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: |
+          docker buildx build --platform linux/${{ matrix.arch }} --label org.opencontainers.image.revision="$SOURCE" --label org.opencontainers.image.source="https://github.com/EmpoweredHouse/crm" --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" --metadata-file "$RUNNER_TEMP/meta.json" .
+          mkdir -p digests
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/meta.json")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          touch "digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/*
+          if-no-files-found: error
+          retention-days: 1
+  index:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: |
+          sources=()
+          for f in digests/*; do sources+=("$IMAGE@sha256:${f##*/}"); done
+          test "${#sources[@]}" = 2
+          docker buildx imagetools create --tag "$IMAGE:crm-try-$SOURCE" "${sources[@]}"
+          docker buildx imagetools inspect "$IMAGE:crm-try-$SOURCE"
