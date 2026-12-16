@@ -296,8 +296,8 @@ candidate, manifest digest, fixture review and trusted protected diff. Verify im
 identities, login and access loss separately. Preserve all three builds and their
 histories. Freeze the lock from the first declaration and both earlier inventories
 from their respective transitions through the repair base. After the repair,
-freeze the tooling and lock through HEAD, including reverted edits on merged
-branches. The layout pin applies only to the repair. Later UI work can edit it. Integrate with parents in base, child
+freeze the tooling and lock through the GRO-275 base or HEAD if GRO-275 is absent.
+Include reverted edits on merged branches. The layout pin applies only to the repair. Later UI work can edit it. Integrate with parents in base, child
 order and the exact child tree. Keep subsequent declarations in review order.
 
 Historical reports need the sources and dev beams matching the archived lock.
@@ -320,11 +320,64 @@ git archive 4bcde3862f5db044aaaf6b3f35498593783ff83e .tool-versions mix.exs mix.
 
 Stop on failure. Use a physical absolute path with private dependencies and build
 directories. Only cumulative replay of verified pre-repair revisions uses this root.
-Later revisions, credentialed checks, audits, precommit and EHOS use current dependencies.
+For a history ending before GRO-275, later revisions use current dependencies.
+Credentialed checks, audits, precommit and EHOS always use current dependencies.
 Recover missing evidence from the lead and rebuild a mismatched historical root from
 the pinned archive. Never replace an archived lock or skip dependency checks. A failed
 candidate needs fresh assessment and authorization on the pinned base before another
 direct build. Repeat independent checks and full replay at integration.
+
+### Postgrex dependency repair and GRO-275
+
+[GRO-275](https://linear.app/empoweredhouse/issue/GRO-275) moves Postgrex from
+0.22.4 to 0.23.1. Preserve the failed online audit on the base separately. The
+trusted base factory authorizes and checks one direct child of
+`8797614fc8719d013ef72babd59e39ef98450308` (tree
+`92bf3046cb3362edc78f72805fee02d853f2e632`). Require exactly the four regular
+100644 modifications in `POSTGREX`. Only the Postgrex entry changes in the lock,
+from blob `f710737b7f5637234131d7bc250238dec0f2cafe` to
+`ae9fef78ed7038890766454d822dd35592eb4809`.
+
+Keep the three earlier proofs unchanged. The lead supplies a separate absolute
+external `GRO_275_MANIFEST` in the GRO-274 format after independent checks.
+Recompute the full inventory and binary diff including this guide, confirm the
+trusted protected diff and require the same seven integer zero exits. Bind both
+fresh independent sessions to the exact candidate, manifest digest, protected
+diff and fixture review. Require one passing prepare, impact with empty changes,
+build, review and playtest, optionally followed by passing handoff. Preserve
+failures. A failed candidate needs a new assessment and authorization on the
+pinned base. Recover missing evidence from the lead before replay.
+
+Replay GRO-251, GRO-268, GRO-274 and GRO-275 once each in Git ancestry order.
+Both dependency changes must land on first-parent history directly or with an
+unchanged two-parent merge in base, child order. Compare each frozen path's
+type, mode and object ID with the start of its interval at every commit,
+including merged branches. After GRO-275 freeze the combined inventories
+except the layout through HEAD. Repeat independent checks and cumulative
+replay at integration.
+
+Keep `GRO_274_HISTORICAL_ROOT` for revisions through the GRO-274 base
+(LiveView 1.2.16 and Postgrex 0.22.4). In the same worker shell prepare a
+second physical directory for revisions from the verified GRO-274 child
+through the GRO-275 base (LiveView 1.2.17 and Postgrex 0.22.4).
+
+```sh
+export GRO_275_HISTORICAL_ROOT="$(mktemp -d "$PWD/_build/history.XXXXXXXX")"
+git archive 8797614fc8719d013ef72babd59e39ef98450308 .tool-versions mix.exs mix.lock |
+  tar -xf - -C "$GRO_275_HISTORICAL_ROOT"
+(
+  cd "$GRO_275_HISTORICAL_ROOT" || exit 1
+  export MIX_ENV=dev MIX_DEPS_PATH="$PWD/deps"
+  mise exec -- mix deps.get --check-locked && mise exec -- mix deps.compile
+)
+```
+
+Stop on failure. From the verified GRO-275 child use current LiveView 1.2.17
+and Postgrex 0.23.1. Compile current dev dependencies before replay. Both
+declaration bases and ordinary reviewed revisions must fall within their Git
+interval and keep their archived lock. Check both versions in the sources and
+compiled application files. Keep sources and dev builds private to each root.
+Rebuild a stale, missing, linked or shared tree from its own pin.
 
 ## Decisions
 
