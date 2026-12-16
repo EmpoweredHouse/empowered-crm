@@ -150,7 +150,7 @@ defmodule CrmWeb.OpportunitiesLive do
 
   @doc "Checks the original editor against both the mounted page and the current grant."
   @spec editor(Phoenix.LiveView.Socket.t(), map()) ::
-          {:ok, EhosContract.Actor.t()} | {:error, Phoenix.LiveView.Socket.t()}
+          {:ok, EhosContract.Actor.t(), String.t()} | {:error, Phoenix.LiveView.Socket.t()}
   def editor(socket, event) do
     subject = socket.assigns.actor.subject
 
@@ -158,8 +158,9 @@ defmodule CrmWeb.OpportunitiesLive do
          true <- actor.subject == subject and socket.assigns.navigation.can_create?,
          true <- ContractCall.can?(actor, "crm.create_opportunity"),
          token when is_binary(token) <- event["editor"],
-         {:ok, ^subject} <- Phoenix.Token.decrypt(socket, @editor_salt, token, max_age: :infinity) do
-      {:ok, actor}
+         {:ok, {^subject, key}} <-
+           Phoenix.Token.decrypt(socket, @editor_salt, token, max_age: :infinity) do
+      {:ok, actor, key}
     else
       {:error, reason} when reason in [:ehos_unavailable, :renewal_busy] ->
         {:error,
@@ -177,21 +178,24 @@ defmodule CrmWeb.OpportunitiesLive do
   @spec create(Phoenix.LiveView.Socket.t(), map()) ::
           {:ok, EhosContract.Receipt.t()} | {:error, Phoenix.LiveView.Socket.t()}
   def create(socket, %{"opportunity" => params} = event) do
-    with {:ok, actor} <- editor(socket, event) do
-      submit(socket, actor, params)
+    with {:ok, actor, key} <- editor(socket, event) do
+      submit(socket, actor, params, key)
     end
   end
 
-  defp submit(socket, actor, params) do
-    case ContractCall.command(actor, "crm.create_opportunity", input(params, actor)) do
+  defp submit(socket, actor, params, key) do
+    case ContractCall.command(actor, "crm.create_opportunity", input(params, actor), key) do
       {:ok, receipt} ->
         {:ok, receipt}
 
       {:error, message} ->
-        {:error,
-         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :opportunity))}
+        {:error, socket |> put_flash(:error, message) |> assign(:form, draft_form(params, key))}
     end
   end
+
+  @doc false
+  @spec draft_form(map(), String.t()) :: Phoenix.HTML.Form.t()
+  def draft_form(params, key), do: to_form(Map.put(params, "submission", key), as: :opportunity)
 
   defp input(params, actor) do
     %{
@@ -210,6 +214,7 @@ defmodule CrmWeb.OpportunitiesLive do
     do:
       to_form(
         %{
+          "submission" => Ecto.UUID.generate(),
           "name" => "",
           "amount" => "",
           "currency" => "",
@@ -227,7 +232,8 @@ defmodule CrmWeb.OpportunitiesLive do
     if query == "", do: ~p"/opportunities", else: "/opportunities?" <> query
   end
 
-  defp editor_marker(subject), do: Phoenix.Token.encrypt(CrmWeb.Endpoint, @editor_salt, subject)
+  defp editor_marker(subject, key),
+    do: Phoenix.Token.encrypt(CrmWeb.Endpoint, @editor_salt, {subject, key})
 
   @doc "The form that creates an opportunity, here and on the board."
   attr :form, :any, required: true
@@ -250,7 +256,7 @@ defmodule CrmWeb.OpportunitiesLive do
         <input
           type="hidden"
           name="editor"
-          value={editor_marker(@editor)}
+          value={editor_marker(@editor, @form.params["submission"])}
         />
         <.input field={@form[:name]} label="Name" />
         <.input

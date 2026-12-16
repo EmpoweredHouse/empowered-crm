@@ -489,6 +489,12 @@ cannot edit a saved item. If the create grant is lost before its receipt reaches
 the browser, check Tasks or Notes and link the existing item from its page with
 the link grant. A received creation receipt still supports **Retry link** directly.
 
+## Creating an opportunity
+
+The table and board bind each new form to its editor and a fresh submission key.
+The board keeps that key when it recovers a draft. After a lost reply, submitting
+the recovered form returns the original opportunity. Open a new form for a second deal.
+
 ## Reading a record tab
 
 Company, person and opportunity tabs and standalone Files render an empty state only

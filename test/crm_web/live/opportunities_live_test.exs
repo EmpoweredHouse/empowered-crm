@@ -23,6 +23,32 @@ defmodule CrmWeb.OpportunitiesLiveTest do
     assert render(view) =~ "1,250.50 USD"
   end
 
+  test "retrying a recovered create form keeps one opportunity and a new form creates another", %{
+    conn: conn
+  } do
+    path = "/opportunities/board"
+    draft = disconnected_form(conn, path)
+    {:ok, first, _} = live(signed_in(conn), path)
+    render_submit(first, "add", draft)
+
+    {:ok, recovered, _} = live(signed_in(conn), path)
+    render_change(recovered, "draft", draft)
+    recovered |> form("#opportunity-form") |> render_submit()
+    assert card_count(recovered) == 1
+
+    render_click(element(recovered, "#add-opportunity"))
+    recovered |> form("#opportunity-form", opportunity: %{name: "Renewal"}) |> render_submit()
+    assert card_count(recovered) == 2
+  end
+
+  defp card_count(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#board [id^=card-]")
+    |> Enum.count()
+  end
+
   test "the board recovers unsaved fields only for the same editor with create access", %{
     conn: conn
   } do

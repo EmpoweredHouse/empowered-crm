@@ -145,8 +145,8 @@ defmodule CrmWeb.OpportunityBoardLive do
     socket = assign(socket, :reconnecting, false)
 
     case OpportunitiesLive.editor(socket, event) do
-      {:ok, _actor} ->
-        {:noreply, assign(socket, adding: true, form: to_form(params, as: :opportunity))}
+      {:ok, _actor, key} ->
+        {:noreply, assign(socket, adding: true, form: OpportunitiesLive.draft_form(params, key))}
 
       {:error, socket} ->
         {:noreply, socket}
