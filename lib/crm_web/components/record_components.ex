@@ -281,6 +281,8 @@ defmodule CrmWeb.RecordComponents do
   attr :label, :string, required: true, doc: "what the panel holds, for screen readers"
   attr :name, :string, required: true
   attr :shape, :atom, default: :square, values: [:square, :round]
+  attr :links, :any, default: nil
+  attr :base, :string, default: nil
   attr :open, :string, required: true, doc: "the record's page"
   attr :close, :string, required: true, doc: "the list's path without the panel"
   attr :deleted, :boolean, default: false, doc: "the record is in the trash"
@@ -289,6 +291,8 @@ defmodule CrmWeb.RecordComponents do
     attr :label, :string, required: true
     attr :icon, :string
   end
+
+  slot :calculation
 
   slot :section do
     attr :label, :string, required: true
@@ -323,6 +327,7 @@ defmodule CrmWeb.RecordComponents do
           <.icon name="hero-x-mark" />
         </.link>
       </header>
+      <CrmWeb.Live.DirectoryRecord.controls :if={@links} links={@links} base={@base} preview />
       <div class="flex flex-col px-3 py-4">
         <.group_label class="px-2 pb-1.5">Fields</.group_label>
         <dl class="flex flex-col">
@@ -336,6 +341,7 @@ defmodule CrmWeb.RecordComponents do
           </div>
         </dl>
       </div>
+      {render_slot(@calculation)}
       <section
         :for={section <- @section}
         class="flex flex-col gap-2 border-t border-line-faint px-5 py-4"

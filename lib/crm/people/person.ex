@@ -45,6 +45,18 @@ defmodule Crm.People.Person do
     do: emit(%CompanyChanged{person_id: id, company_id: company})
 
   @impl true
+  def claim_person_ownership(%ClaimPersonOwnership{person_unowned: true} = command, _state),
+    do: emit(%OwnershipClaimed{person_id: command.person_id, owner_id: command.owner_id})
+
+  def claim_person_ownership(_, _state), do: reject(:only_an_unowned_person)
+
+  @impl true
+  def release_person_ownership(%ReleasePersonOwnership{owns_person: true} = command, _state),
+    do: emit(%OwnershipReleased{person_id: command.person_id, owner_id: command.owner_id})
+
+  def release_person_ownership(_, _state), do: reject(:only_the_person_owner)
+
+  @impl true
   def delete_person(%DeletePerson{person_id: id}, _state), do: emit(%Deleted{person_id: id})
 
   @impl true
@@ -68,4 +80,52 @@ defmodule Crm.People.Person do
 
   @doc false
   def details, do: @details
+
+  @impl true
+  def set_person_custom_value(%{field_available: false}, _),
+    do: reject(:person_custom_field_available)
+
+  def set_person_custom_value(%{field_version_current: false}, _),
+    do: reject(:person_custom_field_version_current)
+
+  def set_person_custom_value(%{revision_current: false}, _),
+    do: reject(:person_custom_value_revision_current)
+
+  def set_person_custom_value(%{value_valid: false}, _), do: reject(:person_custom_value_valid)
+
+  def set_person_custom_value(c, _) do
+    emit(%CustomValueSet{
+      person_id: c.person_id,
+      subject_id: c.subject_id,
+      field_id: c.field_id,
+      field_version: c.expected_field_version,
+      revision: c.expected_revision + 1,
+      lifecycle_revision: c.expected_lifecycle_revision,
+      value_json: c.value_json
+    })
+  end
+
+  @impl true
+  def clear_person_custom_value(%{field_available: false}, _),
+    do: reject(:person_custom_field_available)
+
+  def clear_person_custom_value(%{field_version_current: false}, _),
+    do: reject(:person_custom_field_version_current)
+
+  def clear_person_custom_value(%{revision_current: false}, _),
+    do: reject(:person_custom_value_revision_current)
+
+  def clear_person_custom_value(%{value_present: false}, _),
+    do: reject(:person_custom_value_present)
+
+  def clear_person_custom_value(c, _) do
+    emit(%CustomValueCleared{
+      person_id: c.person_id,
+      subject_id: c.subject_id,
+      field_id: c.field_id,
+      field_version: c.expected_field_version,
+      revision: c.expected_revision + 1,
+      lifecycle_revision: c.expected_lifecycle_revision
+    })
+  end
 end

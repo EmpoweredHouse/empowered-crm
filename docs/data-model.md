@@ -73,6 +73,49 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   removed participants from the index. If found, recover those associations before opening
   reads. A lookup by a missing association alone cannot discover the candidate.
 
+- **Only completed imports establish exchange dates.** The private evidence in
+  [the import contract](../lib/crm/contracts/import_evidence.ex) points to exact revisions.
+  An attempt observes each source revision once in its recording transaction. The first
+  completion binds that channel, connection, owner and verified resource to the count and
+  digest of the same ordered observations. It commits with the final cursor. A replacement
+  attempt fences the old writer even at the same cursor. An expired cursor starts a fresh
+  attempt. Empty runs confirm nothing from previous batches. A repeat can confirm only a
+  freshly seen, matching incomplete revision on its own connection. Historical receipts
+  without observations stay unverified.
+- **Receipt and exchange have different meanings.** The display receipt may use a fallback.
+  Normal inbound Gmail uses `internalDate` as acceptance time unless the message carries
+  the conflicting `SENT` label. Known header-derived migration dates are unreliable.
+  Gmail lets an [importer](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/import)
+  choose the date source, but the [message](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages)
+  exposes neither that choice nor migration status. CRM cannot distinguish these imports
+  from normal delivery, so an imported message can contribute a header-derived date.
+  Outgoing Gmail has no verified send time. Outlook uses receipt for
+  incoming and send for outgoing. Missing, invalid, contradictory and future evidence
+  contributes no date. Meetings contribute their scheduled end after a valid timed interval,
+  without implying attendance. All-day, ambiguous and canceled meetings contribute none.
+- **Evidence grants no access.** The projection keeps opaque references only. The reader
+  checks current directory, channel and applicable thread grants, frozen sharing, erasure
+  and typed record links in one snapshot. It uses the greatest completed source position
+  per item, then the latest completion. An incomplete change retains the prior end only
+  while the association survives. Cancellation takes effect immediately. A completed
+  replacement supersedes even if it supplies no date. Sender erasure destroys personal
+  exchange fields without breaking other entries in the manifest. Owner erasure removes
+  the references. See [recovery](operations.md#recovering-import-evidence).
+
+- **Last contact belongs to the viewer.** [Accounts](../lib/crm/contracts/accounts.ex)
+  accepts one kind and 1–100 distinct IDs in order. Repeat `record_ids` in GET.
+  A wrong kind, missing, erased, trashed or unauthorized target invalidates the batch.
+  The viewer needs unrestricted list and find grants, including for people matched at
+  a company, and each channel’s read grant. Only current participants count. Manual
+  links alone never qualify. Mail requires the incoming sender or a direct outgoing
+  recipient. CRM campaigns supply no evidence. External bulk mail is not always identifiable.
+  No reliable exchange means a null time. Apply the same checks before sorting or totals.
+- **Freshness covers only the viewer’s authorized active imports.** Account settings
+  access is required. A verified sync is current regardless of contact age. Failures,
+  incomplete revisions and pending or parked work are stale. Shared or retained history
+  alone, missing authority or unverified projection state give no coverage. A delayed
+  completion affects only that connection and channel. All rows share one snapshot and instant.
+
 - **The trash empties itself.** A record deleted to the trash is destroyed for good 30 days later
   unless it is restored (`process_manager :empty_trash` in each record contract); deleting it again
   starts the 30 days over. A member with the destroy grant can act immediately, including
@@ -149,6 +192,83 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
   from where it last read less fifteen minutes, for rows written late; an event more than a day
   before that, a timeline written again, starts nothing. A schedule missed while the trigger did
   not run fires once, at its latest minute due, an hour back at most.
+
+## Directory filters
+
+[DirectoryFilters](../lib/crm/directory_filters.ex) compiles an internal filter into a
+predicate over authorized, string-keyed fixtures. The caller chooses the record kind
+and supplies a trusted catalogue such as `%{company: %{"custom:42" => :boolean}}`.
+Include only active fields and choices readable by the current viewer. Use stable IDs
+so renames preserve meaning. Recompile for each viewer and after permission or definition
+changes. An unavailable field invalidates the entire filter, even in an unused branch.
+
+A leaf such as `{"field":"custom:42","op":"eq","value":false}` stands alone or belongs
+to a nonempty `and` or `or` array. The tree allows 64 nodes including groups and five
+levels including the root. Field and choice IDs allow 128 UTF-8 bytes. Text operands
+allow 256 bytes of nonblank UTF-8. Equality is exact and text containment is literal
+and case-insensitive. Only `unknown` omits the value and matches missing or nil data.
+False and zero are known.
+
+Ordering applies to ISO calendar dates, numbers, counts, ratings and money. Numeric
+magnitude is bounded by the maximum signed 64-bit integer. Counts and money require
+nonnegative integers and ratings run from one to five. Money compares `amount_micros`
+only within the same explicit `currency_code`. The [fixture tests](../test/crm/directory_filters_test.exs)
+cover the grammar independently of public list queries.
+
+## Company pages
+
+[Company pages](../lib/crm/companies/page_companies.ex) decode the existing company
+row through the narrower directory read model. An unrestricted member credential
+must allow paging, listing and finding companies on every request. These grants cover
+the directory fields together. A scope on any of them refuses the request before
+record SQL. [Main contact](operations.md#company-main-contact) and [account context](operations.md#company-account-context) leave list, find and workflow reads unchanged.
+
+The filter catalogue uses the stored company and owner IDs, company name, primary
+domain URL and customer annual revenue, separate from [organization metrics](phoenix.md#organization-metrics). The URL includes scheme and
+path. Domain uniqueness uses the host separately. Owner order uses the ID displayed
+by the member component. [Qualification filters](industries.md#company-qualification) require their own sources.
+Unavailable fields invalidate the entire filter before record SQL, even under OR.
+Negative revenue fails every money comparison and stays distinct from missing revenue.
+
+Search matches literal text in the name alone. PostgreSQL applies trash state,
+search and the full filter before paging. Text order follows the same normalization
+as people pages. Missing values come last in either direction and company ID breaks
+ties ascending. A change to data or grants can change the next page.
+
+The [API tests](../test/crm_web/page_companies_api_test.exs) check the result shape,
+permissions, lifecycle and SQL agreement with fixtures. The [HTTP test](../integration/search_trace_test.exs)
+checks both directories with percent-encoded inputs at their byte limits. Bandit
+allows a 16 KiB HTTP/1 request line. Upstream proxies need room for the encoded URL
+and must keep it out of logs. Clients must keep operands out of navigation history.
+
+## People pages
+
+[PagePeople](../lib/crm/people/page_people.ex) returns existing people rows. Each
+request needs unrestricted page, list and find grants for people. Company sorting
+uses the active company’s current name, ignoring case. Only this sort joins
+companies, and the name stays out of the result. Blank names, trashed companies
+and unassigned people sort together last. Filters still use the stored company
+ID. Company sorting and every company filter, including an unknown
+company or a branch of an OR, also require unrestricted company list and find
+grants. A missing people grant refuses the request. A missing conditional grant,
+invalid filter or invalid range returns an empty page before reading records.
+Retry with a renewed credential after access changes. Workflows keep their
+existing list and find queries. [Person ownership](operations.md#person-ownership) uses a separate lookup.
+
+[DirectoryPage](../lib/crm/directory_page.ex) checks the decoded parameter byte
+limits before parsing filter JSON and rejects duplicate keys. The SQL predicate
+and fixture matcher use the same validated tree. The people catalogue permits
+exact company IDs and job titles, missing values and literal job containment.
+Omit the search term for all matches. A blank term yields no rows. Search checks
+display name, primary email and job title independently. PostgreSQL applies trash
+state, filters and search before the offset and limit. Sort text uses ICU lowercase
+and byte order, with blank names treated as missing. Surname order compares last
+then first name. Nulls come last in either direction and person ID always breaks
+ties ascending. Traversal is stable while data and permissions stay unchanged.
+
+The [API tests](../test/crm_web/page_people_api_test.exs) check page boundaries,
+grant changes, lifecycle and redaction. As with directory search, clients and
+proxies must protect URLs and database operators must protect bind values.
 
 ## Directory search
 
@@ -254,10 +374,10 @@ grant changes, independent recovery and session loss.
   rollback. Before using this evidence for access or deletion, reconcile all claims and files
   with zero unexplained mismatches and keep incompatible readers and destructive writers,
   including timers, offline during cutover or rollback.
-- **Favorites are a plain table, dashboards a contract.** A member's star is theirs alone and says
-  nothing the business agreed on; a dashboard is shared, changed by anyone, and its history is
-  worth keeping. Rejected: both plain, which leaves shared dashboards changed untraced, and both
-  contracts, which makes a member's starring a governed fact.
+- **Favorites and [private views](phoenix.md#private-directory-views) are member preferences.**
+  Recording either in a contract would turn a private choice into a business fact.
+  Dashboards and [workspace views](operations.md#workspace-directory-definitions)
+  use contracts so members can trace changes. A plain table would lose that history.
 - **The imports' own code creates contacts, not a policy of `crm.people`**: who to create depends
   on the account's settings and on who exists, a lookup no policy may make. Rejected as well: a
   queue of suggested contacts, which is not Twenty's behaviour and which nobody would clear.

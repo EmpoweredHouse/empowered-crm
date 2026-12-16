@@ -180,6 +180,9 @@ is unknown and their approval is required.
    changes to commands, publications, promises and deadlines require approval.
 3. **owner** — Record the same `proposal`, named process `owner` and `human` decision link.
    Use `pass` only for explicit approval. Use `revise` to respecify or `stop` for no-go.
+   Only for new commands needing handlers, the owner-approved [declaration workflow](milestone-dispatch/declarations.md)
+   replaces the contract-only commit and validation steps below. Keep the existing route for
+   every other change. Adopt this option only after independent verification and integration.
 4. **scenarios** — The architect changes the declaration and its scenarios before any
    implementation. Record the approved `proposal`, author `session` and contract-only commit
    `sha`. Map every new command to a passing scenario in `success` and every new invariant to
@@ -278,14 +281,10 @@ the issue and include the input as `card` in the handoff event after closing ses
 
 ```json
 {
-  "acceptance": "criteria with observed results",
-  "checks": "passing tests and verification report",
-  "review": "independent review link",
-  "contract": "compatibility evidence or why unchanged",
-  "docs": "updated guide or why unchanged",
-  "recovery": "failure and recovery evidence",
-  "integration": "integrated build report",
-  "integratedSha": "<40 lowercase hex digits>",
+  "acceptance": "criteria with observed results", "checks": "passing tests and verification report",
+  "review": "independent review link", "contract": "compatibility evidence or why unchanged",
+  "docs": "updated guide or why unchanged", "recovery": "failure and recovery evidence",
+  "integration": "integrated build report", "integratedSha": "<40 lowercase hex digits>",
   "claims": [], "unresolved": [],
   "evidence": {"ui": true, "desktop": "image link", "narrow": "image link",
                "keyboard": "observed result", "pointer": "observed result"},

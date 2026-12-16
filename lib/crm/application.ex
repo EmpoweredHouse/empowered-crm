@@ -16,6 +16,7 @@ defmodule Crm.Application do
 
     children = [
       CrmWeb.Telemetry,
+      CrmWeb.DirectorySnapshots,
       Crm.Repo,
       {Oban, Application.fetch_env!(:crm, Oban)},
       EhosContract,

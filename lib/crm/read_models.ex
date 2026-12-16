@@ -30,6 +30,30 @@ defmodule Crm.ReadModels do
   @doc "The repo the engine and the read models write through."
   def repo, do: EhosContract.Config.fetch!(:repo)
 
+  @doc "Keep nested queries on one database snapshot without blocking appenders."
+  @spec consistent((-> result)) :: result when result: term()
+  def consistent(read) do
+    if repo().in_transaction?() or sandbox_transaction?() do
+      read.()
+    else
+      {:ok, result} =
+        repo().transaction(fn ->
+          repo().query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+          read.()
+        end)
+
+      result
+    end
+  end
+
+  # Sandbox rollback tests already own a transaction. Committed race tests use
+  # the same pool with sandbox: false and need the production isolation level.
+  defp sandbox_transaction? do
+    repo().config()[:pool] == Ecto.Adapters.SQL.Sandbox and
+      DBConnection.status(Ecto.Adapter.lookup_meta(repo()).pid, pool: DBConnection.Ownership) ==
+        :transaction
+  end
+
   @doc "Writes `row`, a map of the read model's fields, over whatever its key held."
   @spec put(t(), map()) :: :ok
   def put(%__MODULE__{} = t, row) do
@@ -88,10 +112,13 @@ defmodule Crm.ReadModels do
 
   @doc "The rows `query`, a query of the table, selects, each as the read model's `row` struct."
   @spec rows(t(), Ecto.Queryable.t(), module()) :: [struct()]
-  def rows(%__MODULE__{} = t, query, row) do
+  def rows(t, query, row), do: rows(t, query, row, [])
+
+  @spec rows(t(), Ecto.Queryable.t(), module(), keyword()) :: [struct()]
+  def rows(%__MODULE__{} = t, query, row, opts) do
     query
     |> select([r], r.data)
-    |> repo().all()
+    |> repo().all(opts)
     |> Enum.map(&struct!(row, decode(t, &1)))
   end
 
@@ -122,6 +149,9 @@ defmodule Crm.ReadModels do
   @doc "The fields of a struct that the read model's row shares with it."
   @spec take(struct(), [atom()]) :: map()
   def take(struct, names), do: struct |> Map.from_struct() |> Map.take(names)
+
+  @doc "Decode a verified snapshot using its declared read model."
+  def snapshot(t, row, data), do: struct!(row, decode(t, data))
 
   defp decode(t, data) do
     {:ok, row} = Codec.decode(fields(t), data, values(t))

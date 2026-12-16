@@ -2,7 +2,7 @@
 const {chromium} = require("playwright")
 const assert = require("node:assert/strict")
 const base = "http://localhost:" + process.argv[2]
-const preview = "/companies?sort=name&dir=desc&q=Studio&preview=" + process.argv[3]
+let preview
 
 // Keep every server frame in order, but hold acknowledgements until both
 // gestures have happened. Even on a fast loopback connection the first open
@@ -131,6 +131,15 @@ async function run(browser) {
   const press = key => page.keyboard.press(key)
   const term = page.locator("#palette-term")
   await signIn(process.env.FULL_SESSION)
+  await open("/companies")
+  await page.locator("#companies-toolbar-search input").fill("Studio")
+  await page.waitForURL("**/companies?view=*")
+  await page.locator("#sort-name").click()
+  await page.waitForFunction(() => document.querySelector("#directory-sort select[name=dir]").value === "desc")
+  await page.locator("#companies a").first().click()
+  await page.locator("#company-preview").waitFor()
+  preview = page.url().slice(base.length)
+  assert.ok(preview.includes(process.argv[3]) && !preview.includes("Studio"))
   await delayedReopen(page, shot)
   await open(preview)
   await page.locator("#add-company").focus()

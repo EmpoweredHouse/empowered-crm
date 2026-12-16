@@ -59,6 +59,7 @@ def integration(data, spec):
                     "missing independent checks")
         pending.remove(record["issue"])
     require(not pending, "missing issue histories")
+    factory.declarations.integrated(data["records"], sha)
     return verify(run["milestone"], sha)
 
 

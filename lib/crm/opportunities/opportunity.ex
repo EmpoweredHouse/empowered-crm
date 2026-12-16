@@ -74,4 +74,53 @@ defmodule Crm.Opportunities.Opportunity do
 
   @doc false
   def details, do: @details
+
+  @impl true
+  def set_opportunity_custom_value(%{field_available: false}, _),
+    do: reject(:opportunity_custom_field_available)
+
+  def set_opportunity_custom_value(%{field_version_current: false}, _),
+    do: reject(:opportunity_custom_field_version_current)
+
+  def set_opportunity_custom_value(%{revision_current: false}, _),
+    do: reject(:opportunity_custom_value_revision_current)
+
+  def set_opportunity_custom_value(%{value_valid: false}, _),
+    do: reject(:opportunity_custom_value_valid)
+
+  def set_opportunity_custom_value(c, _) do
+    emit(%CustomValueSet{
+      opportunity_id: c.opportunity_id,
+      subject_id: c.subject_id,
+      field_id: c.field_id,
+      field_version: c.expected_field_version,
+      revision: c.expected_revision + 1,
+      lifecycle_revision: c.expected_lifecycle_revision,
+      value_json: c.value_json
+    })
+  end
+
+  @impl true
+  def clear_opportunity_custom_value(%{field_available: false}, _),
+    do: reject(:opportunity_custom_field_available)
+
+  def clear_opportunity_custom_value(%{field_version_current: false}, _),
+    do: reject(:opportunity_custom_field_version_current)
+
+  def clear_opportunity_custom_value(%{revision_current: false}, _),
+    do: reject(:opportunity_custom_value_revision_current)
+
+  def clear_opportunity_custom_value(%{value_present: false}, _),
+    do: reject(:opportunity_custom_value_present)
+
+  def clear_opportunity_custom_value(c, _) do
+    emit(%CustomValueCleared{
+      opportunity_id: c.opportunity_id,
+      subject_id: c.subject_id,
+      field_id: c.field_id,
+      field_version: c.expected_field_version,
+      revision: c.expected_revision + 1,
+      lifecycle_revision: c.expected_lifecycle_revision
+    })
+  end
 end

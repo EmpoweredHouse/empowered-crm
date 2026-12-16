@@ -54,7 +54,7 @@ defmodule Crm.Import.Job do
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"connected_account_id" => id, "kind" => kind}})
       when kind in ~w(mail calendar) do
-    case Run.start(id, String.to_existing_atom(kind)) do
+    case Run.begin_attempt(id, String.to_existing_atom(kind)) do
       {:ok, run} -> complete(run, run(run))
       {:error, :not_connected} -> :ok
     end
@@ -88,10 +88,10 @@ defmodule Crm.Import.Job do
            {:ok, refs} <- Retry.pending(run),
            :ok <- process(run, items, run.cursor),
            :ok <- retry(run, credentials, refs, items),
-           do: {:ok, next}
+           do: Sync.finish(run, next)
 
     case result do
-      {:ok, next} -> Sync.done(run, next)
+      {:ok, :saved} -> :ok
       {:error, :expired_cursor} when run.cursor != nil -> restart(run)
       {:error, reason} -> failed(run, reason)
     end
@@ -100,10 +100,10 @@ defmodule Crm.Import.Job do
   defp retry(run, credentials, refs, items) do
     seen = items |> Enum.filter(&Retry.readable?/1) |> MapSet.new(& &1.provider_id)
 
-    Enum.reduce_while(refs, :ok, fn ref, _ ->
+    Enum.reduce_while(refs, :ok, fn ref, result ->
       case attempt(run, credentials, ref, seen) do
-        :ok -> {:cont, :ok}
-        :stop -> {:halt, :ok}
+        :ok -> {:cont, result}
+        {:lookup_failed, reason} -> {:cont, {:error, reason}}
         error -> {:halt, error}
       end
     end)
@@ -142,12 +142,11 @@ defmodule Crm.Import.Job do
 
   # A lookup failure leaves its reference sealed. Stop account-wide failures
   # before another request, preserving the already persisted delta.
-  defp lookup_failure(:not_connected), do: {:error, :not_connected}
+  defp lookup_failure(reason)
+       when reason in [:not_connected, :unauthorized, :rate_limited, {:http, 403}],
+       do: {:error, reason}
 
-  defp lookup_failure(reason) when reason in [:unauthorized, :rate_limited, {:http, 403}],
-    do: :stop
-
-  defp lookup_failure(_), do: :ok
+  defp lookup_failure(reason), do: {:lookup_failed, reason}
 
   defp process(run, items, cursor, mode \\ :delta) do
     {keyed, missing} = Enum.split_with(items, &Retry.readable?/1)
@@ -172,7 +171,9 @@ defmodule Crm.Import.Job do
   end
 
   defp restart(run) do
-    with {:ok, :saved} <- Sync.done(run, nil), do: run(%{run | cursor: nil})
+    with {:ok, :saved} <- Sync.done(run, nil),
+         {:ok, fresh} <- Run.begin_attempt(run.id, run.kind),
+         do: run(fresh)
   end
 
   defp failed(_run, :not_connected), do: {:error, :not_connected}
@@ -227,7 +228,12 @@ defmodule Crm.Import.Job do
     resolved =
       for {item, action} <- classified, action != :defer, do: %{"key" => item.provider_id}
 
-    with {:ok, count} <- record(run.kind, account, kept, blocklist(account)),
+    repeats = for {item, :repeat} <- classified, do: item
+    account = Map.put(account, :import_run, run)
+    blocked = blocklist(account)
+
+    with {:ok, count} <- record(run.kind, account, kept, blocked),
+         :ok <- Recorder.reconfirm(account, repeats, blocked),
          :ok <- Retry.resolve(run, resolved),
          :ok <- Retry.remember(run, account, deferred) do
       {:ok, count}

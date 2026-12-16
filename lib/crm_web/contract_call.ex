@@ -26,6 +26,9 @@ defmodule CrmWeb.ContractCall do
   @doc "Sends one submission. Keep its key for retries and issue a new one for the next submission."
   @spec command(as(), String.t(), map(), String.t()) ::
           {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
+  def command(_, _, %{amount: :invalid_money}, _), do: invalid_money()
+  def command(_, _, %{annual_revenue: :invalid_money}, _), do: invalid_money()
+
   def command(as, name, input, key) do
     with {:ok, actor} <- actor(as),
          true <- is_binary(key),
@@ -40,13 +43,31 @@ defmodule CrmWeb.ContractCall do
     end
   end
 
+  defp invalid_money,
+    do:
+      {:error,
+       "Enter an amount with up to six decimal places and a three-letter currency, or leave both blank."}
+
   # EHOS checks the actor and command but returns the first receipt regardless of new fields.
   defp same_target?(%{duplicate: false}, _name, _params), do: true
+
+  @qualifications Crm.Companies.Qualifications.writes()
+  defp same_target?(receipt, name, params) when name in @qualifications,
+    do: Crm.Companies.Qualifications.matches?(receipt.command_id, name, params)
+
+  @booking_writes Crm.Bookings.writes()
+  defp same_target?(receipt, name, params) when name in @booking_writes,
+    do: Crm.Bookings.matches?(receipt.command_id, name, params)
 
   defp same_target?(receipt, name, params) do
     Enum.all?(receipt.identity, fn {field, id} -> Map.get(params, to_string(field), id) == id end) and
       same_record?(name, receipt.events, params)
   end
+
+  defp same_record?("crm.set_reporting_currency", [event], params),
+    do:
+      event.revision == params["expected_revision"] + 1 and
+        event.currency_code == params["currency_code"]
 
   defp same_record?(name, events, params)
        when name in ~w(crm.link_task crm.unlink_task crm.link_note crm.unlink_note) do
@@ -57,6 +78,35 @@ defmodule CrmWeb.ContractCall do
       _ -> false
     end
   end
+
+  defp same_record?(name, [event], params)
+       when name in ~w(crm.publish_workspace_view crm.revise_workspace_view crm.withdraw_workspace_view) do
+    event.revision == Map.get(params, "expected_revision", 0) + 1 and
+      to_string(event.kind) == Map.get(params, "kind", to_string(event.kind)) and
+      Map.get(event, :definition) == params["definition"]
+  end
+
+  defp same_record?(name, [event], params)
+       when name in ~w(crm.define_custom_field crm.revise_custom_field crm.archive_custom_field) do
+    data = encode(event)
+
+    event.version == Map.get(params, "expected_version", 0) + 1 and
+      Enum.all?(Map.delete(params, "expected_version"), fn {k, v} -> data[k] == v end) and
+      (name == "crm.archive_custom_field" or data["description"] == params["description"])
+  end
+
+  defp same_record?(name, [event], params)
+       when name in ~w(crm.save_metric_formula crm.activate_metric_formula) do
+    data = encode(event)
+
+    event.revision == params["expected_revision"] + 1 and
+      (name == "crm.save_metric_formula" or params["confirmed"] == true) and
+      Enum.all?(Map.drop(params, ~w(expected_revision confirmed)), fn {k, v} -> data[k] == v end)
+  end
+
+  @values Crm.CustomValues.actions()
+  defp same_record?(name, [event], params) when name in @values,
+    do: Crm.CustomValues.matches?(event, params)
 
   defp same_record?(_name, _events, _params), do: true
 

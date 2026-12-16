@@ -11,6 +11,117 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.clear_company_employee_count", :command, %{}),
+        entry("crm.clear_company_icp", :command, %{}),
+        entry("crm.clear_company_industry", :command, %{}),
+        entry("crm.set_company_employee_count", :command, %{}),
+        entry("crm.set_company_icp", :command, %{}),
+        entry("crm.set_company_industry", :command, %{}),
+        entry("crm.list_company_qualifications", :query, %{record_ids: "company-1"}),
+        entry("crm.confirm_booking", :command, %{}),
+        entry("crm.correct_booking", :command, %{}),
+        entry("crm.set_booking_day_benchmark", :command, %{}),
+        entry("crm.withdraw_booking", :command, %{}),
+        entry("crm.find_booking", :query, %{booking_id: "booking-1"}),
+        entry("crm.find_booking_day_benchmark", :query, %{benchmark_id: "2026"}),
+        entry("crm.find_company_abv", :query, %{company_id: "company-1", surface: "detail"}),
+        entry("crm.explain_company_abv", :query, %{company_id: "company-1", surface: "detail"}),
+        entry("crm.explain_company_metric", :query, %{
+          company_id: "company-1",
+          metric_id: "268da95d-6536-47de-b596-989a9a59154f",
+          surface: "detail"
+        }),
+        entry("crm.explain_opportunity_metric", :query, %{
+          opportunity_id: "opportunity-1",
+          metric_id: "268da95d-6536-47de-b596-989a9a59154f",
+          surface: "detail"
+        }),
+        entry("crm.company_abv_totals", :query, %{}),
+        entry("crm.activate_metric_formula", :command, %{}),
+        entry("crm.save_metric_formula", :command, %{}),
+        entry("crm.find_metric_formula", :query, %{
+          metric_id: "268da95d-6536-47de-b596-989a9a59154f",
+          version: "1"
+        }),
+        entry("crm.add_industry", :command, %{}),
+        entry("crm.archive_industry", :command, %{}),
+        entry("crm.move_industry", :command, %{}),
+        entry("crm.rename_industry", :command, %{}),
+        entry("crm.restore_industry", :command, %{}),
+        entry("crm.get_industry_tree", :query, %{}),
+        entry("crm.set_reporting_currency", :command, %{}),
+        entry("crm.find_reporting_currency", :query, %{}),
+        entry("crm.clear_company_custom_value", :command, %{}),
+        entry("crm.clear_opportunity_custom_value", :command, %{}),
+        entry("crm.clear_person_custom_value", :command, %{}),
+        entry("crm.set_company_custom_value", :command, %{}),
+        entry("crm.set_opportunity_custom_value", :command, %{}),
+        entry("crm.set_person_custom_value", :command, %{}),
+        entry("crm.company_custom_value_history", :query, %{
+          company_id: "company-1",
+          cursor: "start",
+          field_id: "field-1",
+          limit: "20"
+        }),
+        entry("crm.list_company_custom_values", :query, %{
+          field_id: "field-1",
+          record_ids: "company-1"
+        }),
+        entry("crm.list_opportunity_custom_values", :query, %{
+          field_id: "field-1",
+          record_ids: "opportunity-1"
+        }),
+        entry("crm.list_person_custom_values", :query, %{
+          field_id: "field-1",
+          record_ids: "person-1"
+        }),
+        entry("crm.opportunity_custom_value_history", :query, %{
+          cursor: "start",
+          field_id: "field-1",
+          limit: "20",
+          opportunity_id: "opportunity-1"
+        }),
+        entry("crm.person_custom_value_history", :query, %{
+          cursor: "start",
+          field_id: "field-1",
+          limit: "20",
+          person_id: "person-1"
+        }),
+        entry("crm.activate_manual_metric", :command, %{}),
+        entry("crm.define_metric", :command, %{}),
+        entry("crm.restore_metric_version", :command, %{}),
+        entry("crm.revise_metric", :command, %{}),
+        entry("crm.set_metric_enabled", :command, %{}),
+        entry("crm.find_metric", :query, %{metric_id: "metric-1"}),
+        entry("crm.list_metrics", :query, %{page: "1", page_size: "25", record_kind: "company"}),
+        entry("crm.metric_dependencies", :query, %{metric_id: "metric-1"}),
+        entry("crm.archive_custom_field", :command, %{}),
+        entry("crm.define_custom_field", :command, %{}),
+        entry("crm.revise_custom_field", :command, %{}),
+        entry("crm.custom_field_dependencies", :query, %{field_id: "field-1"}),
+        entry("crm.find_custom_field", :query, %{field_id: "field-1"}),
+        entry("crm.list_custom_fields", :query, %{
+          cursor: "start",
+          limit: "25",
+          record_kind: "company",
+          status: "active"
+        }),
+        entry("crm.clear_account_rating", :command, %{}),
+        entry("crm.set_account_brief", :command, %{}),
+        entry("crm.set_account_rating", :command, %{}),
+        entry("crm.set_account_tags", :command, %{}),
+        entry("crm.find_account_context", :query, %{company_id: "company-1"}),
+        entry("crm.publish_workspace_view", :command, %{}),
+        entry("crm.revise_workspace_view", :command, %{}),
+        entry("crm.withdraw_workspace_view", :command, %{}),
+        entry("crm.find_workspace_view", :query, %{workspace_view_id: "view-1"}),
+        entry("crm.list_workspace_views", :query, %{kind: "company", page: "1", page_size: "25"}),
+        entry("crm.claim_person_ownership", :command, %{}),
+        entry("crm.release_person_ownership", :command, %{}),
+        entry("crm.find_person_ownership", :query, %{person_id: "person-1"}),
+        entry("crm.clear_main_contact", :command, %{}),
+        entry("crm.select_main_contact", :command, %{}),
+        entry("crm.find_company_main_contact", :query, %{company_id: "company-1"}),
         entry("crm.add_company", :command, %{name: "Airbnb"}),
         entry("crm.edit_company", :command, %{company_id: "company-1", name: "Airbnb"}),
         entry("crm.assign_account_owner", :command, %{company_id: "company-1"}),
@@ -18,6 +129,8 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.restore_company", :command, %{company_id: "company-1"}),
         entry("crm.destroy_company", :command, %{company_id: "company-1"}),
         entry("crm.list_companies", :query, %{}),
+        entry("crm.page_companies", :query, %{}),
+        entry("crm.company_directory_totals", :query, %{}),
         entry("crm.search_companies", :query, %{term: "Air"}),
         entry("crm.find_company", :query, %{company_id: "company-1"}),
         entry("crm.add_person", :command, %{}),
@@ -27,6 +140,7 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.restore_person", :command, %{person_id: "person-1"}),
         entry("crm.destroy_person", :command, %{person_id: "person-1"}),
         entry("crm.list_people", :query, %{}),
+        entry("crm.page_people", :query, %{}),
         entry("crm.search_people", :query, %{term: "Brian"}),
         entry("crm.find_person", :query, %{person_id: "person-1"}),
         entry("crm.create_opportunity", :command, %{name: "Renewal"}),
@@ -40,6 +154,7 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.restore_opportunity", :command, %{opportunity_id: "opportunity-1"}),
         entry("crm.destroy_opportunity", :command, %{opportunity_id: "opportunity-1"}),
         entry("crm.list_opportunities", :query, %{}),
+        entry("crm.opportunities_of_person", :query, %{person_id: "person-1"}),
         entry("crm.search_opportunities", :query, %{term: "Renewal"}),
         entry("crm.find_opportunity", :query, %{opportunity_id: "opportunity-1"}),
         entry("crm.create_note", :command, %{title: "Kick-off"}),
@@ -75,6 +190,7 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.unblock_handle", :command, %{blocklist_entry_id: "entry-1"}),
         entry("crm.connected_accounts_of_member", :query, %{owner_id: "member-1"}),
         entry("crm.blocklist_of_member", :query, %{owner_id: "member-1"}),
+        {"crm.last_contacts", &last_contacts/1},
         entry("crm.link_thread", :command, Map.put(link, :message_thread_id, "thread-1")),
         entry("crm.unlink_thread", :command, Map.put(link, :message_thread_id, "thread-1")),
         entry("crm.emails_of_record", :query, %{record_id: "company-1"}),
@@ -138,5 +254,13 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
       ])
 
     assert_every_entry_refuses(contracts(), entries)
+  end
+
+  defp last_contacts(token) do
+    build_conn()
+    |> put_req_header("authorization", "Bearer " <> token)
+    |> get(
+      "/api/queries/crm.last_contacts?kind=company&record_ids=company-1&record_ids=company-2"
+    )
   end
 end

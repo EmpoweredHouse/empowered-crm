@@ -10,6 +10,7 @@ defmodule CrmWeb.OpportunitiesLive do
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.{Labels, Records}
 
+  @editor_salt "opportunity form editor"
   @sorts ~w(name amount stage close company added)
 
   @impl true
@@ -65,7 +66,14 @@ defmodule CrmWeb.OpportunitiesLive do
       |> Records.search(q, &[&1.name, socket.assigns.companies[&1.company_id]])
       |> Records.sort(key(sort, socket.assigns.companies), dir)
 
-    socket |> assign(:count, length(rows)) |> stream(:opportunities, rows, reset: true)
+    previews =
+      if not trash and CrmWeb.ExplanationPanel.opportunity_preview?(socket.assigns.actor),
+        do: MapSet.new(rows, & &1.opportunity_id),
+        else: MapSet.new()
+
+    socket
+    |> assign(count: length(rows), previews: previews, preview: nil)
+    |> stream(:opportunities, rows, reset: true)
   end
 
   defp key("name", _), do: & &1.name
@@ -81,6 +89,25 @@ defmodule CrmWeb.OpportunitiesLive do
   defp key("added", _), do: & &1.added_at
 
   @impl true
+  def handle_event("preview", %{"id" => id}, socket) do
+    a = socket.assigns
+
+    preview =
+      with true <- MapSet.member?(a.previews, id),
+           {:ok, actor} when actor == a.actor <- ContractCall.actor(socket),
+           true <- CrmWeb.ExplanationPanel.opportunity_preview?(actor),
+           %{deleted_at: nil} = row <-
+             ContractCall.row(actor, "crm.find_opportunity", %{opportunity_id: id}) do
+        %{id: id, name: Records.name(row.name, "Unnamed opportunity")}
+      else
+        _ -> nil
+      end
+
+    {:noreply, assign(socket, preview: preview)}
+  end
+
+  def handle_event("dismiss-preview", _, socket), do: {:noreply, assign(socket, preview: nil)}
+
   def handle_event("search", %{"q" => q}, socket),
     do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
 
@@ -94,17 +121,16 @@ defmodule CrmWeb.OpportunitiesLive do
   def handle_event("toggle_add", _params, socket),
     do: {:noreply, assign(socket, adding: !socket.assigns.adding, form: blank_form())}
 
-  def handle_event("add", %{"opportunity" => params}, socket) do
-    case ContractCall.command(socket, "crm.create_opportunity", input(params, socket)) do
+  def handle_event("add", event, socket) do
+    case create(socket, event) do
       {:ok, receipt} ->
         {:noreply,
          socket
          |> put_flash(:info, "Opportunity created")
          |> push_navigate(to: ~p"/opportunities/#{receipt.identity.opportunity_id}")}
 
-      {:error, message} ->
-        {:noreply,
-         socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :opportunity))}
+      {:error, socket} ->
+        {:noreply, socket}
     end
   end
 
@@ -122,8 +148,79 @@ defmodule CrmWeb.OpportunitiesLive do
     end
   end
 
-  @doc "A new opportunity's command, from the form's `params`."
-  def input(params, socket) do
+  @doc "Checks the original editor against both the mounted page and the current grant."
+  @spec editor(Phoenix.LiveView.Socket.t(), map()) ::
+          {:ok, EhosContract.Actor.t(), String.t()} | {:error, Phoenix.LiveView.Socket.t()}
+  def editor(socket, event) do
+    subject = socket.assigns.actor.subject
+
+    with {:ok, actor} <- ContractCall.actor(socket),
+         true <- actor.subject == subject and socket.assigns.navigation.can_create?,
+         true <- ContractCall.can?(actor, "crm.create_opportunity"),
+         token when is_binary(token) <- event["editor"],
+         {:ok, {^subject, key}} <-
+           Phoenix.Token.decrypt(socket, @editor_salt, token, max_age: :infinity) do
+      if socket.assigns.adding and socket.assigns.form.params["submission"] != key,
+        do: {:error, socket},
+        else: {:ok, actor, key}
+    else
+      {:error, reason} when reason in [:ehos_unavailable, :renewal_busy] ->
+        {:error,
+         put_flash(socket, :error, ContractCall.message("crm.create_opportunity", reason))}
+
+      _ ->
+        {:error,
+         socket
+         |> assign(adding: false, form: blank_form())
+         |> put_flash(:error, "This opportunity form is no longer available.")}
+    end
+  end
+
+  @doc "Creates an opportunity as the editor checked for this submission."
+  @spec create(Phoenix.LiveView.Socket.t(), map()) ::
+          {:ok, EhosContract.Receipt.t()} | {:error, Phoenix.LiveView.Socket.t()}
+  def create(socket, %{"opportunity" => params} = event) do
+    with {:ok, actor, key} <- editor(socket, event) do
+      submit(socket, actor, params, key)
+    end
+  end
+
+  defp submit(socket, actor, params, key) do
+    fields = input(params, actor)
+
+    case ContractCall.command(actor, "crm.create_opportunity", fields, key) do
+      {:ok, %{duplicate: true, events: [created]} = receipt} ->
+        retry_result(socket, receipt, created, fields, params, key)
+
+      {:ok, receipt} ->
+        {:ok, receipt}
+
+      {:error, message} ->
+        {:error, socket |> put_flash(:error, message) |> assign(:form, draft_form(params, key))}
+    end
+  end
+
+  # The first receipt belongs to the form even when its recovered fields changed.
+  defp retry_result(socket, receipt, created, fields, params, key) do
+    original = Map.take(created, Map.keys(fields))
+    submitted = %{fields | stage: fields.stage || :new}
+
+    if ContractCall.encode(original) == ContractCall.encode(submitted) do
+      {:ok, receipt}
+    else
+      message =
+        "Opportunity already created. Changes were not saved. Copy them before closing this form."
+
+      {:error,
+       socket |> assign(adding: true, form: draft_form(params, key)) |> put_flash(:error, message)}
+    end
+  end
+
+  @doc false
+  @spec draft_form(map(), String.t()) :: Phoenix.HTML.Form.t()
+  def draft_form(params, key), do: to_form(Map.put(params, "submission", key), as: :opportunity)
+
+  defp input(params, actor) do
     %{
       name: Records.blank(params["name"]),
       amount: Records.money(params["amount"], params["currency"]),
@@ -131,7 +228,7 @@ defmodule CrmWeb.OpportunitiesLive do
       stage: Labels.parse(:opportunity_stage, params["stage"]),
       company_id: Records.blank(params["company_id"]),
       point_of_contact_id: Records.blank(params["point_of_contact_id"]),
-      owner_id: if(params["mine"] == "true", do: socket.assigns.actor.subject)
+      owner_id: if(params["mine"] == "true", do: actor.subject)
     }
   end
 
@@ -140,9 +237,10 @@ defmodule CrmWeb.OpportunitiesLive do
     do:
       to_form(
         %{
+          "submission" => Ecto.UUID.generate(),
           "name" => "",
           "amount" => "",
-          "currency" => "USD",
+          "currency" => "",
           "close_date" => "",
           "stage" => stage,
           "company_id" => "",
@@ -157,15 +255,32 @@ defmodule CrmWeb.OpportunitiesLive do
     if query == "", do: ~p"/opportunities", else: "/opportunities?" <> query
   end
 
+  defp editor_marker(subject, key),
+    do: Phoenix.Token.encrypt(CrmWeb.Endpoint, @editor_salt, {subject, key})
+
   @doc "The form that creates an opportunity, here and on the board."
   attr :form, :any, required: true
   attr :company_options, :list, required: true
   attr :person_options, :list, required: true
 
+  attr :editor, :string, required: true
+  attr :change, :string, default: nil
+
   def opportunity_form(assigns) do
     ~H"""
     <.form_panel title="New opportunity">
-      <.form for={@form} id="opportunity-form" phx-submit="add" class="grid gap-x-4 sm:grid-cols-2">
+      <.form
+        for={@form}
+        id="opportunity-form"
+        phx-change={@change}
+        phx-submit="add"
+        class="grid gap-x-4 sm:grid-cols-2"
+      >
+        <input
+          type="hidden"
+          name="editor"
+          value={editor_marker(@editor, @form.params["submission"])}
+        />
         <.input field={@form[:name]} label="Name" />
         <.input
           field={@form[:stage]}
@@ -178,7 +293,12 @@ defmodule CrmWeb.OpportunitiesLive do
             <.input field={@form[:amount]} label="Amount" inputmode="decimal" />
           </div>
           <div class="w-24">
-            <.input field={@form[:currency]} label="Currency" maxlength="3" />
+            <.input
+              field={@form[:currency]}
+              label="Currency for amount"
+              placeholder="EUR"
+              maxlength="3"
+            />
           </div>
         </div>
         <.input field={@form[:close_date]} type="date" label="Close date" />
@@ -256,6 +376,7 @@ defmodule CrmWeb.OpportunitiesLive do
 
       <.opportunity_form
         :if={@adding}
+        editor={@actor.subject}
         form={@form}
         company_options={@company_options}
         person_options={@person_options}
@@ -264,6 +385,39 @@ defmodule CrmWeb.OpportunitiesLive do
       <.empty :if={@count == 0} id="opportunities-empty">
         {if(@trash, do: "The trash is empty.", else: "No opportunities match.")}
       </.empty>
+
+      <aside
+        :if={@preview}
+        aria-label="Opportunity calculation preview"
+        phx-remove={JS.focus(to: "#preview-#{@preview.id}")}
+        class="min-w-0 rounded-lg border p-3"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            tabindex="-1"
+            id="preview-heading"
+            phx-mounted={JS.focus()}
+            class="font-semibold break-all"
+          >
+            {@preview.name}
+          </h2>
+          <button
+            type="button"
+            class="btn btn-sm"
+            id="dismiss-preview"
+            phx-click="dismiss-preview"
+          >Close preview</button>
+        </div>
+        <.live_component
+          module={CrmWeb.ExplanationPanel}
+          id="opportunity-preview"
+          preview={true}
+          session={@session}
+          subject={@actor.subject}
+          record={{:opportunity, @preview.id}}
+          scope={:detail}
+        />
+      </aside>
 
       <.table
         :if={@count > 0}
@@ -294,6 +448,15 @@ defmodule CrmWeb.OpportunitiesLive do
           </span>
         </:col>
         <:action :let={{_id, o}}>
+          <button
+            :if={MapSet.member?(@previews, o.opportunity_id)}
+            type="button"
+            id={"preview-#{o.opportunity_id}"}
+            class="btn btn-sm"
+            phx-click="preview"
+            phx-value-id={o.opportunity_id}
+            aria-label={"Preview calculations for #{Records.name(o.name, "Unnamed opportunity")}"}
+          >Preview calculations</button>
           <.button
             :if={@trash && ContractCall.can?(@actor, "crm.restore_opportunity")}
             id={"restore-#{o.opportunity_id}"}

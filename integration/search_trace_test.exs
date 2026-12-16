@@ -8,9 +8,16 @@ defmodule CrmWeb.SearchTraceTest do
   test "Bandit redacts the search term on success and on rejected requests" do
     :ok = :otel_batch_processor.set_exporter(:otel_exporter_pid, self())
 
+    http = CrmWeb.Endpoint.config(:http)
+
     pid =
       start_supervised!(
-        {Bandit, plug: CrmWeb.Endpoint, port: 0, ip: :loopback, startup_log: false}
+        {Bandit,
+         plug: CrmWeb.Endpoint,
+         http_1_options: Keyword.get(http, :http_1_options, []),
+         port: 0,
+         ip: :loopback,
+         startup_log: false}
       )
 
     {:ok, {_, port}} = ThousandIsland.listener_info(pid)
@@ -33,13 +40,68 @@ defmodule CrmWeb.SearchTraceTest do
             &cases(&1, auth, "term=" <> marker)
           )
 
+        pages =
+          for {kind, field} <- [{"people", "job_title"}, {"companies", "name"}],
+              {headers, status, suffix} <- [
+                {auth, 200, ""},
+                {"", 401, ""},
+                {auth, 422, "&page=bad"}
+              ] do
+            filter = Jason.encode!(%{field: field, op: "eq", value: marker})
+            padded = filter <> String.duplicate("\t", 4096 - byte_size(filter))
+            q = marker <> String.duplicate("%", 128 - byte_size(marker))
+            params = URI.encode_query(%{q: q, filter: padded})
+            {"/api/queries/crm.page_#{kind}", headers, status, params <> suffix}
+          end
+
+        contacts =
+          for {headers, status, kind} <- [
+                {auth, 200, "company"},
+                {"", 401, "person"},
+                {auth, 422, "bad"}
+              ] do
+            {"/api/queries/crm.last_contacts", headers, status,
+             "kind=#{kind}&record_ids=#{marker}&record_ids=other"}
+          end
+
+        workspace = [
+          {"/api/queries/crm.find_workspace_view", auth, 200, "workspace_view_id=" <> marker},
+          {"/api/queries/crm.find_workspace_view", "", 401, "workspace_view_id=" <> marker},
+          {"/api/queries/crm.list_workspace_views", auth, 422, "kind=" <> marker}
+        ]
+
+        company = create(member("search-probe"), "crm.add_company", %{}, "company_id")
+
+        account =
+          for {action, value} <- [{"brief", %{brief: marker}}, {"tags", %{tags: [marker]}}],
+              {headers, expected} <- [{auth, 200}, {auth, 422}, {"", 401}] do
+            path = "/api/commands/crm.set_account_" <> action
+            body = Jason.encode!(Map.merge(%{company_id: company, expected_revision: 0}, value))
+            status = request(port, path <> "?brief=" <> marker, headers, body)
+            assert status == expected
+            {path, status}
+          end
+
         unrelated = {"/api/queries/crm.list_tasks", auth, 200, "status=todo&status=done"}
 
-        for {path, headers, expected, target} <- [unrelated | paths] do
-          status = request(port, path <> "?" <> target, headers)
-          assert status == expected, "Unexpected HTTP #{status} on #{path}, expected #{expected}"
-          {path, status}
-        end
+        queries =
+          for {path, headers, expected, target} <- [
+                unrelated
+                | [
+                    {"/api/queries/crm.find_account_context", auth, 200,
+                     "company_id=" <> company},
+                    {"/api/queries/crm.find_account_context", "", 401, "company_id=" <> marker}
+                  ] ++ workspace ++ contacts ++ pages ++ paths
+              ] do
+            status = request(port, path <> "?" <> target, headers)
+
+            assert status == expected,
+                   "Unexpected HTTP #{status} on #{path}, expected #{expected}"
+
+            {path, status}
+          end
+
+        queries ++ account
       end)
 
     logged = String.contains?(log, marker)
@@ -71,18 +133,25 @@ defmodule CrmWeb.SearchTraceTest do
   end
 
   # Send the request target verbatim, including malformed percent escapes.
-  defp request(port, target, headers) do
+  defp request(port, target, headers), do: request(port, target, headers, nil)
+
+  defp request(port, target, headers, body) do
     {:ok, socket} =
       :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false, packet: :line], 5000)
 
     try do
       :ok =
         :gen_tcp.send(socket, [
-          "GET ",
+          if(body, do: "POST ", else: "GET "),
           target,
           " HTTP/1.1\r\nHost: localhost\r\n",
           headers,
-          "Connection: close\r\n\r\n"
+          if(body,
+            do: "Content-Type: application/json\r\nContent-Length: #{byte_size(body)}\r\n",
+            else: ""
+          ),
+          "Connection: close\r\n\r\n",
+          body || ""
         ])
 
       {:ok, "HTTP/1.1 " <> <<status::binary-size(3), _::binary>>} = :gen_tcp.recv(socket, 0, 5000)

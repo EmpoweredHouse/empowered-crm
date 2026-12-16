@@ -1,4 +1,5 @@
 """Contract-first invariants for the issue workflow."""
+import re
 import subprocess
 import sys
 
@@ -33,6 +34,22 @@ def names(event, key):
     return set(values)
 
 
+def query_inputs(spec):
+    commands = names(spec, "commands")
+    queries = names({"queries": spec.get("queries", [])}, "queries")
+    require(commands.isdisjoint(queries), "command/query collision")
+    inputs = spec.get("queryInputs", {})
+    require(isinstance(inputs, dict) and inputs.keys() <= queries, "unexpected query inputs")
+    for name in commands | queries:
+        require(re.fullmatch("[a-z][a-z0-9_]*", name), "invalid capability name")
+    for params in inputs.values():
+        require(isinstance(params, dict) and all(
+            re.fullmatch("[a-z][a-z0-9_]*", key) and filled(value)
+            and re.fullmatch("[a-zA-Z0-9_.: +@-]+", value)
+            for key, value in params.items()), "expected synthetic query inputs")
+    return {name: inputs.get(name, {}) for name in sorted(queries)}
+
+
 def verify_graph(stages):
     # A worker assignment itself grants access, even before an event is submitted.
     for name, rule in stages.items():
@@ -57,6 +74,7 @@ class ContractGate:
     def __init__(self):
         self.base = self.approved = self.revision = self.proposal = None
         self.changes = set()
+        self.patch = None
         self.owner_approved = self.validated = False
 
     def apply(self, event):
@@ -71,10 +89,16 @@ class ContractGate:
             self.approved = self.revision = None
             self.owner_approved = self.validated = False
             self.proposal = event["proposal"]
+            self.patch = None
+            self.mode = event.get("mode", "commit")
+            require(self.mode in ("commit", "declaration"), "unknown contract mode")
             self.commands = names(event, "commands")
             self.invariants = names(event, "invariants")
             require(bool(self.commands) == ("command" in self.changes), "name every new command")
             require(bool(self.invariants) == ("invariant" in self.changes), "name every new invariant")
+            if self.mode == "declaration":
+                require(self.commands and bool(query_inputs(event)) == ("query" in self.changes),
+                        "name every new query alongside new commands")
             if outcome == "internal":
                 require(not self.changes & OWNER, "process-owner approval required")
         elif stage == "owner":
@@ -88,18 +112,34 @@ class ContractGate:
                 require(isinstance(cases, dict) and expected <= cases.keys()
                         and all(map(filled, cases.values())), f"missing {key} scenarios")
             self.revision, self.author = event["sha"], event["session"]
-            require(self.revision != self.base, "contract change needs a new revision")
+            if self.mode == "declaration":
+                self.patch = event["patch"]
+                require(self.commands and self.owner_approved and self.revision == self.base
+                        and re.fullmatch("[a-f0-9]{64}", self.patch), "invalid declaration checkpoint")
+            else:
+                require("patch" not in event and self.revision != self.base,
+                        "contract change needs a new revision")
             self.validated = False
         elif stage == "validate":
             require(event["sha"] == self.revision, "checks for another contract revision")
             checks = event.get("checks")
-            require(isinstance(checks, dict) and checks.keys() == CHECKS.keys() and
+            expected = CHECKS.keys()
+            if self.patch:
+                from declarations import CHECK_NAMES
+                expected = CHECK_NAMES
+                self.report = event["report"]
+                require(event["patch"] == self.patch and re.fullmatch("[0-9a-f]{64}", self.report),
+                        "stale validation patch or invalid report")
+            require(isinstance(checks, dict) and checks.keys() == expected and
                     all(type(code) is int for code in checks.values()), "missing check exit codes")
             self.validated = outcome == "pass"
             require(not self.validated or not any(checks.values()), "failed contract checks")
         elif stage == "contract_review":
             require(self.validated and event["sha"] == self.revision, "unvalidated contract")
             require(event["session"] != self.author, "independent contract review required")
+            if self.patch:
+                require(event["patch"] == self.patch and event["report"] == self.report
+                        and event["proposal"] == self.proposal, "stale declaration review")
             self.approved = self.revision if outcome == "pass" else None
         elif stage == "build":
             require(self.approved and event.get("contractBase") == self.approved,
@@ -107,7 +147,8 @@ class ContractGate:
 
     def assignment(self):
         require(self.approved, "contract checkpoint incomplete")
-        return {"base": self.base, "contractBase": self.approved}
+        return {"base": self.base, "contractBase": self.approved,
+                **({"patch": self.patch} if self.patch else {})}
 
 
 def run_checks():
@@ -131,12 +172,16 @@ def authorize(result, repo="."):
             git("merge-base", revision, head) == revision, "unrelated contract revision")
     if base != revision:
         files = git("diff", "--no-renames", "--name-only", base, revision).splitlines()
-        require(any(is_contract(f) and f.endswith(".ex") for f in files), "no contract source changes")
-        require(all(is_contract(f) or f.startswith("test/crm/contracts/") for f in files),
-                "separate contract and implementation revisions")
+        contract_files(files)
     require(not git("diff", "--name-only", revision, head, "--", *CONTRACT_PATHS),
             "contract changed after review")
 
 
 def is_contract(path):
     return path in CONTRACT_PATHS or path.startswith("lib/crm/contracts/")
+
+
+def contract_files(files):
+    require(any(is_contract(f) and f.endswith(".ex") for f in files), "no contract source changes")
+    require(all(is_contract(f) or f.startswith("test/crm/contracts/") for f in files),
+            "separate contract and implementation revisions")

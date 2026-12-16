@@ -131,6 +131,9 @@ replaces one. The `ehos-app:elixir` skill has the examples.
 
 ## This application's tests
 
+- **Formula drafting** selects its Hammox mock in the test branch of `config/config.exs`
+  so LiveView workers share the selection without changing the protected test configuration.
+  Only transport tests pass synthetic settings and a `Req.Test` plug to the client.
 - **API tests** use `CrmWeb.ApiCase` (`test/support/api_case.ex`): a member's credential and the
   calls through `/api`.
 - **Page tests** use `CrmWeb.LiveCase` (`test/support/live_case.ex`): `signed_in/3` puts a

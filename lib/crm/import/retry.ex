@@ -154,7 +154,8 @@ defmodule Crm.Import.Retry do
       for folder <- ~w(inbox sentitems),
           do: "https://graph.microsoft.com/v1.0/me/mailFolders/#{folder}/messages/" <> path
 
-    {urls, [], [{"prefer", ~s(outlook.body-content-type="text")}], OutlookMail}
+    {urls, [{"$select", OutlookMail.selection()}],
+     [{"prefer", ~s(outlook.body-content-type="text")}], OutlookMail}
   end
 
   defp lookup(:microsoft, :calendar, path),

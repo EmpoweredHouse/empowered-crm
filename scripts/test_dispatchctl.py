@@ -149,7 +149,7 @@ class FocusTest(unittest.TestCase):
         run = unchanged(BUILD)
         data = dict(history=run, acceptance="visible", failure="denied", retry="repeat",
                     findings="none", secret="omit", role="review")
-        with patch("factory.authorize"), patch("dispatchctl.clean"):
+        with patch("factory.authorize"), patch("declarations.protected_diff", return_value=None), patch("dispatchctl.clean"):
             result = ctl.dispatch("brief", data)
             self.assertEqual(result["sha"], OTHER)
             self.assertIn(BASE, result["diff"])
@@ -218,3 +218,38 @@ class RetryTest(unittest.TestCase):
         data = dict(provider="codex", role="contract_review", startupMs=1,
                     usage=dict(input_tokens=2, cached_input_tokens=1))
         self.assertEqual(ctl.dispatch("startup", data)["role"], "contract_review")
+
+
+class DeclarationReplayTest(unittest.TestCase):
+    def test_compact_replay_preserves_declaration_receipts(self):
+        from prove_declaration import history as declaration_history
+        with patch("declarations.patch", return_value={}):
+            run = declaration_history(BASE, ["command"], dict(mode="declaration", commands=["add"], invariants=[]),
+                                      dict(sha=BASE, patch="d" * 64, success={"add": "ok"}, rejected={}),
+                                      "model", OTHER, 0)
+        events = run["events"]
+        pending = dict(run, events=events[:-3])
+        self.assertFalse(ctl.dispatch("next", pending)["authorized"])
+        with patch("declarations.authorize_patch") as release, patch("factory.authorize") as ordinary:
+            self.assertTrue(ctl.dispatch("authorize", pending)["authorized"])
+            release.assert_called_once()
+            ordinary.assert_not_called()
+        for history in (dict(run, events=events[:-2]), run):
+            with patch("declarations.verify_build", side_effect=ValueError("missing receipt")) as check:
+                with self.assertRaisesRegex(ValueError, "missing receipt"):
+                    ctl.dispatch("next", history)
+                check.assert_called_once_with(history, OTHER)
+
+    def test_compact_integration_stops_before_verification_on_replay_failure(self):
+        run = dict(flow="milestone", milestone="A1", branch="milestone/a1", events=[
+            event("prepare", base=BASE, coordination="gate"),
+            event("brief", brief="v1", scenarios="cases", issues=["GRO-1"]),
+            event("approval", human="link"), event("dispatch", issues=["GRO-1"])])
+        record = unchanged(BUILD, event("review", sha=OTHER, session="r", findings="ok"),
+                           event("playtest", sha=OTHER, session="p", results="ok"))
+        with patch("dispatchctl.ancestor"), patch("milestone.checkout"), patch("dispatchctl.verify") as verify, \
+                patch("declarations.integrated", side_effect=ValueError("stale manifest")) as replay:
+            with self.assertRaisesRegex(ValueError, "stale manifest"):
+                ctl.dispatch("integrate", dict(history=run, sha=REV, records=[record]))
+            replay.assert_called_once_with([record], REV)
+            verify.assert_not_called()

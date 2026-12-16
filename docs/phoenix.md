@@ -489,6 +489,13 @@ cannot edit a saved item. If the create grant is lost before its receipt reaches
 the browser, check Tasks or Notes and link the existing item from its page with
 the link grant. A received creation receipt still supports **Retry link** directly.
 
+## Creating an opportunity
+
+The table and board bind each new form to its editor and a fresh submission key.
+The board keeps that key when it recovers a draft. After a lost reply, submitting
+the unchanged form returns the original opportunity. A different retry keeps the
+draft and warns that the changes were not saved. Open a new form for a second deal.
+
 ## Reading a record tab
 
 Company, person and opportunity tabs and standalone Files render an empty state only
@@ -499,3 +506,578 @@ record’s Files tab available. Reload the page after a grant is restored to ref
 previously refused tabs. An ended session offers sign-in, and a
 temporary failure offers **Try again**. Retry reads the open panel with a fresh actor
 and the server's target and trash selection. It never submits a form or repeats a command.
+
+## Companies and People directory controls
+
+Search, trash, filters, sort and paging run through the [directory queries](data-model.md#company-pages).
+The toolbar shows the number on this page. A full page needs a bounded look ahead
+before enabling Next. Membership and order changes restart at page one. Fields
+keeps the name link available for keyboard preview. Search companies by name,
+or use **Filter → Domain → contains** for a domain. A group applies as a whole.
+Cancel discards edits. Revenue comparisons require an explicit currency and at
+most six decimal places.
+
+People resolves labels for visible IDs and searches company choices in batches
+under the member’s company page, list and find grants. A missing grant hides
+company controls on a fresh list. If an existing selection depends on lost
+access, the list pauses. Retry reads the same selection with current permissions.
+Reset deliberately returns to the default list. Neither action repeats a command.
+
+### Returning from a record
+
+Enter or a click opens a preview. Escape and Close restore the name link that
+opened it. A preview loaded directly falls back to the search control. Previous
+and Next follow the applied directory order across pages, regardless of board,
+calendar or local table grouping. A row click binds the position before the
+list refreshes. Direct records and previews opened without a row position
+have no neighbors, even when the record happens to be visible.
+
+The server binds only the activated row. The browser pushes its positioned
+URL once, so Back returns to the list and Forward restores the same preview.
+Previous and Next keep keyboard focus while the control remains available.
+A second Enter continues across page breaks. At the first or last result,
+if the focused link disappears, focus moves to the preview navigation region.
+It describes the boundary and ignores Enter. Tab reaches the remaining link
+and Escape closes the preview. The [Chromium regression](../integration/directory_navigation_test.js)
+checks both directions with immediate and delayed replies.
+
+During a row lookup, patch, Back or Forward, the directory keeps the latest
+row, Close or neighbor action. It follows the current link after the matching
+reply updates the panel. A neighbor step uses the newly displayed record.
+An immediate switch via Close replaces the intermediate closed entry, so Back
+returns to the previous preview. A new history traversal or directory change,
+a disconnect or removal of the target cancels a queued action.
+
+When a preview leaves its page, the list replaces the preview history entry
+with a return to the same results. Reload, Retry and reconnect resolve that
+position again. An expired position still pauses the list. An independent
+preview keeps its own record lookup even outside the filter.
+
+On a full record, every interaction checks the actor, record access, position,
+view revision and permitted fields. Editing a draft leaves the neighbor links
+in place only while those checks pass. Opening a destination, saving a change,
+retrying or receiving the periodic refresh resolves the results again.
+
+A change to just the Companies or People paging grants keeps the open form
+if the same member can still read the record. The page uses the renewed
+credential for reads and saves. Without paging access it hides the return
+link and neighbors, including on a direct visit. Restoring access only
+restores neighbors after the page validates the view and position again.
+A different identity, changed scopes or any other grant change closes
+access to the open record.
+
+A modified or middle click on a table name follows the native link in a
+separate tab without activating the cell underneath it. The original tab
+keeps its preview, focus, selection and grouping.
+
+[DirectoryNavigation](../lib/crm_web/directory_navigation.ex) pairs a
+[temporary view](#temporary-links) with a separate encrypted position bound to
+that view, session, member, directory, revision and record ID. The position
+holds the page, offset and adjacent IDs. Each destination checks its own
+record access and resolves the list again. A lost reference or changed view
+offers Retry and explicit reopening. Retry only reads. Local grouping,
+selection, drafts and explanations stay out of both references.
+
+The breadcrumb and browser Back from the full record return to the results.
+After a change to totals the table first recalculates on page one. A deliberate
+return then checks the original page and at most one page on each side under
+the new totals. Focus follows the record ID, then the next surviving match,
+then the preceding match or the list heading. A record moved farther away
+than that window uses the same fallback. The browser remembers the scroll
+offset under an opaque reference and brings the focused link into view.
+
+Run [the signed-in navigation check](../integration/directory_navigation_browser_test.exs)
+with built assets and Playwright Chromium available to Node. Set
+`DIRECTORY_SHOTS` to an existing private directory for synthetic screenshots.
+
+### Companies table
+
+**Group by** offers one visible field at a time. Grouping starts on page one
+and keeps the directory order within each group. A booking or currency change
+refreshes totals with the first permitted grouping choice. Owner headings
+collapse spacing and omit formatting controls for readability. Ordinary ASCII
+names such as **Jo Smith** stand alone. Non-ASCII characters, unusual spacing,
+control characters, literal backslashes and punctuation outside the plain name
+format trigger a separate quoted ASCII ID even when no similar owner is on the
+page. The ID uses JSON escapes, so a nonbreaking space appears as `\u00A0` and a
+literal backslash as `\\`. **Blank owner ID** marks an assigned ID whose label
+is empty after cleanup. **Unassigned** alone means no owner. Either phrase
+as a literal owner ID always carries the quoted ID.
+
+Industry headings show the full path, archival status and stable industry ID
+even if a similar name appears only on another page. Invisible characters can
+make distinct names look identical. **Unknown (no assignment)** marks a missing
+industry. An industry named **Unknown** carries its ID like any other.
+
+Grouping stays local to the table.
+Neither grouping nor checked rows enter a saved view. The heading counts rows
+on this page. [Group and footer totals](reporting.md#company-groups-and-footer)
+cover all matches, including other pages.
+
+The header checkbox selects this page and shows a mixed state for a partial
+selection. Space toggles a focused checkbox. Enter on a company name opens
+its preview without changing the selection. The server checks the current
+view, grants, page membership and selection generation on each toggle and
+refresh. Changing the applied criteria, sort, page, grouping, layout or view
+clears the selection, as does a restart or access change.
+
+**Main contact** requires the selection query and unrestricted list and find
+access to both directories. For each active row the table reads the explicit
+selection and checks that the selected person still works there and is active.
+Only a returned empty selection means unassigned. A failed lookup shows
+unavailable. The table omits the column in trash or without access.
+
+Run the [signed-in directory check](../integration/directory_browser_test.exs)
+with test assets built and Playwright Chromium available to Node. It exercises
+selection, preview, grouping and mixed currencies at desktop and phone widths.
+
+### People preview
+
+[PersonPreview](../lib/crm_web/person_preview.ex) reads ownership once per distinct person
+on the page and in the preview (at most 26). One active-person batch supplies the
+viewer’s [last contact and import coverage](data-model.md#rules-worth-knowing).
+A visible date can coexist with unavailable coverage. Only a successful ownership
+lookup with no owner means unassigned. Refresh replaces the details under current
+grants. These fields never enter saved definitions or change page membership.
+
+Only an active, unerased person’s explicit Point of contact relationships appear.
+The [query](../lib/crm/opportunities/opportunities_of_person.ex) requires unrestricted
+member permission for the query and both list and find grants for people and
+opportunities. It excludes trash at every stage. Pages hold 25 rows in ascending
+name order, null names last, then ascending opportunity ID. Omitting the page
+selects 1. Integers outside 1–1,000 return no rows and malformed pages return 422.
+Changing people resets opportunity paging. Close and Escape return to the opening
+name link or a safe directory control for a direct visit. Check all layouts with
+`mix test integration/person_preview_browser_test.exs` after building assets.
+
+### Directory boards
+
+Table and Board use the same authorized page. Switching keeps the applied search,
+filters, sort, page, trash state and open preview. Board groups companies by
+account owner and people by active company. Each group uses its record or owner
+ID, so equal labels stay separate. Groups follow first appearance and cards
+retain page order within each group. Ungrouped comes last, even when empty.
+It includes people without an active company and companies without an owner.
+A denied label lookup pauses the list. People offers Board only with company
+access. Counts cover this page alone. No additional query counts or fetches
+other groups. Cards use the table’s preview links and trash controls.
+The [signed-in board tests](../test/crm_web/live/directory_board_test.exs)
+compare membership across pages and exercise access loss and repair.
+
+### Directory calendars
+
+Calendar uses the same page, filters, preview and trash actions as Table.
+**Added** and **Changed** group records by UTC day. Previous and Next move one
+month without changing the page. A narrow panel shows an agenda of occupied days.
+Other months lists the remaining dated records, and Undated keeps records with a
+missing timestamp. Counts describe only this page. Records on a day keep page order.
+
+People already includes both dates. For Companies, only Changed needs an extra
+read. [DirectoryCalendar](../lib/crm_web/directory_calendar.ex) checks the current
+session and reads each visible company by ID, at most 25 per page load. It keeps
+only the UTC day from the detail lookup. A refusal, missing record, mismatched
+ID or trash state, or invalid timestamp clears the calendar and preview. Retry
+checks access again. The [calendar tests](../test/crm_web/live/directory_calendar_test.exs)
+cover these checks, UTC boundaries, paging and private views.
+
+## Private directory views
+
+[DirectoryViews](../lib/crm/directory_views.ex) stores one encrypted collection for
+each member and directory. A view is a display preference like a favorite. It
+creates no business event and confers no access. The member ID, directory and
+revision identify the collection. Its names, selected ID and versioned definitions
+are sealed together under the owner's workspace member key. The authenticated
+context includes the directory and revision. The revision changes on each write,
+including selection changes. Two tabs cannot overwrite one another's changes.
+
+The engine's append lock serializes the revision check and key installation with
+erasure. Deletion rewrites the collection without that view. Owner erasure destroys
+the key and prevents new saves. Erasing someone else cannot remove free text typed
+by the owner. The [save form](../lib/crm_web/components/directory_components.ex)
+warns about this before submission. No reference labels, rows, contact evidence,
+credentials, grants, previews, row selections or search terms belong to a definition.
+
+[SavedDirectory](../lib/crm_web/saved_directory.ex) restores the selected
+private view at page one on a fresh visit.
+Save captures applied rules, columns, layout, company selection, trash and
+sort. Table definitions keep version 1. Version 2 adds the board grouping field.
+Version 3 stores the calendar date field. The month lives only in the temporary
+link. A fresh calendar opens on the current UTC month. If the grouping or date
+field becomes unavailable, confirmed repair switches to Table.
+A restore validates the full tree and runs current authorized queries for
+records and company labels. A missing company pauses the list until recovery.
+Unavailable fields pause it for repair. Confirmation removes affected rules and
+empty groups, hides unavailable columns and resets an unavailable sort. Cancel
+leaves the definition intact. Reset deselects the view. A stale tab must reload.
+
+An unreadable collection pauses the list before showing records. **Use default
+list temporarily** starts a fresh query under current grants and warns that more
+records may appear. This choice lasts only in the current LiveView for that
+collection revision. Saved view actions stay off and the encrypted collection
+remains intact. **Retry saved views** reads it again and restores the selected
+view if available. A missing key, erasure, lost access or a storage failure
+does not offer this fallback.
+
+### Temporary links
+
+[DirectorySnapshots](../lib/crm_web/directory_snapshots.ex) keeps encrypted, immutable
+controls in memory for up to 30 minutes. Each session keeps at most 128 references
+per directory so one busy list cannot consume the entire 2,048-entry store.
+The oldest reference expires first at either limit. Oversized searches and company
+lookups show a field error and preserve the last applied results until corrected.
+Only an opaque reference travels in navigation, including Settings return links.
+The binding covers the signed-in member, browser session, directory and format
+version. Snapshots contain no credentials, grants or result rows. A restart,
+another node, eviction, an invalid or repeated parameter, or an old link containing
+literal search terms requires recovery. Retry cannot renew a lost reference.
+Explicitly reopening a saved view starts a new query under current permissions.
+A changed collection invalidates snapshots derived from its earlier revision.
+The [private view browser test](../integration/private_views_browser_test.exs)
+covers save, restore, permission loss, cancellation and deletion.
+[DirectoryList](../lib/crm_web/live/directory_list.ex) checks the session on
+interaction and periodically while connected. The [browser regression](../integration/directory_browser_test.exs)
+uses synthetic data and runs alone after building assets with Playwright available
+to Node. Set DIRECTORY_SHOTS to a private directory for desktop and phone captures.
+
+## Workspace directory views
+
+In Companies and People, **Workspace views** opens the current catalogue. A generated
+name encodes the entire publication ID with its random half first. Every action
+identifies the same name and revision. Local changes to columns, sorting, filters,
+search or record scope keep the original revision checks. An unchanged shared view
+offers neither publication nor update.
+
+Publishing shares ordered fields, sort and direction, and optionally a
+tree of missing-field tests. Apply pending filters first. Search, trash, a company
+selection or a literal anywhere in the tree prevents publication. The current
+layout, grouping, calendar month and selected private view stay personal.
+
+Opening uses the viewer’s page, list and find grants and the same directory loading
+path as a private view. People definitions that reference companies also require all
+three company grants. A temporary link checks the shared revision before and after
+loading, including an empty page. The connected page checks on interaction and every
+30 seconds. Access changes take effect when the session presents updated grants.
+A failed check clears results and previews. Retry checks the original revision.
+Open the latest revision explicitly from Workspace views after an edit.
+
+An author can replace an unreadable definition from a working directory page, or
+withdraw it. These controls use the author’s own mutation targets and never reveal
+unreadable fields. Confirmation shows the exact authorized definition and any
+proposed replacement. A hidden definition stays unavailable. Replacing it can widen
+the result. Recovery and confirmation check the original author, grant and revision.
+A stale submission requires a new selection. An empty form on mount lets LiveView
+match the pending form before the workspace menu reopens. A reconnect
+can recover the encrypted confirmation for 30 minutes. It binds the subject,
+directory, original input and command key. A duplicate receipt must match the
+submission and the current authorized revision before the page opens it.
+
+The [browser test](../integration/workspace_views_browser_test.exs) uses the same
+asset and Playwright setup as private views. DIRECTORY_SHOTS selects the private
+output folder for synthetic desktop and narrow-screen evidence.
+
+## Company account fields
+
+The [account forms](../lib/crm_web/account_context.ex) require the company and account
+context reads. Each mutation requires its own unrestricted grant, including clearing a
+rating. Each encrypted submission binds the member, company, action, original revision
+and retry key. Reconnection restores drafts without submitting them. Reload discards
+only that field's draft. Setting and clearing a rating share a revision. The
+[retention warning](operations.md#company-account-context) precedes brief and tag entry.
+Run [the browser check](../integration/account_context_browser_test.exs) with built assets,
+Playwright and Chromium. Set `DIRECTORY_SHOTS` to a private directory for synthetic captures.
+
+## Field settings
+
+Settings opens the [field editor](../lib/crm_web/live/custom_fields_panel.ex)
+directly for a field administrator without mailbox access. The editor uses the
+signed-in Settings page with `section=fields`. That section skips mailbox queries.
+Select the record kind, then an active or archived definition. Older versions are
+read-only. An administrator needs independent [read grants](#custom-field-definitions)
+to browse and confirm a saved version. The editor checks the session on each interaction
+and periodically clears access after revocation. A retry must match the submitted
+identity, version and content. Refresh before editing after an uncertain result.
+
+Workspace views offer active fields for the directory. Selecting a field affects only
+the proposed shared definition. Selected fields outside the current page stay visible
+and removable without taking a place on that page. An unavailable selection hides its
+name and blocks publication until removed. Confirmation and recovery resolve current
+names for both definitions. A name change after review requires fresh confirmation.
+Opening a publication resolves the current name again.
+[Record values](#record-values) appear only in authorized shared cells. Saving a private view never
+copies these columns. The [live tests](../test/crm_web/live/custom_fields_test.exs)
+exercise both directories and the signed-in lifecycle.
+
+## Custom field definitions
+
+[The contract](../lib/crm/contracts/custom_fields.ex) treats definitions as immutable
+business configuration. Names, help text and choice labels survive archival in unsealed
+history. Never put personal data, record values or secrets in them. Existing records
+have no inferred definition or value. Every successful command appends a complete
+snapshot. A stale expected version cannot overwrite a revision.
+
+Within one record kind, the key is permanent and cannot shadow a system field.
+Current names, including archived names, are reserved after Unicode normalization,
+case folding and whitespace collapse. The UUID, kind, key and type stay fixed.
+[Constraint validation](../lib/crm/custom_fields/rules.ex) accepts a JSON object
+without duplicate or unknown keys. Text accepts an optional positive max_length
+up to 100000. Number and date accept optional inclusive min and max bounds, with
+calendar dates in ISO format. Money also requires a three-letter uppercase currency.
+Boolean takes an empty object. Single choice requires at least two unique ID and
+label pairs. A revision can widen a range or add options. It must preserve existing
+option IDs and the currency. A different meaning needs a new field.
+
+A catalogue page uses the last returned field UUID as its exclusive cursor, starting
+with `start`, and returns at most 100 definitions. The requested query and unrestricted
+list and find grants for the kind are independent of administration. Historical access
+uses today's grants. See [field settings](#field-settings) and
+[shared dependencies](operations.md#shared-field-dependencies).
+
+## Record values
+
+On an active company, person or opportunity, **Custom fields** lists ten definitions
+at a time. This catalogue needs explicit list access to definitions. Direct reads
+of a known field need its lookup grant, unrestricted list and find on the record
+kind, and current value access. Each write also needs the record edit grant and its
+own set or clear grant. Delegated actors cannot use these actions. History has a
+separate grant and includes archived fields. The panel checks the session on
+submission and periodically while open. After a conflict, review the refreshed
+record before submitting a new change. The API accepts a retry key only for the
+same submitted fields and JSON string under current grants.
+
+A current read accepts one active field and one to 100 distinct comma-separated
+record UUIDs. A missing row means unavailable. Never entered has revision zero.
+Cleared has a positive revision and no value. False and zero are set. The current
+field version can differ from the version at the last change. History starts at
+`start`, then uses the last revision as an exclusive cursor, newest first. Each
+change records its original definition version. Values alone do not prevent archive.
+
+[Typed input](../lib/crm/custom_values/value.ex) is a JSON string containing only
+`type` and `value`. Numbers and bounds are exact JSON numbers. Money uses integer
+`amount_micros` and the definition's `currency_code`. The editor and bounds use
+currency units, so EUR 1.000001 stores 1000001 micros. No rounding is allowed.
+Use a choice ID, a real ISO calendar date, a JSON boolean or nonblank text for
+the other types. Respect the field limits. Keep secrets, private correspondence
+and personal details about others out of these fields. Erasing a person cannot
+remove copies on other records. See [retention and recovery](custom-values.md#record-value-recovery).
+
+The [shared table](../lib/crm_web/record_values.ex) reads only the displayed IDs
+under current directory, relationship and shared view permissions. Each field is
+independent of metrics, including when their UUIDs coincide. Private preferences,
+searches, filters, sorts, workflows and the timeline never receive these values.
+
+## Organization metrics
+
+[Settings](../lib/crm_web/live/metrics_panel.ex) opens with `section=metrics`.
+It requires an explicit administration action, both metric reads and unrestricted
+list and find for the selected record kind. Each button requires its own grant.
+The dependency read is separate. A missing grant hides the control. After a
+session change, reopen Settings with current grants and inspect the revision
+before repeating an uncertain submission. Names, abbreviations and meanings
+are permanent business configuration. Never include people, secrets or evidence
+about a customer.
+
+[Metric policy](../lib/crm/contracts/organization_metrics.ex) separates the
+latest draft from the active version, effective date and switch. Each accepted
+change advances revision. A first activation leaves the switch off. A successor
+preserves the switch. Restore copies an archived definition to a new draft.
+Manual activation remains independent of formula review. Settings evaluates
+synthetic examples only. The installation can configure either, both or neither of the company
+money keys `abv` and `arr`. Customer annual revenue remains independent.
+
+The public catalogue pages enabled active definitions by stable ID, up to 100
+per page. For readers restricted to one record kind, `crm.find_metric` returns the
+same 403 for missing or malformed IDs, other kinds and any metric or version
+they cannot see. Readers of both kinds get a null row for absent or hidden
+metrics. A versioned Settings lookup checks current metric and record grants
+even for archived versions. Only the explicit grants scope is supported.
+Shared Companies columns use the active label and require current view,
+directory and metric lookup grants. A bound ABV column can show a live
+amount. Eligible formulas run on demand through the separately authorized
+[calculation panel](custom-values.md#checking-a-result-in-a-directory).
+A column without a supported cell value shows Unavailable. Their sealed definition holds only `metric:<uuid>`. This namespace
+is distinct from custom fields even for identical UUIDs. No metric becomes a
+private preference, sort key, filter or stored result. Reconnect and confirmation
+check the reviewed labels and active versions again.
+
+Under the append lock, [reference checks](../lib/crm/workspace_views.ex)
+reconcile current publications with their streams, erasures and sealed revisions.
+A reference blocks removal of table support. A lagging, incomplete or unreadable
+source blocks activation and re-enablement even for a compatible definition.
+Both appear as blocked without disclosing publication details. Disable always
+remains possible. Revalidation pauses affected views and clears results.
+A disabled metric keeps its references. An authorized author can replace or
+withdraw a publication. Losing edit access leaves it blocked until rights return
+or erasure releases it. Metric administration grants no override. See the
+[API lifecycle tests](../test/crm_web/organization_metrics_test.exs) and
+[mixed column tests](../test/crm_web/live/metrics_test.exs).
+
+### Review and recover a formula
+
+Create a formula definition and open its draft. In **Rule and field bindings**,
+choose an operation and give each input a fixed value, a permitted field with its
+unit and version, or a yearly benchmark. A different operation replaces its inputs.
+Field choices require field list, lookup and current value access. Enter money as
+`20000` or `20,000.50`. The editor converts up to six decimal places exactly.
+Leave a missing input blank and enter `unknown` as its expectation.
+
+**Try an example** calculates one synthetic case. **Add as test case** copies
+the inputs and result into the editable suite. Check the expectation independently
+before choosing **Run tests**. Each edit clears the review. Preview uses the
+same [compiler](../lib/crm/metrics/formula.ex) as the internal evaluator without
+creating a record, calling a provider or storing an answer. Saving freezes the
+reviewed bytes for that definition version, including failed examples. History
+can persist indefinitely. Use only synthetic quantities and
+business configuration. Exclude customer identifiers and real observations.
+
+[Packages](../lib/crm/metrics/package.ex) pin format v1, evaluator 1, a positive
+expression version, the expression string and output unit. The envelope is
+bounded to 128 KiB. Bind a name such as `months` to a numeric field using
+`{"field_id":"<field UUID>","version":1,"unit":"month"}`. Each of 1–20 cases
+has an ISO date, exactly the named inputs and an expected quantity or
+`"unknown"`. Use null for a missing input and `"0"` for known zero. All cases
+are mandatory. At least one must return a known correct result.
+
+A yearly parameter such as `days` has its own immutable identity within the
+metric. For example, use
+`{"source":"calendar","year":2026,"version":1,"unit":"day","value":"227","from":"2026-01-01","through":"2026-12-31"}`.
+Reference the source once by name or by one legacy row key. Each source uses a
+single unit and one row per year. The contract start date selects the row for
+the entire term, including months after December. Both bounds are inclusive.
+Missing years, ambiguous references and dates outside the period fail review.
+Increase the version before changing a saved value or validity period. A restored definition opens a new draft with the accessible source
+package for review. Review and save again before confirming its digest and date.
+
+For an ABV rehearsal use the company money key `abv`. EUR 20,000/month starting
+in December for three actual months yields EUR 60,000. Indefinite TA and a
+15-month term each count 12 months and yield EUR 240,000. **Load day-rate
+example** replaces unsaved edits with EUR 850/day times yearly working days,
+divided by 12 and multiplied by the applicable months. Three months starting
+on 31 December 2026 use 227 days and yield EUR 48,237.50. Starting on
+1 January 2027 uses 228 days and yields EUR 48,450. The `arr` rehearsal
+proposes monthly recurring revenue times 12. Both templates accept synthetic
+bindings and retain mandatory cases. Neither can activate for live use. Existing
+manual keys cannot change mode. No standalone value store is implied.
+
+The [review boundary](../lib/crm/metrics/review.ex) requires direct unrestricted
+grants for the action, both metric reads, and record list and find. Each field,
+even in an unselected branch, also requires field lookup and current value
+access. A saved preview requires package lookup. Editing and unsaved preview
+require save. Reopen after restoring grants. A stale source needs a successor
+draft with a current binding. Refresh, compare the active and proposed versions, then confirm the
+revision and effective date. Settings binds confirmation to the saved digest.
+The dependency status appears only with permission to query it. Failures preserve the prior policy.
+
+[History](../lib/crm/metrics/timeline.ex) combines definition and formula
+revisions, dependencies and stream evidence in one database statement per
+batch. Settings reads the selected kind in key order and stops after the page.
+A single lookup uses the indexed metric stream. Field retirement still checks
+all histories because a missing dependency projection cannot establish safety. The latest
+activation reserves its complete field set even while disabled. Disable
+immediately if a source changes. To retire a field, activate a reviewed
+successor without that field. Drafts alone reserve nothing. When projections
+disagree, rebuild from the event log before retrying. Never patch a row.
+The [policy tests](../test/crm_web/formula_policy_test.exs) cover both archive
+orderings, replacement and replay. Record lifecycle revision zero corresponds
+to evaluator generation one, with each transition advancing the generation.
+
+### Optional formula suggestions
+
+In a current unsaved money formula, combine a goal and coverage period
+from the permitted phrases. Optionally approve fields for the rate and contract months. Annual rules use a fixed year.
+ABV and ARR use synthetic inputs only. Preview shows the exact JSON body.
+Only fixed phrases and typed aliases enter the prompt. Field names and IDs,
+manual edits, values, records, history and existing examples stay local.
+
+Confirm once to request a suggestion. Cancel or edit the manual draft to discard it. A request
+already sent may finish. After 15 seconds the editor ignores late results.
+A changed session, source or revision invalidates the suggestion. Retry with
+a new preview. The [proposal](../lib/crm/metrics/proposal.ex) accepts one
+model-authored expression of three to nine postfix tokens, synthetic inputs
+and a question from a fixed list. The local compiler checks the units and exact
+set of approved aliases. For custom rules the manual editor and previous results stay
+out of view while the proposal is open. Enter an independent expected amount
+and choose **Check total**. Blank or invalid answers reveal no calculated total.
+A disagreement shows the submitted amount and the local result for the current
+inputs and constants. Correct either side and check again without another request.
+Cancel restores the unchanged draft. A match unlocks **Copy to draft**.
+
+ABV and ARR must pass the mandatory template cases, which replace the suggested
+example on copy. Each local check and copy verifies access, sources and revision.
+Copy repeats the manual review, replaces unsaved edits and clears prior trials
+and tests. Run tests again before saving. Activation
+and enablement retain their own controls. See [provisioning](../ARCHITECTURE.md#optional-formula-drafting)
+for rollout and the controlled browser test.
+
+### Internal formula checks
+
+[Formula](../lib/crm/metrics/formula.ex) accepts the same JSON for human and
+assisted drafts. Its caller supplies a pinned calculation, fresh evidence and
+a current verified credential at each use. These are trusted internal inputs.
+Never accept a snapshot or actor from a request, reuse an earlier permission
+decision or serve a cached result. The evaluator cannot discover a revocation
+from stale evidence. It has no endpoint, live reads, writes or activation path.
+
+Pin the exact expression bytes and revision, evaluator version, metric ID,
+version, revision, explicit grants scope and unit, record identity, kind,
+lifecycle and explicit ISO date. The input map names only terminal fields
+and parameters. Each field belongs to that record and pins its definition,
+lifecycle, value revision and state. A parameter key identifies one immutable
+version with a source, year, unit and inclusive period. Supply each version
+under a distinct key so a newer benchmark cannot replace an older one.
+At EUR 500/day, 20 days/month and three months, the pinned result stays
+EUR 30,000 even if the next benchmark uses 22 days.
+
+The v1 envelope has `format` equal to `"v1"` and one `root`. A node contains
+`unit` and `value`, a single `ref` key, or `op` and ordered `args`.
+Only terminal references are allowed, so a formula cannot call itself or
+another formula. Duplicate keys, extra keys and unused inputs are refused.
+The root counts toward depth 16 and the 128 nodes. At most 16 KiB and 32
+distinct inputs are admitted. Each node reserves one type check and one
+execution step within the 256-step budget, including both arms of `if`.
+
+[Quantities](../lib/crm/metrics/formula/quantity.ex) use decimal strings
+with at most 38 digits and 12 decimal places, JSON booleans and signed
+64-bit integer strings for money in millionths. A 15% factor is the ratio
+`"0.15"`. Products and quotients must resolve to a supported dimension.
+Use a single currency throughout. Conversion and rounding belong outside
+this boundary. Reduced fractions retain at most 38 digits per component.
+EUR 20,000 divided by three cannot be returned as exact millionths.
+
+A missing grant, stale version, disabled or erased input makes the entire
+answer unavailable, including inputs in unselected branches. Reauthorize
+and rebuild evidence before retrying. After validation, only the selected
+branch runs. An independent calculation error such as division by zero
+takes precedence over an unknown value. Never entered and cleared values
+give unknown when needed. Confirmed zero remains zero. Refusals include no
+amount, source identity or breakdown. The [examples](../test/crm/metrics/formula_test.exs)
+exercise these rules against signed synthetic credentials.
+
+## Accepted orders
+
+On the destination company, use **Accepted orders** to look up the permanent
+register number. Choose the linked opportunity and enter the actual confirmation
+date. Add a row for each project or full-time position. Give each a stable,
+unique line ID, start date, rate, currency and duration. Projects use monthly
+rates and fixed months. Positions also allow daily rates or indefinite duration.
+Use spaces for thousands and a comma or point for up to six decimal places.
+Four months at EUR `20 000,50` yield EUR `80 002`. With one to three digits
+before a separator and exactly three after it, the rate could mean two things.
+For twenty thousand enter `20 000` or `20000`. For one and a half enter `1.50`
+or `1.5000`. Add a trailing zero to keep an exact fraction such as `1.2340`.
+Review the normalized amounts and annual plan revisions. Back preserves the
+draft, and each invalid field shows its own error. Check every line before
+attesting. Corrections replace every line and can transfer the order. Withdrawal
+is final. After a refusal or a change to the order, choose **Refresh order and
+keep draft**. Compare the latest revision and attribution with your draft,
+reconcile any intervening corrections, then review and confirm again. Refresh
+alone saves nothing. Drafts live only in the open panel and clear on loss of
+access or removal of the source.
+
+In **Settings → Organization metrics**, look up the start year before saving
+approved annual billable days. Source codes use `plan-YYYY` with an optional
+hyphen and one to eight revision digits. Keep names and free text out. There
+are no default days. To display the result, explicitly activate and enable a
+manual company money metric with key `abv` and the desired surfaces. Select
+its column in a shared company table. A formula reservation blocks manual
+display. Never convert that reservation or activate a rehearsal. See
+[reporting and recovery](reporting.md#accepted-orders-and-annualized-booking-value).

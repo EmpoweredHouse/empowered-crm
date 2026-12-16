@@ -15,7 +15,72 @@ defmodule Crm.Supplier do
   alias Crm.Companies.DomainName
   alias Crm.ReadModels
 
+  @value_commands for kind <- ~w(company person opportunity),
+                      op <- ~w(set clear),
+                      do: String.to_atom("#{op}_#{kind}_custom_value")
+  @qualifications Crm.Companies.Qualifications.commands()
   @impl true
+  def supply(_, %{name: name, given: c}) when name in @qualifications do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    {:ok, Crm.Companies.Qualifications.facts(name, c)}
+  end
+
+  def supply(actor, %{name: name, given: c})
+      when name in [:confirm_booking, :correct_booking, :withdraw_booking],
+      do: {:ok, Crm.Bookings.facts(actor, name, c)}
+
+  def supply(_, %{name: :add_industry}), do: {:ok, %{industry_id: Ecto.UUID.generate()}}
+
+  def supply(actor, %{name: name, given: c}) when name in @value_commands do
+    {kind, op} = Crm.CustomValues.action("crm.#{name}")
+    {:ok, Crm.CustomValues.Store.facts(actor, kind, op, c)}
+  end
+
+  def supply(_, %{name: :define_metric, given: c}),
+    do: {:ok, %{key_available: Crm.Metrics.available?(c.definition)}}
+
+  def supply(_, %{name: :set_metric_enabled, given: %{enabled: false}}),
+    do: {:ok, %{reference: :unverifiable}}
+
+  def supply(actor, %{name: action, given: c})
+      when action in [:save_metric_formula, :activate_metric_formula],
+      do: Crm.Metrics.Review.facts(actor, "crm.#{action}", c)
+
+  def supply(actor, %{name: :set_metric_enabled, given: c}),
+    do: {:ok, %{reference: Crm.Metrics.Review.reenable(actor, c.metric_id)}}
+
+  def supply(_, %{name: :activate_manual_metric, given: c}),
+    do: {:ok, %{reference: Crm.Metrics.reference(c.metric_id)}}
+
+  def supply(_, %{name: name, given: c})
+      when name in [:define_custom_field, :revise_custom_field],
+      do: {:ok, Crm.CustomFields.reservations(c)}
+
+  def supply(_, %{name: :archive_custom_field, given: c}),
+    do: {:ok, %{dependencies_clear: Crm.CustomFields.Dependencies.status(c.field_id) == :clear}}
+
+  def supply(%{subject: author} = actor, %{name: :publish_workspace_view, given: given}) do
+    :ok = EhosContract.Store.lock(Crm.ReadModels.repo())
+
+    {:ok,
+     %{
+       author_id: author,
+       definition_available:
+         Crm.WorkspaceViews.Definition.available?(actor, given.kind, given.definition)
+     }}
+  end
+
+  def supply(actor, %{name: :revise_workspace_view, given: given}) do
+    :ok = EhosContract.Store.lock(Crm.ReadModels.repo())
+    kind = Crm.WorkspaceViews.kind(given.workspace_view_id)
+
+    {:ok,
+     %{
+       definition_available:
+         Crm.WorkspaceViews.Definition.available?(actor, kind, given.definition)
+     }}
+  end
+
   def supply(%{kind: :credential}, %{name: name})
       when name in [
              :destroy_person,
@@ -27,6 +92,37 @@ defmodule Crm.Supplier do
              :destroy_attachment
            ] do
     {:ok, %{expected_deletion_id: nil}}
+  end
+
+  def supply(%{subject: member}, %{name: action, given: %{person_id: id}})
+      when action in [:claim_person_ownership, :release_person_ownership] do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    row = Crm.People.PersonOwnership.find(id)
+
+    case action do
+      :claim_person_ownership ->
+        {:ok, %{owner_id: member, person_unowned: match?(%{owner_id: nil}, row)}}
+
+      :release_person_ownership ->
+        {:ok, %{owner_id: member, owns_person: match?(%{owner_id: ^member}, row)}}
+    end
+  end
+
+  def supply(_actor, %{name: name, given: given})
+      when name in [
+             :set_account_brief,
+             :set_account_rating,
+             :clear_account_rating,
+             :set_account_tags
+           ] do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    {:ok, %{revision_current: Crm.Companies.AccountContexts.current?(name, given)}}
+  end
+
+  def supply(_actor, %{name: name, given: given})
+      when name in [:select_main_contact, :clear_main_contact] do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    {:ok, Crm.Companies.MainContacts.facts(given)}
   end
 
   def supply(_actor, %{name: name, given: given}) when name in [:add_company, :edit_company] do

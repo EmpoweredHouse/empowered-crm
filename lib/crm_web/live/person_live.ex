@@ -9,15 +9,20 @@ defmodule CrmWeb.PersonLive do
   use CrmWeb, :live_view
 
   alias CrmWeb.ContractCall
-  alias CrmWeb.Live.{Records, RecordTabs}
+  alias CrmWeb.Live.{DirectoryRecord, Records, RecordTabs}
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
-    socket = socket |> assign(:person_id, id) |> assign(:editing, false) |> load()
+    socket =
+      socket
+      |> DirectoryRecord.attach(:person, id)
+      |> assign(:person_id, id)
+      |> assign(:editing, false)
+      |> load()
 
     case socket.assigns.person do
       nil ->
-        {:ok, socket |> put_flash(:error, "No such person") |> push_navigate(to: ~p"/people")}
+        {:ok, socket |> put_flash(:error, "No such person")}
 
       person ->
         companies = ContractCall.rows(socket, "crm.list_companies")
@@ -30,6 +35,9 @@ defmodule CrmWeb.PersonLive do
     end
   end
 
+  @impl true
+  def handle_params(_, uri, socket), do: {:noreply, DirectoryRecord.open(socket, uri)}
+
   defp load(socket) do
     id = socket.assigns.person_id
     person = ContractCall.row(socket, "crm.find_person", %{person_id: id})
@@ -39,9 +47,10 @@ defmodule CrmWeb.PersonLive do
         ContractCall.row(socket, "crm.find_company", %{company_id: person.company_id})
 
     opportunities =
-      socket
-      |> ContractCall.rows("crm.list_opportunities")
-      |> Enum.filter(&(&1.point_of_contact_id == id))
+      case DirectoryRecord.related(socket, "crm.list_opportunities", %{}) do
+        rows when is_list(rows) -> Enum.filter(rows, &(&1.point_of_contact_id == id))
+        failure -> failure
+      end
 
     socket
     |> assign(:person, person)
@@ -73,7 +82,11 @@ defmodule CrmWeb.PersonLive do
     case ContractCall.command(socket, "crm.edit_person", input) do
       {:ok, _receipt} ->
         {:noreply,
-         socket |> put_flash(:info, "Person changed") |> assign(:editing, false) |> load()}
+         socket
+         |> put_flash(:info, "Person changed")
+         |> assign(:editing, false)
+         |> load()
+         |> DirectoryRecord.refresh()}
 
       {:error, message} ->
         {:noreply,
@@ -114,7 +127,7 @@ defmodule CrmWeb.PersonLive do
         {:noreply,
          socket
          |> put_flash(:info, "Person deleted for good")
-         |> push_navigate(to: ~p"/people?trash=true")}
+         |> DirectoryRecord.destroyed()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -124,7 +137,12 @@ defmodule CrmWeb.PersonLive do
   defp command(socket, name, input, done) do
     case ContractCall.command(socket, name, input) do
       {:ok, _receipt} ->
-        {:noreply, socket |> put_flash(:info, done) |> load() |> RecordTabs.load()}
+        {:noreply,
+         socket
+         |> put_flash(:info, done)
+         |> load()
+         |> RecordTabs.load()
+         |> DirectoryRecord.refresh()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -161,6 +179,8 @@ defmodule CrmWeb.PersonLive do
   end
 
   @impl true
+  def render(%{record_denied: true} = assigns), do: DirectoryRecord.denied(assigns)
+
   def render(assigns) do
     assigns = assign(assigns, :deleted, assigns.person.deleted_at != nil)
 
@@ -172,8 +192,9 @@ defmodule CrmWeb.PersonLive do
       favorites={@favorites}
       flush
     >
-      <:title back={~p"/people"} parent="People">{Records.person_name(@person)}</:title>
+      <:title back={@directory_back} parent="People">{Records.person_name(@person)}</:title>
       <:actions>
+        <DirectoryRecord.controls links={@record_links} base={@base} />
         <.favorite_button kind="person" id={@person_id} favorites={@favorite_keys} />
         <.button
           :if={!@deleted && !@editing && ContractCall.can?(@actor, "crm.edit_person")}
@@ -249,7 +270,9 @@ defmodule CrmWeb.PersonLive do
                 <.initial label={Records.name(@company.name, "Unnamed company")} />
                 {Records.name(@company.name, "Unnamed company")}
               </.link>
-              <span :if={!@company} class="text-fg-tertiary">None</span>
+              <span :if={!@company} class="text-fg-tertiary">{if @person.company_id,
+                do: "Unavailable",
+                else: "None"}</span>
               <.form
                 :if={!@deleted && ContractCall.can?(@actor, "crm.move_person_to_company")}
                 for={%{}}
@@ -269,7 +292,9 @@ defmodule CrmWeb.PersonLive do
             </:field>
           </.fields>
 
+          <p :if={@opportunities == :unavailable} role="status">Opportunities unavailable.</p>
           <.related
+            :if={is_list(@opportunities)}
             id="person-opportunities-section"
             label="Point of contact of"
             count={length(@opportunities)}
@@ -289,6 +314,12 @@ defmodule CrmWeb.PersonLive do
               </li>
             </ul>
           </.related>
+          <CrmWeb.Live.ValuePanel.panel
+            :if={!@deleted}
+            state={@values}
+            submission={@value_key}
+            message={@value_message}
+          />
         </:aside>
 
         <RecordTabs.tabs

@@ -34,6 +34,7 @@ needs:
   # The mail and calendar imports call Google's and Microsoft's APIs, and the OAuth flow their
   # token endpoints (`Crm.Accounts.Providers`).
   egress:
+    - host: www.ecb.europa.eu
     - host: oauth2.googleapis.com
     - host: gmail.googleapis.com
     - host: www.googleapis.com

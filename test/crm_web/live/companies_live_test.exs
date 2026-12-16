@@ -1,6 +1,25 @@
 defmodule CrmWeb.CompaniesLiveTest do
   use CrmWeb.LiveCase
 
+  test "reload keeps private controls in the original session only", %{conn: conn} do
+    member = signed_in(conn)
+    {:ok, view, _} = live(member, "/companies")
+    view |> form("#companies-toolbar-search", q: "private-marker") |> render_change()
+    path = assert_patch(view)
+    assert path =~ ~r|^/companies\?view=[A-Za-z0-9_-]{43}$|
+    {:ok, same, _} = live(member, path)
+    assert has_element?(same, "#companies-toolbar-search input[value=private-marker]")
+
+    for other <- [signed_in(conn), signed_in(conn, "someone-else"), member] do
+      target = if other == member, do: path <> "&view=invalid", else: path
+      {:ok, denied, _} = live(other, target)
+      assert has_element?(denied, "#directory-paused")
+      refute render(denied) =~ "private-marker"
+      denied |> element("#directory-reset") |> render_click()
+      assert_patch(denied, "/companies")
+    end
+  end
+
   test "a visitor is sent to sign in through EHOS", %{conn: conn} do
     conn = conn |> put_req_header("accept", "text/html") |> get(~p"/companies")
     assert redirected_to(conn, 302) =~ "/auth/ehos/sign-in"
@@ -119,14 +138,14 @@ defmodule CrmWeb.CompaniesLiveTest do
     {:ok, view, _html} = live(signed_in(conn), ~p"/companies")
     refute has_element?(view, "#company-preview")
 
-    view |> element("#company-#{airbnb} > td:first-child") |> render_click()
+    view |> element("#company-#{airbnb} > td:nth-child(2)") |> render_click()
     assert_patch(view, ~p"/companies?preview=#{airbnb}")
 
     panel = view |> element("#company-preview") |> render()
     assert panel =~ "airbnb.com"
     assert panel =~ "Brian"
     assert panel =~ "Renewal"
-    assert has_element?(view, ~s(#preview-open[href="/companies/#{airbnb}"]))
+    assert has_element?(view, ~s(#preview-open[href^="/companies/#{airbnb}?"]))
     refute view |> element("#companies-toolbar-trash") |> render() =~ "preview"
 
     view |> element("#preview-close") |> render_click()
@@ -137,7 +156,9 @@ defmodule CrmWeb.CompaniesLiveTest do
     conn: conn
   } do
     airbnb = given("crm.add_company", %{name: "Airbnb"}, :company_id)
-    {:ok, view, _html} = live(signed_in(conn), ~p"/companies?q=zzz&preview=#{airbnb}")
+    {:ok, view, _html} = live(signed_in(conn), ~p"/companies")
+    view |> form("#companies-toolbar-search", q: "zzz") |> render_change()
+    render_patch(view, assert_patch(view) <> "&preview=#{airbnb}")
     assert has_element?(view, "#companies-empty")
     assert view |> element("#company-preview") |> render() =~ "Airbnb"
     refute has_element?(view, "#company-preview #preview-in-trash")

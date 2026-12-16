@@ -19,6 +19,11 @@ defmodule Crm.Communication.ImportHistory do
   def verified(rows, channel, actor) do
     policies = RetainedHistory.resolve(Enum.map(rows, & &1.connected_account_id), channel, actor)
 
+    authorized(rows, channel, policies)
+  end
+
+  @spec authorized([map()], atom(), map()) :: [{map(), atom(), EhosContract.Event.t() | nil}]
+  def authorized(rows, channel, policies) do
     rows
     |> Enum.filter(&Map.has_key?(policies, &1.connected_account_id))
     |> Enum.chunk_every(100)

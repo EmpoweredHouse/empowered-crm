@@ -1,0 +1,6 @@
+[marketplaces.elixir-phoenix-guide]
+source_type = "git"
+source = "https://github.com/j-morgan6/elixir-phoenix-guide.git"
+
+[plugins."elixir-phoenix-guide@elixir-phoenix-guide"]
+enabled = true

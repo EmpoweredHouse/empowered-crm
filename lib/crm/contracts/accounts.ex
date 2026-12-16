@@ -24,6 +24,35 @@ defmodule Crm.Contracts.Accounts do
   when the new sharing is narrower. Defer ambiguous items for retry without sharing
   them. Continue with confirmed first imports and independent sources on the same run.
 
+  Last contact uses one snapshot of current list and find permissions, channel and
+  applicable thread grants, frozen sharing and erasure. Refuse unsupported scopes.
+  Each exchange needs an active association of the requested kind and a matching
+  customer participant. For a company, that participant must be a current person
+  the viewer may see at that company. A manual link alone never qualifies.
+
+  Verify each import manifest before narrowing it. Within each connection and item,
+  take the greatest completed source revision, breaking ties by latest completion.
+  A completed replacement without a date still supersedes an earlier dated revision.
+  A failed change preserves earlier completed evidence only while still permitted.
+  Cancellation suppresses immediately. Empty retries confirm nothing.
+
+  Take the latest eligible UTC instant across direct mail and ended timed meetings.
+  The customer must send incoming mail or be a direct recipient of outgoing mail.
+  Exclude CRM campaigns. Imports cannot reliably identify all external bulk mail.
+  Gmail inbound acceptance can reflect migration and outbound time is unknown.
+  Outlook uses receipt for incoming and send for outgoing. A valid meeting contributes
+  its scheduled end without implying attendance. Exclude all-day, ambiguous, cancelled
+  and future meetings. Never guess a missing time or use a fallback or future date.
+
+  Freshness describes only the viewer's authorized imports, independent of contact age.
+  Current means verified complete at the last successful sync with no outstanding work.
+  Known failures or incomplete coverage, including pending or parked retries, are stale.
+  Coverage is unavailable when only shared or retained sources exist, authority is
+  missing or projection state is unverified. Keep unaffected evidence usable during lag.
+  Never expose source details, accounts, failure reasons or another member's health.
+  Keep this query out of dashboard discovery. Any ordering, filtering, grouping or
+  totals based on last contact require the same access checks.
+
   The provider's tokens never enter the log: signing in to the provider is the application's
   own code, and an account here is what the business agreed about it.
   """
@@ -239,6 +268,28 @@ defmodule Crm.Contracts.Accounts do
     field(:owner_id, :id)
     field(:handle, :handle)
     field(:blocked_at, :timestamp)
+  end
+
+  read_model :last_contact_rows, "Last visible contact and import freshness", projects: [] do
+    field(:record_id, :id)
+    field(:last_contact_at, :timestamp, optional: true)
+    field(:freshness, {:enum, [:current, :stale, :unavailable]})
+  end
+
+  query :last_contacts, "Last visible contact for companies or people",
+    reads: :last_contact_rows,
+    by: :member,
+    source: "GRO-76 v1",
+    description: """
+    Accept 1–100 distinct IDs of one kind. Return only permitted active records.
+    Require current directory, channel and applicable thread access, a typed association
+    and a matching current participant. A link alone is insufficient.
+    Use the latest completed revision per item and connection to find the
+    latest visible direct email or ended meeting. Leave the time empty without reliable
+    evidence. Report the viewer's own import freshness separately.
+    """ do
+    param(:kind, {:enum, [:company, :person]})
+    param(:record_ids, {:list, :id}, label: "1–100 distinct IDs, repeating record_ids in GET")
   end
 
   query :connected_accounts_of_member, "A member's connected accounts",

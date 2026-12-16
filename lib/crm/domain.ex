@@ -10,6 +10,38 @@ defmodule Crm.Domain do
   The model follows Twenty's standard objects (twentyhq/twenty): its composite field types are
   the values below, its select fields the enums, and its workspace members the people EHOS
   signs in, whom the CRM points at and never owns.
+
+  A custom value is one closed JSON object with exactly type and value. Match the definition
+  and its limits without coercion, duplicate keys, unknown members or nulls at any depth.
+  For text require a nonblank string up to 100,000 characters, for number an exact decimal
+  JSON number, for boolean true or false, for date a canonical ISO date string and for
+  single_choice a stable option ID string. For money accept only an object with integer
+  amount_micros and matching currency_code, without rounding. Before entry warn against
+  secrets, private correspondence and personal details about others.
+
+  Seal the whole envelope in events and both projections with the owning record's key.
+  A person's key covers only that person's own record. Companies and opportunities have
+  separate custom value keys. Trash hides both reads. Restore retains value revisions.
+  Advance lifecycle revision from zero on every trash and restore. Fail affected reads and
+  writes if data is unreadable. On destruction immediately drop both projections and queue
+  key erasure. Forget erased rows. Replay in order without backfill or recreating erased
+  keys. Reconcile erasure jobs and backups before reopening.
+
+  No implicit access for owners, administrators or automation. Shared directory columns
+  also require current directory, relationship and shared view grants. Keep private
+  preferences isolated. No filtering, sorting, grouping, dashboard, timeline, workflow,
+  import or AI exposure. Only the company and opportunity metric explanations may
+  use custom values in active same-record formulas. Require direct unrestricted
+  human grants for the query, record, metric, surface and every input in every
+  branch, including value history for replay. Settings uses synthetic cases only.
+
+  For all three explanations verify current access, lifecycle and erasure on
+  every read. Reject repeated, unknown or mismatched parameters. Do not infer
+  a contract start date for annual parameters. A protected reference binds the original user and scope to one
+  UTC cut for twelve months from issue. Retain old keys for reading until
+  expiry unless revoked. Reconstruct the exact versions locally or refuse.
+  Never store results, log references or put them in view URLs or definitions.
+  Return no evidence on denial. Only known results include a final value.
   """
 
   use EhosContract.Domain, name: :crm, language: :en
@@ -168,7 +200,20 @@ defmodule Crm.Domain do
   relation(:anticorruption_layer, upstream: :mailbox, downstream: :communication)
   relation(:anticorruption_layer, upstream: :calendar_provider, downstream: :communication)
 
+  relation(:anticorruption_layer, upstream: :ecb_feed, downstream: :directory)
+  relation(:anticorruption_layer, upstream: :formula_drafting, downstream: :directory)
+
+  actor(:industry_administrator, :human, "Industry administrator", context: :directory)
+  actor(:reporting_admin, :human, "Organization reporting administrator", context: :directory)
+
+  actor(:ecb_sync, :system, "ECB reference rate import",
+    backed_by: :ecb_feed,
+    context: :directory
+  )
+
   actor(:member, :human, "Workspace member")
+  actor(:field_admin, :human, "Custom field administrator")
+  actor(:metric_admin, :human, "Organization metric administrator")
   # The imports record in communication, and create the people and companies they meet in the
   # directory (Twenty's contact auto-creation), so neither is bound to one context.
   actor(:mail_sync, :system, "Mailbox import", backed_by: :mailbox)
@@ -185,12 +230,28 @@ defmodule Crm.Domain do
   actor(:workflow, :system, "Workflow runner")
 
   subject(:person, "Person")
+  subject(:company_account_context, "Company account context")
+  subject(:company_custom_values, "Company custom values")
+  subject(:opportunity_custom_values, "Opportunity custom values")
+  subject(:booking_evidence, "Booking revision evidence")
   subject(:workspace_member, "Workspace member")
   subject(:correspondent, "Correspondent")
 
   entity(:workspace_member, "Workspace member",
     context: :directory,
     identity: :workspace_member_id
+  )
+
+  external(:ecb_feed, "ECB daily reference rates",
+    direction: :inbound,
+    unavailable_looks_like:
+      "Refresh fails. The last valid dated table remains in use with a warning when overdue"
+  )
+
+  external(:formula_drafting, "Metric formula drafting service",
+    direction: :bidirectional,
+    unavailable_looks_like:
+      "Formula suggestions are unavailable. Manual editing and active calculations continue"
   )
 
   external(:mailbox, "Mailbox provider (Google, Microsoft)",
@@ -207,6 +268,13 @@ defmodule Crm.Domain do
     direction: :bidirectional,
     unavailable_looks_like: "A campaign's deliveries stay queued, and none is sent" do
     operation(:send_message, "Send one recipient a campaign's message")
+  end
+
+  value :industry_node, label: "Industry in the directory tree" do
+    field(:industry_id, :id)
+    field(:name, :string)
+    field(:parent_id, :id, optional: true)
+    field(:archived, :boolean)
   end
 
   # Twenty's composite field types.
@@ -309,6 +377,71 @@ defmodule Crm.Domain do
        other: "Other"
      ]},
     label: "Category"
+  )
+
+  value(
+    :custom_record_kind,
+    {:enum, [company: "Company", person: "Person", opportunity: "Opportunity"]},
+    label: "Custom record kind"
+  )
+
+  value(
+    :custom_field_type,
+    {:enum,
+     [
+       text: "Text",
+       number: "Number",
+       money: "Money",
+       boolean: "Boolean",
+       date: "Date",
+       single_choice: "Single choice"
+     ]},
+    label: "Custom field type"
+  )
+
+  value(:custom_field_status, {:enum, [active: "Active", archived: "Archived"]},
+    label: "Custom field status"
+  )
+
+  value(:field_dependency_status, {:enum, [blocked: "Blocked", clear: "Clear"]},
+    label: "Field dependency status"
+  )
+
+  value(:metric_record_kind, {:enum, [company: "Company", opportunity: "Opportunity"]},
+    label: "Metric record kind"
+  )
+
+  value(:metric_output, {:enum, [money: "Money", number: "Number", percent: "Percent"]},
+    label: "Metric output"
+  )
+
+  value(:metric_mode, {:enum, [manual: "Manual", formula: "Formula"]}, label: "Metric mode")
+
+  value(
+    :metric_reference,
+    {:enum, [clear: "Clear", referenced: "Shared table reference", unverifiable: "Unverifiable"]},
+    label: "Shared Companies reference check"
+  )
+
+  value(:metric_dependency_status, {:enum, [blocked: "Blocked", clear: "Clear"]},
+    label: "Metric dependency status"
+  )
+
+  value :metric_definition, label: "Immutable business definition" do
+    field(:key, :string)
+    field(:name, :string)
+    field(:abbreviation, :string)
+    field(:meaning, :string)
+    field(:record_kind, :metric_record_kind)
+    field(:output_type, :metric_output)
+    field(:aggregation, :string)
+    field(:surfaces, {:list, :string})
+    field(:mode, :metric_mode)
+    field(:read_scope, :string)
+  end
+
+  value(:workspace_view_kind, {:enum, [company: "Companies", person: "People"]},
+    label: "Directory of a workspace view"
   )
 
   value(:widget_kind, {:enum, [number: "Number", bar: "Bars", table: "Table"]},
@@ -469,6 +602,18 @@ defmodule Crm.Domain do
 
   value(:message_direction, {:enum, [incoming: "Incoming", outgoing: "Outgoing"]},
     label: "Direction"
+  )
+
+  value(
+    :exchange_provenance,
+    {:enum,
+     [
+       unknown: "No verified exchange time",
+       gmail_internal_date: "Gmail accepted incoming mail",
+       outlook_received_date_time: "Outlook received incoming mail",
+       outlook_sent_date_time: "Outlook sent outgoing mail"
+     ]},
+    label: "Source of the verified exchange time"
   )
 
   value(

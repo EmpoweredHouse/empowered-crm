@@ -1,0 +1,400 @@
+# New commands needing handlers
+
+[GRO-248 v1](https://linear.app/empoweredhouse/issue/GRO-248/validate-new-command-declarations-before-executable-scenario-checks#comment-2cd14878-8d52-4121-8628-8ce11a1b64c9)
+is an opt-in checkpoint under [milestone dispatch](../milestone-dispatch.md).
+Keep the same claim, impact, replay, independent review, playtest, retry and acceptance rules.
+A new handler is the only reason to use it. A changed proposal starts a fresh approval.
+Use the worker's pinned mise, locked dependencies and test partition throughout. Run the
+factory from the checkout root with the current issue history on stdin at every step.
+Check `mise exec -- elixir -v` against `.tool-versions`. If a system Erlang wins on PATH,
+export `MISE_ACTIVATE_AGGRESSIVE=1` and check again.
+
+## Review a declaration
+
+1. Set `mode` to `declaration` in `specify`. Name every added command and unit invariant.
+   Under [GRO-249](https://linear.app/empoweredhouse/issue/GRO-249), include `query` in
+   impact changes when adding queries alongside commands. List their distinct bare names
+   in `specify.queries`, disjoint from commands. In `specify.queryInputs` map each query
+   needing input to exactly its required parameters and synthetic query-string values.
+   Omit optional parameters. A query without required parameters needs only its name.
+   Command-only histories omit both fields. Query-only changes use the ordinary route.
+   Get the process owner's explicit approval of that proposal and its stored-event plan.
+2. On the clean assessed base prepare an ignored JSON object mapping relative paths to full
+   replacement UTF-8 strings. Include changed domain and contract sources, the complete
+   compatible lock if changed and a standard ScenarioCase wrapper for each new contract.
+   Use `python3 -B scripts/factory.py package --files _build/files.json` after owner approval.
+   The factory adds the new denial cases to the existing capability inventory. Keep the
+   returned SHA and patch digest and preserve `_build/declarations/<patch>.json` with the
+   evidence. Transfer that exact file to each validating checkout. For each new contract
+   the separate `registration` output shows the complete API helper and router with the
+   module inserted into both lists. Review these generated files against the assessed base.
+   Keep them out of the declaration patch. Only an authorized `apply` writes them.
+3. Put both `sha` (the base) and `patch` in `scenarios`. Map names to exact command scenario
+   descriptions in `success` and `rejected`. Run `python3 -B scripts/factory.py declare`.
+   Only a zero exit yields a report for `validate`. Copy the result fields intact. Preserve
+   stderr for review. A failed check blocks authorization.
+4. The independent reviewer compares the complete patch to the base, approved proposal,
+   stored-event plan, generated registration and report. Check every addition, including
+   actors, grants, event fields, units, read models, queries, publications, promises and
+   deadlines. Reject anything outside the approved proposal. Publication and promise DSL
+   are outside the declaration syntax. Use the ordinary owner gate for those changes.
+   Include `proposal`, `sha`, `patch` and `report` in
+   `contract_review` with the review session and findings. The report hashes the history
+   through scenarios, the compiled model and any generated registration. The lead verifies
+   the actual decision and identities in Linear. Local hashes alone cannot establish human approval. Reports
+   from the earlier model format need fresh validation and review.
+
+For example, the query portion of a mixed proposal can be
+
+```json
+{
+  "queries": ["find_company_main_contact"],
+  "queryInputs": {"find_company_main_contact": {"company_id": "company-1"}}
+}
+```
+
+Use simple synthetic text values such as IDs, integer strings or enum names.
+The isolated compiler checks the new names and kinds, required keys and decoded types.
+The generated inventory preserves the assessed entries and helpers byte for byte.
+The compiled facts already bind query definitions, so the extra input index does
+not change historical model hashes. Keep command scenarios in `success` and
+invariant scenarios in `rejected`.
+
+## Build and integrate
+
+Run `python3 -B scripts/factory.py authorize` on the clean base. Only after a successful
+authorization run `python3 -B scripts/factory.py apply` with the same history. Implement the
+handlers, normal tests and `Crm.DeclarationFixtures` in `test/support/declaration_fixtures.ex`. Its
+`requests(command_name, member_token)` receives a string and returns
+`%{success: params, rejection: invalid_params}` for that command using synthetic data.
+The supplied token has only capabilities granted to `crm.member` by the compiled contracts.
+Create prerequisites through the authenticated API. The gate checks 401, 403, 422 and no
+event append on refusals, plus 200 and an append on success. For each new invariant
+include a `refusals` map alongside `success` and `rejection`. Key it by the invariant's
+string name and supply a well-formed request to the command in the reviewed refusal
+scenario. The authenticated 422 body must name that invariant under `rejected`, and the
+event count must stay unchanged. Malformed input alone cannot cover an invariant.
+Keep the business refusal in the normal API tests as well.
+
+Each named refusal runs in its own non-async API sandbox. Successful commands and
+their queries share one test so a query sees the writes it depends on. For separate
+setup, implement `refusal(command_name, invariant_name, member_token)` returning
+`%{refusals: %{invariant_name => params}}` and any required `read_grants`. Include
+a last clause delegating all other cases to `requests/2`. Without this callback the
+checker calls `requests/2` afresh for each refusal. Seed through authenticated requests.
+For example, prepare 999 retained industries including one archived entry for success
+and 1,000 including one archived entry for the bounded refusal. Neither test clears data.
+The checker requires a zero test exit and exactly one fresh receipt entry for each
+named refusal and the entire successful command and query test. A partial run fails.
+
+For every new query, `requests/2` returns the valid input and all expected rows.
+Use the IDs returned by authenticated setup. A single row can use
+`%{success: params, expected: %{"company_id" => id, "name" => "Example"}}`.
+For a member query that also needs both directory reads, a fixture can return
+
+```elixir
+%{
+  success: %{company_id: company_id},
+  read_grants: ~w(crm.list_companies crm.find_company crm.list_people crm.find_person),
+  expected: [
+    %{"person_id" => first_id, "name" => first_name},
+    %{"person_id" => second_id, "name" => second_name}
+  ]
+}
+```
+
+Include every additional required member read in `read_grants`. Omit it for a standalone
+query. The checker uses the compiled member grants for success and removes the action
+and each listed grant in turn, requiring 403 each time. It checks 401 without a credential
+and 403 with no grants. For administrator-only commands and queries it requires ordinary member denial and
+uses exactly the action plus the listed reads. Include the same prerequisites on separate
+refusal fixtures. Omitting any one grant must give 403 without writing. An empty list
+checks the action alone. Only distinct compiled query capabilities with the member role
+and no scope qualify. The action itself, unknown names and write grants fail. Each missing required key must give a 422 naming that
+key. Valid input must give 200. Every query request leaves the event count unchanged.
+
+Use one or more distinct expected rows with the same nonempty set of string keys.
+Include identity and business values. The checker compares those fields across the
+entire result in any order and rejects missing, extra, duplicate or wrong rows.
+Reviewers verify that the fixture lists all required reads and selects meaningful
+fields and records independently of the response. Check restricted scopes, field
+visibility, ordering, pagination and empty results separately where applicable.
+Seed an out-of-scope record to exercise exclusion.
+
+The independent implementation reviewer inspects the full fixture, its prerequisites,
+the protected API helper and credential assertions on each candidate. Record the evidence
+in `fixtureReview` on a passing `review`. Check that setup uses real credentials, the fixture
+only supplies data and the named refusal reaches the business rule. The lead verifies the
+evidence in Linear. Include `conn_case.ex`, `data_case.ex`, test setup and configuration,
+the router's `:commands` pipeline and forward, and both registration lists in this review.
+Compare actual grants with the approved actors. For administrator-only commands verify the
+ordinary member's 403 and unchanged event count as well as authorized success. The
+general-purpose `ApiCase.member/1` helper grants every capability, so it cannot establish
+ordinary-member denial. Check again for unexpected additions including publications,
+promises or changes to their deadlines.
+
+Stage the complete change and run `python3 -B scripts/factory.py seal` **before committing**.
+It runs precommit, all four ordinary contract checks and the credentialed tests. Restage and
+repeat if formatting changes the tree. Commit exactly that tree as one child of the
+authorized parent. The factory checks local receipts against the exact history, parent and
+tree. These writable receipts sequence local steps only. They cannot authenticate a
+reviewer or prove when checks ran. Verify the actual logs and authorizations independently.
+Keep the worker and its ignored receipts through review and playtest. On retry run
+`authorize` at the last candidate with the updated history, keep the patch in place, fix
+the implementation and seal again. Use the assessed base as `contractBase` throughout.
+
+Run `next` at the clean candidate before review and after playtest, before integration.
+Run both in the original worker checkout. Each uses the issue history through the event
+before the latest build to locate `_build/declarations/<history-digest>.authorized` and
+`.checked`. Keep both files for each attempt, the exact JSON history, the patch and the
+check logs until handoff. A fresh checkout of the same commit lacks these receipts.
+If the worker is lost, recover the original evidence or rerun authorization and sealing
+on the authorized parent and submit a freshly checked build. Never synthesize receipts.
+Milestone handoff replays complete records in the integration checkout with the transferred
+patches and preserved Git ancestry. It does not consume worker receipts.
+Both worker transitions rerun executable checks. The mutating precommit alias runs in a disposable
+archive and any tracked formatting or lock change fails verification.
+
+### Ordinary work after a declaration
+
+Keep each approved contract-only revision and each implementation candidate in the
+integrated ancestry. A normal contract build starts at its reviewed revision. An issue
+with no contract change starts at its assessed base. Each retry descends from the last
+candidate. Work that leaves protected files alone can run in parallel. Serialize changes
+to protected files, including the fixture, on a clean base containing the previous
+candidate. Parallel protected changes need reassessment on the cumulative base.
+Handoff checks for drift across gaps and through the integrated head.
+
+For an ordinary implementation, `factory.py next` at the clean build returns
+`protectedDiff` when protected files changed. The digest covers the exact
+`contractBase`, candidate, paths, modes and Git object IDs. Inspect the complete
+`git diff --no-renames <contractBase> <candidate>` and verify the authentication,
+registration and fixture checks above. Record the returned digest in `protectedDiff`
+and link the inspection in `fixtureReview` on the independent passing `review` for
+that SHA. Repeat on retries. The digest identifies the diff. The lead still verifies
+the evidence and reviewer in Linear.
+
+In mixed milestone replay, the only ordinary implementation edits allowed to protected
+files are the exact generated registrations for a new contract in the reviewed revision
+and additional single-line `live` routes inside the existing signed-in CRM session.
+Use a literal path, a module ending in `Live` and an optional atom action. Preserve
+existing routes in order. Review route conflicts and access manually. Pipelines,
+helper logic, fixture edits, other route forms and contract test changes cannot use
+this exception. Keep contract tests in the reviewed contract revision. Changes outside
+these limits need separate assessment before proceeding. Declaration builds still require
+their exact patch and generated registration. Milestones without a declaration retain
+their ordinary checks.
+
+Each isolated report covers the complete compiled domain and contracts. Handoff recompiles
+ordinary reviewed revisions and preserves earlier declaration additions, including scenario
+inputs and expectations. It compares the integrated model with the last reviewed model
+and executes the credential checks for all declarations. Keep integrated `ehosctl verify`
+and final human acceptance.
+
+## Verify the B1 tooling transition
+
+[GRO-251](https://linear.app/empoweredhouse/issue/GRO-251) is the first assessed
+tooling change after GRO-252. The lead keeps a trusted copy of the pre-change factory
+and the assessed path inventory outside the worker. Use that factory for `authorize`
+on the clean parent before each attempt and `next` at each clean submitted build.
+Keep the original assessment at `f2ee9cc3c5a9f6885104e12d49703123f4f145da`.
+Each build is one direct child of the preceding candidate or that base. Preserve each
+commit on integration. Never let a candidate generate its own approval.
+
+Independently construct the following JSON object from Git and the assessment. Use
+full lowercase object IDs. For all JSON digests use SHA-256 hex of UTF-8 Python
+`json.dumps(value, sort_keys=True, separators=(",", ":"))` without a newline.
+
+- `issue` is `GRO-251`, `milestone` is `B1`, `base` is the assessment SHA,
+  `baseTree` is its tree and `candidate` is the last build SHA.
+- `allowlist` maps each of the twelve [assessed paths](https://linear.app/empoweredhouse/issue/GRO-251)
+  to its expected status. Add the compact commands guide, dispatchctl and its test
+  with `A`. All nine existing files have `M`. Compare with `TOOLING` in
+  `scripts/declarations.py`. Every result is a regular 100644 blob.
+- `changes` maps each exact path to the five strings
+  `[oldMode,newMode,oldOid,newOid,status]` from
+  `git diff --raw --no-abbrev --no-renames -z BASE CANDIDATE --`.
+  Preserve Git's zero mode and zero object ID for additions. Include every path.
+- `ancestry` is an oldest-first array of objects with `parent`, `sha`, `tree`
+  (the child tree) and `changes` calculated as above for that edge. Include every
+  build. A retry may modify assessed files only. Reject gaps, merges and unrelated
+  changes even if reverted.
+- `diff` is SHA-256 hex of the exact stdout bytes, including final newline, of
+  `git diff --binary --full-index --no-renames --no-ext-diff --no-textconv BASE CANDIDATE --`.
+  `protectedDiff` is the unchanged digest from trusted `next` at the candidate.
+
+Give the independent reviewer and playtester this object's JSON digest. On both
+passing events include that digest as `manifest`, the same `protectedDiff` and
+`fixtureReview` linking their fixture checks, alongside normal fields including
+`sha` and fresh distinct `session`. Verify identities, results and logs in Linear.
+
+For cumulative replay set `GRO_251_MANIFEST` to an absolute file outside the checkout
+under lead control. Its JSON has `manifest` (the object above), `authorized` (the
+trusted boolean), `review` and `playtest` (exact final event objects) and `checks`.
+The latter maps exactly `trustedNext`, `unittest`, `proof`, `precommit` and
+`fixtures` to actual integer exit codes for the trusted build check, Python suite,
+disposable proof, precommit and prior credentialed fixture replay. Require all zero.
+This file is a trusted input. An unsigned digest cannot establish who wrote it.
+
+Recover the lead's verified file, histories, original commits and eight prior patches.
+Recompute and compare the manifest, restore patches to `_build/declarations` and
+rerun cumulative replay, including later declarations. If evidence is missing or
+a check failed, stop integration. Recover original evidence or reauthorize on the
+last parent and submit a fresh build with independent checks. Never edit a failure
+into a pass or reuse a digest after a retry.
+
+### Signed scenario data and GRO-268
+
+A scenario can exercise a refusal with `%{employee_count: -1}` and acceptance with
+`%{employee_count: 0}`. Only direct scenario data values may use a minus sign on
+an integer literal from 1 through 9223372036854775808. The guard follows nested
+maps and lists. It rejects signed zero, underflow, negative floats, nested signs,
+variables, calls and arithmetic as operands. Defaults, options, map keys and
+other declarations retain their previous syntax. The guard never evaluates or
+rewrites the reviewed source. Model and receipt digests use the existing format.
+
+For [GRO-268](https://linear.app/empoweredhouse/issue/GRO-268) retain the original
+`GRO_251_MANIFEST` unchanged. The lead supplies a separate absolute external
+`GRO_268_MANIFEST` using the same schema, five successful checks and fresh
+independent review and playtest events bound to the new digest and the trusted
+pre-change factory's `protectedDiff`. Verify impact separately. The B1 assessment
+pins base `154a5463aecb8376f00c2b63604c32a29de3d376` and tree
+`58693f1f1f78e0ab434b8ae40f74e276f72d9e9d`. Its sole direct child modifies
+exactly the five `SIGNED_TOOLING` paths as regular 100644 blobs.
+
+Replay both transitions once with all intervening and later declaration histories.
+GRO-251 paths stay frozen through the GRO-268 base. Only the verified child may
+change the assessed files. Both inventories stay frozen until the verified GRO-274
+transition below, including edits reverted before handoff. Without GRO-268 the original freeze extends to HEAD.
+The disposable proof exercises the isolated package, scenarios and authenticated
+API. It checks the named 422 refusal without an append, a 200 with an append for
+zero, and failure when either boundary moves. Repeat on the real GRO-71 package
+at its own checkpoint.
+
+### LiveView dependency repair and GRO-274
+
+[GRO-274](https://linear.app/empoweredhouse/issue/GRO-274) moves only
+`phoenix_live_view` from 1.2.16 to 1.2.17. The base is
+`4bcde3862f5db044aaaf6b3f35498593783ff83e` with tree
+`fe2257e4f4231f97ba12489ba26f6782fe2fb5d0`. Keep the failed base audit separate.
+The lead checks the frozen inventory against the entire diff, including this guide.
+One direct non-merge child modifies exactly the six regular 100644 files in
+`DEPENDENCY`. Check the before and after blobs in `DEPENDENCY_BLOBS` against
+the independent inventory. GRO-71 owns the real employee count command, so
+the disposable proof uses `set_probe_employee_count` and its generated module
+while retaining the refusal and acceptance scenarios. LiveView formatting
+changes only whitespace before Help in the layout.
+The lock blob must move from `25645162acbacc8beace2a888abc16a92fdbd7d5`
+to `f710737b7f5637234131d7bc250238dec0f2cafe`. Use the trusted base factory
+for authorization and candidate verification. No contract or fixture changes apply.
+
+Keep both prior proofs unchanged. Supply a separate absolute external
+`GRO_274_MANIFEST` in the same format, with the five existing checks plus
+`locked` for `mix deps.get --check-locked` and `audit` for online `mix hex.audit`.
+Require seven integer zero exits and bind both fresh independent checks to this
+candidate, manifest digest, fixture review and trusted protected diff. Verify impact,
+identities, login and access loss separately. Preserve all three builds and their
+histories. Freeze the lock from the first declaration and both earlier inventories
+from their respective transitions through the repair base. After the repair,
+freeze the tooling and lock through the GRO-275 base or HEAD if GRO-275 is absent.
+Include reverted edits on merged branches. The layout pin applies only to the repair. Later UI work can edit it. Integrate with parents in base, child
+order and the exact child tree. Keep subsequent declarations in review order.
+
+Historical reports need the sources and dev beams matching the archived lock.
+Prepare a fresh private directory once per replay worker. From the checkout root,
+with the worker partition and current dependencies already configured, run
+
+```sh
+unset MIX_BUILD_PATH MIX_BUILD_ROOT HEX_OFFLINE
+export MISE_ACTIVATE_AGGRESSIVE=1
+mkdir -p _build
+export GRO_274_HISTORICAL_ROOT="$(mktemp -d "$PWD/_build/history.XXXXXXXX")"
+git archive 4bcde3862f5db044aaaf6b3f35498593783ff83e .tool-versions mix.exs mix.lock |
+  tar -xf - -C "$GRO_274_HISTORICAL_ROOT"
+(
+  cd "$GRO_274_HISTORICAL_ROOT" || exit 1
+  export MIX_ENV=dev MIX_DEPS_PATH="$PWD/deps"
+  mise exec -- mix deps.get --check-locked && mise exec -- mix deps.compile
+)
+```
+
+Stop on failure. Use a physical absolute path with private dependencies and build
+directories. Only cumulative replay of verified pre-repair revisions uses this root.
+For a history ending before GRO-275, later revisions use current dependencies.
+Credentialed checks, audits, precommit and EHOS always use current dependencies.
+Recover missing evidence from the lead and rebuild a mismatched historical root from
+the pinned archive. Never replace an archived lock or skip dependency checks. A failed
+candidate needs fresh assessment and authorization on the pinned base before another
+direct build. Repeat independent checks and full replay at integration.
+
+### Postgrex dependency repair and GRO-275
+
+[GRO-275](https://linear.app/empoweredhouse/issue/GRO-275) moves Postgrex from
+0.22.4 to 0.23.1. Preserve the failed online audit on the base separately. The
+trusted base factory authorizes and checks one direct child of
+`8797614fc8719d013ef72babd59e39ef98450308` (tree
+`92bf3046cb3362edc78f72805fee02d853f2e632`). Require exactly the four regular
+100644 modifications in `POSTGREX`. Only the Postgrex entry changes in the lock,
+from blob `f710737b7f5637234131d7bc250238dec0f2cafe` to
+`ae9fef78ed7038890766454d822dd35592eb4809`.
+
+Keep the three earlier proofs unchanged. The lead supplies a separate absolute
+external `GRO_275_MANIFEST` in the GRO-274 format after independent checks.
+Recompute the full inventory and binary diff including this guide, confirm the
+trusted protected diff and require the same seven integer zero exits. Bind both
+fresh independent sessions to the exact candidate, manifest digest, protected
+diff and fixture review. Require one passing prepare, impact with empty changes,
+build, review and playtest, optionally followed by passing handoff. Preserve
+failures. A failed candidate needs a new assessment and authorization on the
+pinned base. Recover missing evidence from the lead before replay.
+
+Replay GRO-251, GRO-268, GRO-274 and GRO-275 once each in Git ancestry order.
+Both dependency changes must land on first-parent history directly or with an
+unchanged two-parent merge in base, child order. Compare each frozen path's
+type, mode and object ID with the start of its interval at every commit,
+including merged branches. After GRO-275 freeze the combined inventories
+except the layout through HEAD. Repeat independent checks and cumulative
+replay at integration.
+
+Keep `GRO_274_HISTORICAL_ROOT` for revisions through the GRO-274 base
+(LiveView 1.2.16 and Postgrex 0.22.4). In the same worker shell prepare a
+second physical directory for revisions from the verified GRO-274 child
+through the GRO-275 base (LiveView 1.2.17 and Postgrex 0.22.4).
+
+```sh
+export GRO_275_HISTORICAL_ROOT="$(mktemp -d "$PWD/_build/history.XXXXXXXX")"
+git archive 8797614fc8719d013ef72babd59e39ef98450308 .tool-versions mix.exs mix.lock |
+  tar -xf - -C "$GRO_275_HISTORICAL_ROOT"
+(
+  cd "$GRO_275_HISTORICAL_ROOT" || exit 1
+  export MIX_ENV=dev MIX_DEPS_PATH="$PWD/deps"
+  mise exec -- mix deps.get --check-locked && mise exec -- mix deps.compile
+)
+```
+
+Stop on failure. From the verified GRO-275 child use current LiveView 1.2.17
+and Postgrex 0.23.1. Compile current dev dependencies before replay. Both
+declaration bases and ordinary reviewed revisions must fall within their Git
+interval and keep their archived lock. Check both versions in the sources and
+compiled application files. Keep sources and dev builds private to each root.
+Rebuild a stale, missing, linked or shared tree from its own pin.
+
+## Decisions
+
+The locked compiler requires an existing aggregate to implement each callback. ScenarioCase
+needs a running implementation even for a new unit. A declaration-only commit cannot pass
+both. The isolated project compiles the domain and all sibling contracts with the base
+configuration and the original schema lock. Only literal CRM declaration syntax is accepted.
+Changed existing command or invariant definitions, domain invariant changes and unrecognized
+syntax stop this route. Never add a placeholder handler or waive an executable check.
+After the ordinary base checks, run `python3 -B scripts/prove_declaration.py` to reproduce
+the failures and exercise isolated validation, schema refusal and real handler/API checks
+in disposable source archives. The proof checks two successive additions to the same
+aggregate and inventory, a new administrator-only contract, required and parameterless
+queries in a mixed declaration, combined company and person access, and ordinary query revisions
+between and after declarations. It submits complete synthetic histories to
+`factory.py next` through milestone handoff, including a normal registration, signed-in
+pages and unrelated work. Missing reviews, unreviewed route and helper edits, wrong
+credentials, missing inventory entries, broken queries and compiled drift exercise refusal paths.
+Its synthetic records exercise integration locally and provide no live approval.
+Expected refusals appear in the log. Require exit zero.

@@ -1,6 +1,49 @@
 defmodule CrmWeb.PeopleLiveTest do
   use CrmWeb.LiveCase
 
+  test "duplicate names navigate by identity within the applied search", %{conn: conn} do
+    member = signed_in(conn)
+
+    [first, second] =
+      Enum.sort(
+        for _ <- 1..2, do: given("crm.add_person", %{name: %{first_name: "Twin"}}, :person_id)
+      )
+
+    given("crm.add_person", %{name: %{first_name: "Other"}}, :person_id)
+    {:ok, view, _} = live(member, "/people")
+    view |> form("#people-toolbar-search", q: "Twin") |> render_change()
+    render_patch(view, assert_patch(view) <> "&preview=#{first}")
+    assert has_element?(view, "#directory-next")
+    refute has_element?(view, "#directory-previous")
+    view |> element("#directory-next") |> render_click()
+    assert has_element?(view, ~s(#preview-open[href^="/people/#{second}?"]))
+
+    {:ok, detail, _} =
+      view |> element("#preview-open") |> render_click() |> follow_redirect(member)
+
+    assert has_element?(detail, ~s(#directory-previous[href^="/people/#{first}?"]))
+    refute has_element?(detail, "#directory-next")
+  end
+
+  test "reload keeps private controls in the original session only", %{conn: conn} do
+    member = signed_in(conn)
+    {:ok, view, _} = live(member, "/people")
+    view |> form("#people-toolbar-search", q: "private-marker") |> render_change()
+    path = assert_patch(view)
+    assert path =~ ~r|^/people\?view=[A-Za-z0-9_-]{43}$|
+    {:ok, same, _} = live(member, path)
+    assert has_element?(same, "#people-toolbar-search input[value=private-marker]")
+
+    for other <- [signed_in(conn), signed_in(conn, "someone-else"), member] do
+      target = if other == member, do: path <> "&view=invalid", else: path
+      {:ok, denied, _} = live(other, target)
+      assert has_element?(denied, "#directory-paused")
+      refute render(denied) =~ "private-marker"
+      denied |> element("#directory-reset") |> render_click()
+      assert_patch(denied, "/people")
+    end
+  end
+
   test "a member adds a person at a company and lands on their page", %{conn: conn} do
     company = given("crm.add_company", %{name: "Airbnb"}, :company_id)
     {:ok, view, _html} = live(signed_in(conn), ~p"/people")
@@ -61,7 +104,7 @@ defmodule CrmWeb.PeopleLiveTest do
     assert_patch(view, ~p"/people?preview=#{brian}")
     assert view |> element("#person-preview") |> render() =~ "brian@airbnb.com"
     assert view |> element("#person-preview") |> render() =~ "Airbnb"
-    assert has_element?(view, ~s(#preview-open[href="/people/#{brian}"]))
+    assert has_element?(view, ~s(#preview-open[href^="/people/#{brian}?"]))
 
     view |> element("#preview-close") |> render_click()
     refute has_element?(view, "#person-preview")
@@ -80,8 +123,9 @@ defmodule CrmWeb.PeopleLiveTest do
         :person_id
       )
 
-    {:ok, view, _html} =
-      live(signed_in(conn), ~p"/people?company=#{airbnb}&preview=#{patrick}")
+    {:ok, view, _html} = live(signed_in(conn), ~p"/people")
+    view |> form("#people-filter", company: airbnb) |> render_change()
+    render_patch(view, assert_patch(view) <> "&preview=#{patrick}")
 
     refute has_element?(view, "#person-#{patrick}")
     assert view |> element("#person-preview") |> render() =~ "p@stripe.com"

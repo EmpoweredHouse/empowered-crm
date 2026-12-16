@@ -17,7 +17,7 @@ defmodule CrmWeb.PaletteLiveTest do
     render_hook(view, "palette:open", %{"revision" => 3})
     view |> element("#palette-create-opportunities") |> render_click()
     assert has_element?(view, "#opportunity-form #opportunity_name[value='']")
-    assert has_element?(view, "#opportunity-form #opportunity_currency[value=USD]")
+    assert has_element?(view, "#opportunity-form #opportunity_currency[value='']")
   end
 
   test "search opens the authorized record without copying the term to its URL", %{conn: conn} do

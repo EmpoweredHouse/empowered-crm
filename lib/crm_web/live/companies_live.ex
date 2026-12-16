@@ -1,8 +1,8 @@
 defmodule CrmWeb.CompaniesLive do
   @moduledoc """
-  The companies, as a table: searched by name and domain, sorted by a column, and the trash,
+  The companies, as a table, board or calendar: searched by name and filtered by domain, sorted by a column, and the trash,
   from where a company is restored. A company is added here. A row opens the company in a panel
-  beside the table (`?preview=<id>`), with its people and opportunities, each read for that
+  beside the list (`?preview=<id>`), with its people and opportunities, each read for that
   company alone; opening or closing it leaves the list as it is, and the panel opens the
   company's own page.
   """
@@ -12,52 +12,32 @@ defmodule CrmWeb.CompaniesLive do
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.Records
 
-  @sorts ~w(name domain owner added)
+  alias CrmWeb.ExplanationPanel
+  alias CrmWeb.DirectoryComponents
+  alias CrmWeb.Live.DirectoryList
 
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
-     socket
-     |> assign(:page_title, "Companies")
-     |> assign(:adding, socket.assigns.open_create?)
-     |> assign(:form, blank_form())
-     |> stream_configure(:companies, dom_id: &"company-#{&1.company_id}")}
-  end
-
-  @impl true
-  def handle_params(params, _uri, socket) do
-    list = Map.take(params, ~w(q sort dir trash))
-
-    socket =
-      if socket.assigns[:params] == list,
-        do: socket,
-        else:
-          socket
-          |> assign(:trash, params["trash"] == "true")
-          |> assign(:q, params["q"] || "")
-          |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
-          |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
-          |> assign(:params, list)
-          |> load()
-
-    id = Records.blank(params["preview"])
-
-    {:noreply,
-     if(socket.assigns[:preview_id] == id and Map.has_key?(socket.assigns, :previewed),
-       do: socket,
-       else: preview(socket, id)
+     assign(socket,
+       page_title: "Companies",
+       adding: socket.assigns.open_create?,
+       form: blank_form()
      )}
   end
 
-  # The company the panel shows, with its people and opportunities, each left out (nil) when
-  # the person's roles do not let them read it: nothing when the panel is closed, or the
-  # company is gone. It is read again only when another is opened, or after a command.
-  defp preview(socket, nil), do: assign(socket, preview_id: nil, previewed: nil)
+  @impl true
+  def handle_params(_params, uri, socket), do: {:noreply, DirectoryList.open(socket, uri)}
 
-  defp preview(socket, id) do
+  @doc false
+  @spec preview(Phoenix.LiveView.Socket.t(), String.t() | nil) :: Phoenix.LiveView.Socket.t()
+  def preview(socket, nil), do: assign(socket, preview_id: nil, previewed: nil, explanation: nil)
+
+  def preview(socket, id) do
     company = ContractCall.row(socket, "crm.find_company", %{company_id: id})
 
     assign(socket,
+      explanation: nil,
       preview_id: id,
       previewed:
         company &&
@@ -70,30 +50,44 @@ defmodule CrmWeb.CompaniesLive do
   end
 
   defp related(socket, query, id) do
-    if ContractCall.can?(socket.assigns.actor, query),
-      do: ContractCall.rows(socket, query, %{company_id: id})
+    CrmWeb.Live.DirectoryRecord.related(socket, query, %{company_id: id})
   end
 
-  defp load(socket) do
-    %{trash: trash, q: q, sort: sort, dir: dir} = socket.assigns
+  defp table_actions(%{controls: %{layout: "table", workspace: workspace}, trash: false} = a),
+    do: ExplanationPanel.linked(a.actor, a.table_fields, workspace, :table)
 
-    rows =
-      socket
-      |> ContractCall.rows("crm.list_companies", %{in_trash: trash})
-      |> Records.search(q, &[&1.name, Records.url(&1.domain_name)])
-      |> Records.sort(key(sort), dir)
+  defp table_actions(_), do: []
 
-    socket |> assign(:count, length(rows)) |> stream(:companies, rows, reset: true)
+  defp preview_scopes(%{controls: %{workspace: nil}}), do: [{"preview-direct", :detail}]
+
+  defp preview_scopes(a) do
+    for item <- ExplanationPanel.linked(a.actor, a.table_fields, a.controls.workspace, :detail),
+        do: {"preview-" <> item.metric, item.scope}
   end
-
-  defp key("name"), do: & &1.name
-  defp key("domain"), do: &Records.url(&1.domain_name)
-  defp key("owner"), do: & &1.account_owner_id
-  defp key("added"), do: & &1.added_at
 
   @impl true
-  def handle_event("search", %{"q" => q}, socket),
-    do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
+  def handle_event("explain", params, socket) do
+    a = socket.assigns
+
+    selection =
+      with %{company_id: id} = row <- Enum.find(a.rows, &(&1.company_id == params["record"])),
+           %{metric: metric, scope: {:table, view, revision, _} = scope} <-
+             Enum.find(table_actions(a), &(&1.metric == params["metric"])),
+           true <- params["view"] == view and params["revision"] == to_string(revision) do
+        %{
+          id: id,
+          scope: scope,
+          launch: make_ref(),
+          cut: a.summary_cut,
+          heading: Records.name(row.name, "Unnamed company"),
+          return_to: "explain-#{id}-#{metric}"
+        }
+      else
+        _ -> nil
+      end
+
+    {:noreply, assign(socket, explanation: selection)}
+  end
 
   def handle_event("toggle_add", _params, socket),
     do: {:noreply, assign(socket, adding: !socket.assigns.adding, form: blank_form())}
@@ -126,8 +120,7 @@ defmodule CrmWeb.CompaniesLive do
         {:noreply,
          socket
          |> put_flash(:info, "Company restored")
-         |> load()
-         |> preview(socket.assigns.preview_id)}
+         |> DirectoryList.reload()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -140,8 +133,7 @@ defmodule CrmWeb.CompaniesLive do
         {:noreply,
          socket
          |> put_flash(:info, "Company deleted for good")
-         |> load()
-         |> preview(socket.assigns.preview_id)}
+         |> DirectoryList.reload()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -156,7 +148,7 @@ defmodule CrmWeb.CompaniesLive do
           "domain" => "",
           "linkedin" => "",
           "revenue" => "",
-          "currency" => "USD",
+          "currency" => "",
           "mine" => "true"
         },
         as: :company
@@ -169,9 +161,11 @@ defmodule CrmWeb.CompaniesLive do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :table_actions, table_actions(assigns))
+
     ~H"""
     <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
-      <:title icon="hero-building-office-2" count={@count}>
+      <:title icon="hero-building-office-2">
         {if(@trash, do: "Companies in the trash", else: "Companies")}
       </:title>
       <:actions>
@@ -185,12 +179,26 @@ defmodule CrmWeb.CompaniesLive do
         </.button>
       </:actions>
       <:toolbar>
-        <.toolbar
+        <DirectoryComponents.controls
           id="companies-toolbar"
-          q={@q}
-          trash={@trash}
-          path={~p"/companies"}
-          params={@params}
+          controls={@controls}
+          opts={@opts}
+          panel={@panel}
+          draft={@draft}
+          paused={@paused}
+          shared={@shared}
+          submission={@submission}
+          shared_error={@shared_error}
+          saved={@saved}
+          repair={@repair}
+          view_error={@view_error}
+          issue={@issue}
+          search_error={@search_error}
+          lookup_error={@lookup_error}
+          choices={@choices}
+          companies={@companies}
+          lookup={@lookup}
+          lookup_page={@lookup_page}
         />
       </:toolbar>
 
@@ -204,7 +212,12 @@ defmodule CrmWeb.CompaniesLive do
               <.input field={@form[:revenue]} label="Annual revenue" inputmode="decimal" />
             </div>
             <div class="w-24">
-              <.input field={@form[:currency]} label="Currency" maxlength="3" />
+              <.input
+                field={@form[:currency]}
+                label="Currency for amount"
+                placeholder="EUR"
+                maxlength="3"
+              />
             </div>
           </div>
           <.input field={@form[:mine]} type="checkbox" label="I am its account owner" />
@@ -215,34 +228,107 @@ defmodule CrmWeb.CompaniesLive do
         </.form>
       </.form_panel>
 
-      <.empty :if={@count == 0} id="companies-empty">
+      <div :if={@preview_id && !@previewed} role="status">
+        Company unavailable. <button class="btn btn-sm" phx-click="directory-retry">Retry</button>
+        <.link patch={path(@params)} class="btn btn-sm">Close</.link>
+      </div>
+      <.empty :if={!@paused && @rows == []} id="companies-empty">
         {if(@trash, do: "The trash is empty.", else: "No companies match.")}
       </.empty>
 
-      <div :if={@count > 0 || @previewed} class="flex flex-wrap items-start gap-4">
-        <div :if={@count > 0} class="min-w-0 flex-[999_1_480px]">
-          <.table
+      <div
+        id="companies-results"
+        tabindex="-1"
+        phx-hook="DirectoryFocus"
+        data-kind="company"
+        data-selected={@previewed && @preview_id}
+        data-focus={@return_focus}
+        data-return={@record_links && @record_links.current.back}
+        class="flex flex-wrap items-start gap-4"
+      >
+        <div :if={!@paused} class="min-w-0 flex-[999_1_480px]">
+          <.live_component
+            :if={@explanation && @explanation.cut == @summary_cut}
+            module={ExplanationPanel}
+            id="table-calculations"
+            session={@session}
+            subject={@actor.subject}
+            record={{:company, @explanation.id}}
+            scope={@explanation.scope}
+            heading={@explanation.heading}
+            launch={@explanation.launch}
+            return_to={@explanation.return_to}
+          />
+          <DirectoryComponents.results
+            calendar={@calendar}
+            selection={@selection}
+            dimension={@table_group}
+            directory_totals={@directory_totals}
+            abv_totals={@abv_totals}
+            qualifications={@qualifications}
+            controls={@controls}
+            companies={@companies}
             id="companies"
-            rows={@streams.companies}
-            sorting={%{sort: @sort, dir: @dir, path: ~p"/companies", params: @params}}
-            row_click={fn {_id, c} -> JS.patch(path(Map.put(@params, "preview", c.company_id))) end}
+            rows={@rows}
+            row_id={&"company-#{&1.company_id}"}
+            sorting={%{sort: @controls.sort, dir: @controls.dir, event: "directory:header"}}
+            row_click={fn c -> JS.patch(path(Map.put(@params, "preview", c.company_id))) end}
           >
-            <:col :let={{_id, company}} label="Name" sort="name">
-              <.record_name name={Records.name(company.name, "Unnamed company")} />
+            <:col :let={company} label="Name" sort="name">
+              <.link
+                id={"open-company-#{company.company_id}"}
+                patch={path(Map.put(@params, "preview", company.company_id))}
+                class="inline-flex rounded-sm hover:underline focus:outline-2 focus:outline-offset-2 focus:outline-current"
+              >
+                <.record_name name={Records.name(company.name, "Unnamed company")} />
+              </.link>
             </:col>
-            <:col :let={{_id, company}} label="Domain" sort="domain">
+            <:col :let={company} :if={"domain" in @controls.columns} label="Domain" sort="domain">
               <span class="text-fg-secondary">{Records.url(company.domain_name)}</span>
             </:col>
-            <:col :let={{_id, company}} label="Annual revenue" num>
+            <:col :let={company} :if={"revenue" in @controls.columns} label="Annual revenue" num>
               {Records.money(company.annual_revenue)}
             </:col>
-            <:col :let={{_id, company}} label="Account owner" sort="owner">
+            <:col :let={company} :if={"owner" in @controls.columns} label="Account owner" sort="owner">
               <.member id={company.account_owner_id} />
             </:col>
-            <:col :let={{_id, company}} label="Added" sort="added" num>
+            <:col :let={company} :if={"added" in @controls.columns} label="Added" sort="added" num>
               {Records.day(company.added_at)}
             </:col>
-            <:action :let={{_id, company}}>
+            <:col
+              :let={record}
+              :for={
+                key <- Enum.filter(~w(icp employee_count industry_id), &(&1 in @controls.columns))
+              }
+              label={CrmWeb.DirectoryControls.label(key)}
+            >
+              {@qualifications[record.company_id][key]}
+            </:col>
+            <:col :let={company} :if={@main_contacts} label="Main contact">
+              {@main_contacts[company.company_id]}
+            </:col>
+            <:col :let={record} :for={field <- @table_fields} label={field.name}>
+              <span class="text-fg-secondary">{Map.get(
+                @value_cells,
+                {field.field_id, record.company_id},
+                "Unavailable"
+              )}</span>
+            </:col>
+            <:action :let={company} :if={@table_actions != []}>
+              <button
+                :for={item <- @table_actions}
+                id={"explain-#{company.company_id}-#{item.metric}"}
+                type="button"
+                class="btn btn-sm"
+                aria-label={"Explain #{item.name} for #{Records.name(company.name, "Unnamed company")}"}
+                phx-click="explain"
+                phx-value-record={company.company_id}
+                phx-value-metric={item.metric}
+                phx-value-view={@controls.workspace.workspace_view_id}
+                phx-value-revision={@controls.workspace.revision}
+              >Explain {item.name}</button>
+            </:action>
+            <:action :let={company} :if={@trash}>
               <.button
                 :if={@trash && ContractCall.can?(@actor, "crm.restore_company")}
                 id={"restore-#{company.company_id}"}
@@ -263,7 +349,7 @@ defmodule CrmWeb.CompaniesLive do
                 Delete for good
               </.button>
             </:action>
-          </.table>
+          </DirectoryComponents.results>
         </div>
         <.preview
           :if={@previewed}
@@ -271,7 +357,13 @@ defmodule CrmWeb.CompaniesLive do
           deleted={@previewed.company.deleted_at != nil}
           label="Company details"
           name={Records.name(@previewed.company.name, "Unnamed company")}
-          open={~p"/companies/#{@previewed.company.company_id}"}
+          links={@record_links}
+          base={@base}
+          open={
+            if @record_links,
+              do: @record_links.current.detail,
+              else: ~p"/companies/#{@previewed.company.company_id}"
+          }
           close={path(@params)}
         >
           <:field icon="hero-globe-alt" label="Domain">
@@ -289,7 +381,26 @@ defmodule CrmWeb.CompaniesLive do
           <:field icon="hero-calendar" label="Added">
             <span class="tabular-nums">{Records.day(@previewed.company.added_at)}</span>
           </:field>
-          <:section :if={@previewed.people} label="People" count={length(@previewed.people)}>
+          <:calculation :if={
+            @previewed.people == :unavailable || @previewed.opportunities == :unavailable
+          }>
+            <p role="status">
+              Related records unavailable.
+              <button class="btn btn-sm" phx-click="directory-retry">Retry</button>
+            </p>
+          </:calculation>
+          <:calculation :if={!@trash && is_nil(@previewed.company.deleted_at)}>
+            <.live_component
+              :for={{id, scope} <- preview_scopes(assigns)}
+              module={ExplanationPanel}
+              id={id}
+              session={@session}
+              subject={@actor.subject}
+              record={{:company, @previewed.company.company_id}}
+              scope={scope}
+            />
+          </:calculation>
+          <:section :if={is_list(@previewed.people)} label="People" count={length(@previewed.people)}>
             <p :if={@previewed.people == []} class="text-fg-tertiary">Nobody works here yet.</p>
             <div class="flex flex-wrap gap-1.5">
               <.link
@@ -306,7 +417,7 @@ defmodule CrmWeb.CompaniesLive do
             </div>
           </:section>
           <:section
-            :if={@previewed.opportunities}
+            :if={is_list(@previewed.opportunities)}
             label="Opportunities"
             count={length(@previewed.opportunities)}
           >
@@ -330,6 +441,12 @@ defmodule CrmWeb.CompaniesLive do
           </:section>
         </.preview>
       </div>
+      <DirectoryComponents.pages
+        :if={!@paused}
+        controls={@controls}
+        more={@more}
+        count={length(@rows)}
+      />
     </Layouts.crm>
     """
   end

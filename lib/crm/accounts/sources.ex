@@ -91,9 +91,27 @@ defmodule Crm.Accounts.Sources do
   def read(id, h, channel) do
     {unit, _, actor} = spec(channel)
     stream = Key.stream(unit, [id])
+    verify(Store.read_stream(Repo, stream, 0), id, h, channel, stream, actor, nil)
+  end
+
+  @spec positions(map(), atom()) :: map()
+  def positions(histories, channel) do
+    {unit, _, actor} = spec(channel)
+    streams = Map.new(histories, fn {id, _} -> {Key.stream(unit, [id]), id} end)
+    owners = Enum.uniq(for {_, h} <- histories, do: {:workspace_member, h.owner_id})
+    keys = Personal.for_reading(Repo, owners)
+
+    for {stream, events} <- Crm.Import.Streams.read(Map.keys(streams)),
+        id = streams[stream],
+        %{position: position} <- [verify(events, id, histories[id], channel, stream, actor, keys)],
+        into: %{},
+        do: {id, position}
+  end
+
+  defp verify(events, id, h, channel, stream, actor, keys) do
     type = "crm.accounts.#{channel}_source_verified"
 
-    case Store.read_stream(Repo, stream, 0) do
+    case events do
       [] ->
         :missing
 
@@ -106,14 +124,14 @@ defmodule Crm.Accounts.Sources do
           type: ^type
         } = event
       ] ->
-        validate(event, id, h, actor, channel)
+        validate(event, id, h, actor, channel, keys)
 
       _ ->
         :invalid
     end
   end
 
-  defp validate(event, id, h, actor, channel) do
+  defp validate(event, id, h, actor, channel, keys) do
     with true <-
            event.actor == "system:#{actor}" and Key.tag(:connected_account_id, id) in event.tags,
          true <- event.metadata["idempotency_key"] == "source:#{channel}:#{id}",
@@ -123,7 +141,7 @@ defmodule Crm.Accounts.Sources do
          true <-
            event.payload["connected_account_id"] == id and event.payload["owner_id"] == h.owner_id,
          true <- event.payload["provider"] == to_string(h.provider),
-         keys = Personal.for_reading(Repo, [{:workspace_member, h.owner_id}]),
+         keys = keys || Personal.for_reading(Repo, [{:workspace_member, h.owner_id}]),
          true <- map_size(keys) > 0,
          declaration = Enum.find(Model.fetch(Accounts).events, &(&1.type == event.type)),
          {:ok, fields} <-

@@ -56,6 +56,9 @@ defmodule CrmWeb.Endpoint do
     plug Phoenix.Ecto.CheckRepoStatus, otp_app: :crm
   end
 
+  @qualifications Crm.Companies.Qualifications.writes()
+  @values Crm.CustomValues.actions()
+  @explanations Crm.Explanations.Access.actions()
   plug :protect_directory_search
 
   plug Phoenix.LiveDashboard.RequestLogger,
@@ -70,17 +73,54 @@ defmodule CrmWeb.Endpoint do
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
+  plug :protect_person_params
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options
+  plug CrmWeb.WorkspaceViewAccess
   plug CrmWeb.Router
 
-  # Search reads scalar parameters. Other queries can need the original string
-  # to recover repeated values, so only discard the raw copy for search.
+  # Phoenix logs merged params after parsing. EHOS reads the original query_params.
+  defp protect_person_params(%{path_info: [api, queries, name | _]} = conn, _) do
+    if URI.decode(api) == "api" and URI.decode(queries) == "queries" and
+         URI.decode(name) in (@explanations ++
+                                ~w(crm.opportunities_of_person crm.company_directory_totals crm.company_abv_totals)),
+       do: %{conn | params: %{}},
+       else: conn
+  end
+
+  defp protect_person_params(conn, _), do: conn
+
+  # Directory searches and pages read scalar parameters. Other queries can need the original string
+  # to recover repeated values, so only discard the raw copy here.
   defp protect_directory_search(%{path_info: [api, queries, name | _]} = conn, _opts) do
     case {URI.decode(api), URI.decode(queries), URI.decode(name)} do
       {"api", "queries", name}
-      when name in ~w(crm.search_companies crm.search_people crm.search_tasks crm.search_opportunities) ->
+      when name in ~w(crm.list_company_qualifications crm.find_booking crm.find_booking_day_benchmark crm.find_company_abv crm.company_abv_totals crm.company_directory_totals) or
+             name in @explanations or name in @values or
+             name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_metrics crm.find_metric crm.find_metric_formula crm.metric_dependencies crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
+        parsed = Plug.Conn.fetch_query_params(conn)
+
+        ambiguous =
+          Enum.count(URI.query_decoder(conn.query_string)) != map_size(parsed.query_params)
+
+        Plug.Conn.put_private(
+          %{parsed | query_string: ""},
+          :ambiguous_workspace_params,
+          ambiguous
+        )
+
+      {"api", "commands", action}
+      when action in ~w(crm.confirm_booking crm.correct_booking crm.withdraw_booking crm.set_booking_day_benchmark) or
+             action in @values or action in @qualifications or
+             action in ~w(crm.save_metric_formula crm.activate_metric_formula crm.define_metric crm.revise_metric crm.activate_manual_metric crm.set_metric_enabled crm.restore_metric_version crm.define_custom_field crm.revise_custom_field crm.archive_custom_field crm.set_account_brief crm.set_account_rating crm.clear_account_rating crm.set_account_tags) ->
+        %{conn | query_string: ""}
+
+      {"api", "queries", "crm.last_contacts"} ->
+        protect_contacts(Plug.Conn.fetch_query_params(conn))
+
+      {"api", "queries", name}
+      when name in ~w(crm.find_account_context crm.search_companies crm.page_companies crm.search_people crm.page_people crm.search_tasks crm.search_opportunities crm.opportunities_of_person) ->
         %{Plug.Conn.fetch_query_params(conn) | query_string: ""}
 
       _ ->
@@ -89,4 +129,21 @@ defmodule CrmWeb.Endpoint do
   end
 
   defp protect_directory_search(conn, _opts), do: conn
+
+  # Preserve only the unambiguous repeated list before clearing the URL for request logging.
+  defp protect_contacts(conn) do
+    pairs = Enum.group_by(URI.query_decoder(conn.query_string), &elem(&1, 0), &elem(&1, 1))
+
+    params =
+      case pairs do
+        %{"kind" => [kind], "record_ids" => ids}
+        when map_size(pairs) == 2 and kind in ["person", "company"] ->
+          %{"kind" => kind, "record_ids" => ids}
+
+        _ ->
+          %{}
+      end
+
+    %{conn | query_string: "", query_params: params, params: params}
+  end
 end

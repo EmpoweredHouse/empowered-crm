@@ -118,6 +118,59 @@
         attachment_id: [type: :id]
       ]
     },
+    "crm.bookings.booking_confirmed" => %{
+      1 => [
+        booking_id: [type: :id],
+        company_id: [type: :id],
+        company_version: [type: :integer],
+        evidence_json: [type: :string, personal: :subject_id],
+        opportunity_id: [type: :id],
+        opportunity_version: [type: :integer],
+        revision: [type: :integer],
+        rule_version: [type: :integer],
+        subject_id: [type: :id, subject: :booking_evidence]
+      ]
+    },
+    "crm.bookings.booking_corrected" => %{
+      1 => [
+        booking_id: [type: :id],
+        company_id: [type: :id],
+        company_version: [type: :integer],
+        evidence_json: [type: :string, personal: :subject_id],
+        opportunity_id: [type: :id],
+        opportunity_version: [type: :integer],
+        previous_revision: [type: :integer],
+        prior_company_version: [type: :integer],
+        prior_opportunity_version: [type: :integer],
+        reason: [type: {:enum, [:attribution, :benchmark, :terms]}],
+        revision: [type: :integer],
+        rule_version: [type: :integer],
+        subject_id: [type: :id, subject: :booking_evidence]
+      ]
+    },
+    "crm.bookings.booking_day_benchmark_set" => %{
+      1 => [
+        annual_days: [type: :integer],
+        benchmark_id: [type: :id],
+        from: [type: :date],
+        revision: [type: :integer],
+        source_code: [type: :string],
+        through: [type: :date],
+        unit: [type: {:enum, [:day]}]
+      ]
+    },
+    "crm.bookings.booking_withdrawn" => %{
+      1 => [
+        booking_id: [type: :id],
+        company_id: [type: :id],
+        company_version: [type: :integer],
+        opportunity_id: [type: :id],
+        opportunity_version: [type: :integer],
+        previous_revision: [type: :integer],
+        reason: [type: {:enum, [:cancelled, :duplicate, :error]}],
+        revision: [type: :integer]
+      ]
+    },
     "crm.calendar.linked" => %{
       1 => [
         calendar_event_id: [type: :id],
@@ -372,10 +425,35 @@
         subject: [type: :string, optional: true]
       ]
     },
+    "crm.companies.account_brief_changed" => %{
+      1 => [
+        brief: [type: :string, personal: :subject_id],
+        company_id: [type: :id],
+        subject_id: [type: :id, subject: :company_account_context]
+      ]
+    },
     "crm.companies.account_owner_assigned" => %{
       1 => [
         account_owner_id: [type: :id, optional: true],
         company_id: [type: :id]
+      ]
+    },
+    "crm.companies.account_rated" => %{
+      1 => [
+        company_id: [type: :id],
+        rating: [type: :integer]
+      ]
+    },
+    "crm.companies.account_rating_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.account_tags_changed" => %{
+      1 => [
+        company_id: [type: :id],
+        subject_id: [type: :id, subject: :company_account_context],
+        tags: [type: {:list, :string}, personal: :subject_id]
       ]
     },
     "crm.companies.added" => %{
@@ -432,6 +510,60 @@
           optional: true
         ],
         name: [type: :string, optional: true]
+      ]
+    },
+    "crm.companies.company_employee_count_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.company_employee_count_set" => %{
+      1 => [
+        company_id: [type: :id],
+        employee_count: [type: :integer]
+      ]
+    },
+    "crm.companies.company_icp_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.company_icp_set" => %{
+      1 => [
+        company_id: [type: :id],
+        icp: [type: :boolean]
+      ]
+    },
+    "crm.companies.company_industry_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.company_industry_set" => %{
+      1 => [
+        company_id: [type: :id],
+        industry_id: [type: :id]
+      ]
+    },
+    "crm.companies.custom_value_cleared" => %{
+      1 => [
+        company_id: [type: :id],
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :company_custom_values]
+      ]
+    },
+    "crm.companies.custom_value_set" => %{
+      1 => [
+        company_id: [type: :id],
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :company_custom_values],
+        value_json: [type: :string, personal: :subject_id]
       ]
     },
     "crm.companies.deleted" => %{
@@ -499,9 +631,62 @@
         name: [type: :string, optional: true]
       ]
     },
+    "crm.companies.main_contact_cleared" => %{
+      1 => [
+        company_id: [type: :id]
+      ]
+    },
+    "crm.companies.main_contact_selected" => %{
+      1 => [
+        company_id: [type: :id],
+        person_id: [type: :id]
+      ]
+    },
     "crm.companies.restored" => %{
       1 => [
         company_id: [type: :id]
+      ]
+    },
+    "crm.custom_fields.archived" => %{
+      1 => [
+        constraints: [type: :string],
+        description: [type: :string, optional: true],
+        edit_scope: [type: :string],
+        field_id: [type: :id],
+        field_type: [type: {:enum, [:boolean, :date, :money, :number, :single_choice, :text]}],
+        key: [type: :string],
+        name: [type: :string],
+        read_scope: [type: :string],
+        record_kind: [type: {:enum, [:company, :opportunity, :person]}],
+        version: [type: :integer]
+      ]
+    },
+    "crm.custom_fields.defined" => %{
+      1 => [
+        constraints: [type: :string],
+        description: [type: :string, optional: true],
+        edit_scope: [type: :string],
+        field_id: [type: :id],
+        field_type: [type: {:enum, [:boolean, :date, :money, :number, :single_choice, :text]}],
+        key: [type: :string],
+        name: [type: :string],
+        read_scope: [type: :string],
+        record_kind: [type: {:enum, [:company, :opportunity, :person]}],
+        version: [type: :integer]
+      ]
+    },
+    "crm.custom_fields.revised" => %{
+      1 => [
+        constraints: [type: :string],
+        description: [type: :string, optional: true],
+        edit_scope: [type: :string],
+        field_id: [type: :id],
+        field_type: [type: {:enum, [:boolean, :date, :money, :number, :single_choice, :text]}],
+        key: [type: :string],
+        name: [type: :string],
+        read_scope: [type: :string],
+        record_kind: [type: {:enum, [:company, :opportunity, :person]}],
+        version: [type: :integer]
       ]
     },
     "crm.dashboards.created" => %{
@@ -567,6 +752,98 @@
     "crm.dashboards.restored" => %{
       1 => [
         dashboard_id: [type: :id]
+      ]
+    },
+    "crm.import_evidence.calendar_import_completed" => %{
+      1 => [
+        attempt_id: [type: :id],
+        connected_account_id: [type: :id],
+        manifest_digest: [type: :string, personal: :owner_id],
+        observation_count: [type: :integer, personal: :owner_id],
+        owner_id: [type: :id, subject: :workspace_member],
+        verified_source_position: [type: :integer, personal: :owner_id]
+      ]
+    },
+    "crm.import_evidence.calendar_revision_observed" => %{
+      1 => [
+        attempt_id: [type: :id],
+        calendar_event_id: [type: :id],
+        connected_account_id: [type: :id],
+        owner_id: [type: :id, subject: :workspace_member],
+        revision_position: [type: :integer, personal: :owner_id]
+      ]
+    },
+    "crm.import_evidence.mail_import_completed" => %{
+      1 => [
+        attempt_id: [type: :id],
+        connected_account_id: [type: :id],
+        manifest_digest: [type: :string, personal: :owner_id],
+        observation_count: [type: :integer, personal: :owner_id],
+        owner_id: [type: :id, subject: :workspace_member],
+        verified_source_position: [type: :integer, personal: :owner_id]
+      ]
+    },
+    "crm.import_evidence.mail_revision_observed" => %{
+      1 => [
+        attempt_id: [type: :id],
+        connected_account_id: [type: :id],
+        direction: [type: {:enum, [:incoming, :outgoing]}, personal: :sender_id],
+        exchanged_at: [type: :timestamp, optional: true, personal: :sender_id],
+        message_id: [type: :id],
+        owner_id: [type: :id, subject: :workspace_member],
+        provenance: [
+          type:
+            {:enum,
+             [
+               :gmail_internal_date,
+               :outlook_received_date_time,
+               :outlook_sent_date_time,
+               :unknown
+             ]},
+          personal: :sender_id
+        ],
+        revision_position: [type: :integer, personal: :owner_id],
+        sender_id: [type: :id, subject: :correspondent]
+      ]
+    },
+    "crm.industries.industry_added" => %{
+      1 => [
+        industry_id: [type: :id],
+        name: [type: :string],
+        parent_id: [type: :id, optional: true],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
+    "crm.industries.industry_archived" => %{
+      1 => [
+        affected_ids: [type: {:list, :id}],
+        industry_id: [type: :id],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
+    "crm.industries.industry_moved" => %{
+      1 => [
+        industry_id: [type: :id],
+        parent_id: [type: :id, optional: true],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
+    "crm.industries.industry_renamed" => %{
+      1 => [
+        industry_id: [type: :id],
+        name: [type: :string],
+        tree_id: [type: :id],
+        version: [type: :integer]
+      ]
+    },
+    "crm.industries.industry_restored" => %{
+      1 => [
+        industry_id: [type: :id],
+        tree_id: [type: :id],
+        version: [type: :integer]
       ]
     },
     "crm.messages.email_imported" => %{
@@ -681,6 +958,27 @@
         stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}]
       ]
     },
+    "crm.opportunities.custom_value_cleared" => %{
+      1 => [
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        opportunity_id: [type: :id],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :opportunity_custom_values]
+      ]
+    },
+    "crm.opportunities.custom_value_set" => %{
+      1 => [
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        opportunity_id: [type: :id],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :opportunity_custom_values],
+        value_json: [type: :string, personal: :subject_id]
+      ]
+    },
     "crm.opportunities.deleted" => %{
       1 => [
         opportunity_id: [type: :id]
@@ -720,6 +1018,193 @@
         opportunity_id: [type: :id],
         previous_stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}],
         stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}]
+      ]
+    },
+    "crm.organization_metrics.definition_created" => %{
+      1 => [
+        active_version: [type: :integer, optional: true],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date, optional: true],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.draft_revised" => %{
+      1 => [
+        active_version: [type: :integer, optional: true],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date, optional: true],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.enablement_changed" => %{
+      1 => [
+        active_version: [type: :integer],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.manual_version_activated" => %{
+      1 => [
+        active_version: [type: :integer],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.metric_formula_activated" => %{
+      1 => [
+        active_version: [type: :integer],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date],
+        enabled: [type: :boolean],
+        field_ids: [type: {:list, :string}],
+        metric_id: [type: :id],
+        review_digest: [type: :string],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.metric_formula_saved" => %{
+      1 => [
+        active_version: [type: :integer, optional: true],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date, optional: true],
+        enabled: [type: :boolean],
+        formula_json: [type: :string],
+        metric_id: [type: :id],
+        review_digest: [type: :string],
+        revision: [type: :integer],
+        version: [type: :integer]
+      ]
+    },
+    "crm.organization_metrics.version_restored" => %{
+      1 => [
+        active_version: [type: :integer, optional: true],
+        definition: [
+          type:
+            {:fields,
+             [
+               abbreviation: [type: :string],
+               aggregation: [type: :string],
+               key: [type: :string],
+               meaning: [type: :string],
+               mode: [type: {:enum, [:formula, :manual]}],
+               name: [type: :string],
+               output_type: [type: {:enum, [:money, :number, :percent]}],
+               read_scope: [type: :string],
+               record_kind: [type: {:enum, [:company, :opportunity]}],
+               surfaces: [type: {:list, :string}]
+             ]}
+        ],
+        effective_date: [type: :date, optional: true],
+        enabled: [type: :boolean],
+        metric_id: [type: :id],
+        revision: [type: :integer],
+        source_version: [type: :integer],
+        version: [type: :integer]
       ]
     },
     "crm.people.added" => %{
@@ -792,6 +1277,27 @@
       1 => [
         company_id: [type: :id, optional: true],
         person_id: [type: :id]
+      ]
+    },
+    "crm.people.custom_value_cleared" => %{
+      1 => [
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        person_id: [type: :id],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :person]
+      ]
+    },
+    "crm.people.custom_value_set" => %{
+      1 => [
+        field_id: [type: :id],
+        field_version: [type: :integer],
+        lifecycle_revision: [type: :integer],
+        person_id: [type: :id],
+        revision: [type: :integer],
+        subject_id: [type: :id, subject: :person],
+        value_json: [type: :string, personal: :subject_id]
       ]
     },
     "crm.people.deleted" => %{
@@ -869,9 +1375,41 @@
         subject_id: [type: :id, subject: :person]
       ]
     },
+    "crm.people.ownership_claimed" => %{
+      1 => [
+        owner_id: [type: :id],
+        person_id: [type: :id]
+      ]
+    },
+    "crm.people.ownership_released" => %{
+      1 => [
+        owner_id: [type: :id],
+        person_id: [type: :id]
+      ]
+    },
     "crm.people.restored" => %{
       1 => [
         person_id: [type: :id]
+      ]
+    },
+    "crm.reporting_currency.ecb_reference_rates_observed" => %{
+      1 => [
+        canonical_quotes: [type: :string],
+        corrects_id: [type: :id, optional: true],
+        digest: [type: :string],
+        format_version: [type: :integer],
+        observation_id: [type: :id],
+        publication_date: [type: :date],
+        retrieved_at: [type: :timestamp],
+        source: [type: :string]
+      ]
+    },
+    "crm.reporting_currency.reporting_currency_set" => %{
+      1 => [
+        currency_code: [type: :string],
+        policy_version: [type: :integer],
+        reporting_id: [type: :id],
+        revision: [type: :integer]
       ]
     },
     "crm.tasks.assigned" => %{
@@ -1113,6 +1651,32 @@
         record_id: [type: :id, optional: true],
         version_id: [type: :id],
         workflow_id: [type: :id]
+      ]
+    },
+    "crm.workspace_directory_views.workspace_view_published" => %{
+      1 => [
+        author_id: [type: :id, subject: :workspace_member],
+        definition: [type: :string, personal: :author_id],
+        kind: [type: {:enum, [:company, :person]}],
+        revision: [type: :integer],
+        workspace_view_id: [type: :id]
+      ]
+    },
+    "crm.workspace_directory_views.workspace_view_revised" => %{
+      1 => [
+        author_id: [type: :id, subject: :workspace_member],
+        definition: [type: :string, personal: :author_id],
+        kind: [type: {:enum, [:company, :person]}],
+        revision: [type: :integer],
+        workspace_view_id: [type: :id]
+      ]
+    },
+    "crm.workspace_directory_views.workspace_view_withdrawn" => %{
+      1 => [
+        author_id: [type: :id, subject: :workspace_member],
+        kind: [type: {:enum, [:company, :person]}],
+        revision: [type: :integer],
+        workspace_view_id: [type: :id]
       ]
     }
   },

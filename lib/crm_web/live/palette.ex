@@ -12,7 +12,10 @@ defmodule CrmWeb.Live.Palette do
   @spec attach(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def attach(socket, params) do
     form = Enum.find(Navigation.forms(socket.assigns.actor), &(&1.view == socket.view))
-    create? = params["create"] == "1" and params["trash"] != "true" and not is_nil(form)
+
+    create? =
+      params["create"] == "1" and params["trash"] != "true" and
+        not is_nil(form)
 
     socket
     |> assign(:palette, nil)
@@ -31,10 +34,14 @@ defmodule CrmWeb.Live.Palette do
 
     if connected?(socket) do
       attach_hook(socket, :consume_create, :handle_params, fn
-        %{"create" => "1"} = params, _uri, socket ->
+        %{"create" => "1"} = params, uri, socket ->
           query = Plug.Conn.Query.encode(Map.delete(params, "create"))
           path = if query == "", do: form.path, else: form.path <> "?" <> query
-          {:halt, push_patch(socket, to: path, replace: true)}
+
+          if socket.view not in [CrmWeb.CompaniesLive, CrmWeb.PeopleLive] ||
+               URI.parse(uri).query == "create=1",
+             do: {:halt, push_patch(socket, to: path, replace: true)},
+             else: {:cont, assign(socket, :adding, false)}
 
         _, _, socket ->
           {:cont, detach_hook(socket, :consume_create, :handle_params)}
