@@ -47,17 +47,56 @@ defmodule CrmWeb.DirectoryComponents do
     if retry, do: "Retry " <> action, else: action
   end
 
+  @spec search(map()) :: Phoenix.LiveView.Rendered.t()
+  def search(assigns) do
+    ~H"""
+    <form
+      method="post"
+      id={@id <> "-search"}
+      phx-change="directory:search"
+      phx-submit="directory:search"
+      phx-auto-recover="ignore"
+      autocomplete="off"
+      class="relative min-w-0 max-sm:order-last max-sm:w-full sm:w-60"
+    >
+      <.icon
+        name="hero-magnifying-glass"
+        class="pointer-events-none absolute top-2.5 left-2.5 z-1 size-4 text-fg-tertiary"
+      />
+      <input
+        type="search"
+        class="input input-sm h-9 w-full rounded-lg bg-surface-3 pl-8 text-[13px]"
+        name="q"
+        aria-invalid={to_string(@search_error)}
+        aria-describedby={@search_error && @id <> "-limit"}
+        value={@controls.q}
+        maxlength="128"
+        aria-label="Search directory"
+        phx-debounce="300"
+        placeholder={
+          if @controls.kind == :company,
+            do: "Search company names",
+            else: "Name, email or job title"
+        }
+      />
+      <p :if={@search_error} id={@id <> "-limit"} role="alert" class="text-xs text-error">
+        Shorten the search to 128 bytes. Results are unchanged.
+      </p>
+    </form>
+    """
+  end
+
   @spec controls(map()) :: Phoenix.LiveView.Rendered.t()
   def controls(assigns) do
     ~H"""
     <section
       id={@id}
       aria-label="Directory controls"
-      class="directory"
+      class="directory flex flex-wrap items-center gap-2"
       phx-hook="Directory"
       data-panel={@panel}
     >
-      <div :if={match?(%{names: _}, @saved)} class="mb-2 flex flex-wrap items-center gap-2">
+      <div :if={match?(%{names: _}, @saved)} class="flex max-w-full flex-wrap items-center gap-2">
         <button
           id="workspace-menu"
           class="btn btn-sm btn-ghost"
@@ -77,7 +116,7 @@ defmodule CrmWeb.DirectoryComponents do
         :if={@shared}
         id="workspace-views"
         aria-label="Workspace views"
-        class="mb-3 space-y-2 rounded-lg border border-line-soft bg-surface-3 p-3 text-sm"
+        class="mb-3 w-full space-y-2 rounded-lg border border-line-soft bg-surface-3 p-3 text-sm"
       >
         <div class="flex flex-wrap items-center gap-2">
           <button
@@ -223,7 +262,7 @@ defmodule CrmWeb.DirectoryComponents do
       <nav
         :if={match?(%{names: _}, @saved)}
         aria-label="Private views"
-        class="mb-2 flex flex-wrap items-center gap-1"
+        class="mr-auto flex max-w-full flex-wrap items-center gap-1"
       >
         <button :if={map_size(@saved.names) > 0} class="btn btn-sm btn-ghost" phx-click="views:all">
           {if @controls.kind == :company, do: "All companies", else: "All people"}
@@ -312,39 +351,37 @@ defmodule CrmWeb.DirectoryComponents do
         <button id="directory-retry" phx-click="directory-retry" class="btn btn-sm">Retry saved views</button>
       </div>
       <div :if={!@paused} class="flex flex-wrap items-center gap-2">
-        <form
-          method="post"
-          id={@id <> "-search"}
-          phx-change="directory:search"
-          phx-submit="directory:search"
-          phx-auto-recover="ignore"
-          autocomplete="off"
-          class="relative min-w-0 basis-full sm:max-w-72 sm:flex-1"
+        <div
+          role="group"
+          aria-label="Layout"
+          class="directory-layout inline-flex max-w-full flex-wrap overflow-hidden rounded-md border border-line-soft"
         >
-          <.icon
-            name="hero-magnifying-glass"
-            class="absolute top-2 left-2.5 z-1 size-4 text-fg-tertiary"
-          />
-          <input
-            type="search"
-            class="input input-sm w-full pl-8"
-            name="q"
-            aria-invalid={to_string(@search_error)}
-            aria-describedby={@search_error && @id <> "-limit"}
-            value={@controls.q}
-            maxlength="128"
-            aria-label="Search directory"
-            phx-debounce="300"
-            placeholder={
-              if @controls.kind == :company,
-                do: "Search company names",
-                else: "Name, email or job title"
-            }
-          />
-          <p :if={@search_error} id={@id <> "-limit"} role="alert" class="text-xs text-error">
-            Shorten the search to 128 bytes. Results are unchanged.
-          </p>
-        </form>
+          <button
+            id="layout-table"
+            class="btn btn-sm"
+            phx-click="directory:layout"
+            phx-value-layout="table"
+            aria-pressed={to_string(@controls.layout == "table")}
+          ><.icon name="hero-table-cells" class="size-4" /> Table</button>
+          <button
+            :if={@opts.grouping}
+            id="layout-board"
+            class="btn btn-sm"
+            phx-click="directory:layout"
+            phx-value-layout="board"
+            phx-value-grouping={@opts.grouping}
+            aria-pressed={to_string(@controls.layout == "board")}
+            aria-label={"Board by " <> Controls.label(@opts.grouping)}
+          ><.icon name="hero-view-columns" class="size-4" /> Board</button>
+          <button
+            id="layout-calendar"
+            class="btn btn-sm"
+            phx-click="directory:layout"
+            phx-value-layout="calendar"
+            phx-value-date_field={@controls.date_field || "added"}
+            aria-pressed={to_string(@controls.layout == "calendar")}
+          ><.icon name="hero-calendar" class="size-4" /> Calendar</button>
+        </div>
         <button
           id="directory-filter"
           phx-click="directory:panel"
@@ -384,7 +421,7 @@ defmodule CrmWeb.DirectoryComponents do
           phx-auto-recover="ignore"
           id="directory-sort"
           phx-change="directory:sort"
-          class="flex items-center gap-1"
+          class="flex max-w-full flex-wrap items-center gap-1"
         >
           <label class="sr-only" for="directory-sort-key">Sort by</label>
           <select id="directory-sort-key" name="sort" class="select select-sm w-auto pr-8">
@@ -400,33 +437,6 @@ defmodule CrmWeb.DirectoryComponents do
             )}
           </select>
         </form>
-        <div role="group" aria-label="Layout" class="inline-flex flex-wrap gap-1">
-          <button
-            id="layout-table"
-            class="btn btn-sm"
-            phx-click="directory:layout"
-            phx-value-layout="table"
-            aria-pressed={to_string(@controls.layout == "table")}
-          ><.icon name="hero-table-cells" class="size-4" /> Table</button>
-          <button
-            :if={@opts.grouping}
-            id="layout-board"
-            class="btn btn-sm"
-            phx-click="directory:layout"
-            phx-value-layout="board"
-            phx-value-grouping={@opts.grouping}
-            aria-pressed={to_string(@controls.layout == "board")}
-            aria-label={"Board by " <> Controls.label(@opts.grouping)}
-          ><.icon name="hero-view-columns" class="size-4" /> Board</button>
-          <button
-            id="layout-calendar"
-            class="btn btn-sm"
-            phx-click="directory:layout"
-            phx-value-layout="calendar"
-            phx-value-date_field={@controls.date_field || "added"}
-            aria-pressed={to_string(@controls.layout == "calendar")}
-          ><.icon name="hero-calendar" class="size-4" /> Calendar</button>
-        </div>
         <button
           id="directory-fields"
           phx-click="directory:panel"
@@ -485,7 +495,7 @@ defmodule CrmWeb.DirectoryComponents do
         id="directory-panel"
         role="region"
         aria-label="List options"
-        class="mt-3 rounded-lg border border-line-soft bg-surface-3 p-3 shadow-sm"
+        class="w-full rounded-lg border border-line-soft bg-surface-3 p-3 shadow-sm"
       >
         <form
           :if={@panel in ["new", "update"]}

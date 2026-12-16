@@ -22,7 +22,7 @@ defmodule CrmWeb.PaletteComponents do
         id="search-palette"
         phx-mounted={JS.ignore_attributes("open")}
         aria-label="Search workspace"
-        class="mx-auto mt-[min(14dvh,8rem)] w-[min(36rem,94vw)] overflow-hidden rounded-xl border border-line-soft bg-surface-1 text-sm text-fg shadow-xl backdrop:bg-black/40"
+        class="mx-auto mt-[min(8dvh,72px)] w-[min(620px,calc(100%_-_32px))] overflow-hidden rounded-xl border border-line-strong bg-surface-3 text-[13px] text-fg shadow-xl backdrop:bg-black/30"
       >
         <div class="flex items-center gap-3 border-b border-line-faint px-4 py-2">
           <.icon name="hero-magnifying-glass" class="size-5 shrink-0 text-fg-secondary" />

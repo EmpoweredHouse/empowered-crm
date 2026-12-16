@@ -175,6 +175,7 @@ defmodule CrmWeb.TasksLive do
       <.table
         :if={@count > 0}
         id="tasks"
+        container_class="-mx-4 first:-mt-4 border-b border-line-faint md:-mx-6 md:first:-mt-6 [&_td]:h-11"
         rows={@streams.tasks}
         sorting={%{sort: @sort, dir: @dir, path: ~p"/tasks", params: @params}}
         row_click={fn {_id, t} -> JS.navigate(~p"/tasks/#{t.task_id}") end}

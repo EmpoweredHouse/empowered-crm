@@ -32,7 +32,7 @@ function renderDestinations(section, links) {
   const template = section.querySelector("template")
   section.querySelector("ul").replaceChildren(...links.map(link => {
     const item = template.content.firstElementChild.cloneNode(true)
-    item.querySelector("span").textContent = link.textContent.trim()
+    item.querySelector("span").textContent = link.querySelector("[data-destination]").textContent.trim()
     item.querySelector("kbd").textContent = link.dataset.goTo.toUpperCase()
     return item
   }))
@@ -114,6 +114,10 @@ export default {
       if (hideKey) trigger.removeAttribute("aria-keyshortcuts")
       else trigger.setAttribute("aria-keyshortcuts", "?")
       const links = destinations()
+      for (const link of links) {
+        const hint = link.querySelector("kbd")
+        if (hint && hint.hidden !== !enabled) hint.hidden = !enabled
+      }
       goHint.hidden = hideKey || Boolean(deadline) || !links.length
       section.hidden = !enabled || !links.length
       if (dialog.open && !section.hidden) renderDestinations(section, links)

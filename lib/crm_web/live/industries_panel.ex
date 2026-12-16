@@ -3,21 +3,6 @@ defmodule CrmWeb.IndustriesPanel do
   use CrmWeb, :live_component
   alias CrmWeb.Live.IndustrySettings, as: Settings
 
-  def settings_links(assigns) do
-    ~H"""
-    <nav aria-label="Settings" class="flex flex-wrap gap-4 px-5 pt-4 text-sm">
-      <.link href="/settings/accounts">All settings</.link>
-      <span aria-current="page" class="font-medium">Industries</span>
-      <.link
-        :if={Crm.Authorizer.direct?(@actor, "crm.find_reporting_currency")}
-        href="/settings/accounts?section=reporting"
-      >Reporting currency</.link>
-      <.link :if={Crm.Metrics.admin?(@actor)} href="/settings/accounts?section=metrics">Organization metrics</.link>
-      <.link :if={CrmWeb.Live.FieldSettings.admin?(@actor)} href="/settings/accounts?section=fields">Custom fields</.link>
-    </nav>
-    """
-  end
-
   @impl true
   def update(assigns, socket) do
     socket = assign(socket, assigns)
@@ -152,10 +137,10 @@ defmodule CrmWeb.IndustriesPanel do
     ~H"""
     <section
       id={@id}
-      class="mx-auto w-full min-w-0 max-w-6xl p-4 text-sm sm:p-6 [&_button]:cursor-pointer [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2"
+      class="w-full min-w-0 [&_button]:cursor-pointer [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2"
     >
       <div class="flex flex-wrap items-center gap-3">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-52">
           <h1 class="text-[22px] font-medium">Industries</h1>
           <p :if={@state} class="text-fg-secondary">Workspace directory · Version {@state.version}</p>
         </div>
@@ -163,7 +148,7 @@ defmodule CrmWeb.IndustriesPanel do
         <button
           :if={@state && "add" in @state.grants}
           id="new-industry"
-          class="btn bg-[#D0FF6D] text-black"
+          class="btn btn-accent"
           phx-click="edit"
           phx-value-op="add"
           phx-target={@myself}
@@ -189,8 +174,8 @@ defmodule CrmWeb.IndustriesPanel do
 
     ~H"""
     <p :if={@grants == []} class="mt-3">Read only</p>
-    <div class="mt-5 grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,480px)_minmax(0,1fr)]">
-      <div class="min-w-0 rounded-xl border border-line-faint bg-surface-1 p-3">
+    <div class="mt-5 grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      <div class="min-w-0 rounded-lg border border-line-soft bg-surface-3 p-3">
         <form
           id="industry-filter"
           phx-change="filter"
@@ -269,7 +254,7 @@ defmodule CrmWeb.IndustriesPanel do
       </div>
       <section
         id="industry-detail"
-        class="min-w-0 space-y-4 rounded-xl border border-line-faint bg-surface-1 p-5 [overflow-wrap:anywhere]"
+        class="min-w-0 space-y-4 rounded-lg border border-line-soft bg-surface-3 p-5 [overflow-wrap:anywhere]"
       >
         <p :if={!@node && !@mode}>Select an industry to see its details.</p>
         <div :if={@node}>

@@ -867,7 +867,7 @@ searches, filters, sorts, workflows and the timeline never receive these values.
 
 ## Organization metrics
 
-[Settings](../lib/crm_web/live/metrics_panel.ex) opens with `section=metrics`.
+[Business metrics](../lib/crm_web/live/metrics_panel.ex) opens with `section=metrics` under **Settings → Data model**.
 It requires an explicit administration action, both metric reads and unrestricted
 list and find for the selected record kind. Each button requires its own grant.
 The dependency read is separate. A missing grant hides the control. After a
@@ -1073,7 +1073,7 @@ reconcile any intervening corrections, then review and confirm again. Refresh
 alone saves nothing. Drafts live only in the open panel and clear on loss of
 access or removal of the source.
 
-In **Settings → Organization metrics**, look up the start year before saving
+In **Settings → Data model → Business metrics**, look up the start year before saving
 approved annual billable days. Source codes use `plan-YYYY` with an optional
 hyphen and one to eight revision digits. Keep names and free text out. There
 are no default days. To display the result, explicitly activate and enable a

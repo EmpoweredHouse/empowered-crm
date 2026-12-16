@@ -347,6 +347,7 @@ defmodule CrmWeb.CoreComponents do
   """
   attr :id, :string, required: true
   attr :rows, :list, required: true
+  attr :container_class, :string, default: "rounded-lg border border-line-faint"
   attr :row_id, :any, default: nil, doc: "the function for generating the row id"
   attr :row_click, :any, default: nil, doc: "the function for handling phx-click on each row"
 
@@ -373,7 +374,7 @@ defmodule CrmWeb.CoreComponents do
       end
 
     ~H"""
-    <div class="overflow-x-auto rounded-[8px] border border-line-faint bg-surface-3">
+    <div class={["overflow-x-auto bg-surface-3", @container_class]}>
       <table class="w-full border-separate border-spacing-0 text-[13px] [&_tbody_tr:last-child>td]:border-b-0">
         <thead>
           <tr>

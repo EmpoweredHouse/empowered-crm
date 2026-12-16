@@ -227,15 +227,16 @@ defmodule CrmWeb.MetricsPanel do
   @impl true
   def render(assigns) do
     ~H"""
-    <section id={@id} class="mx-auto w-full max-w-5xl min-w-0 overflow-y-auto p-4 md:p-8">
-      <.link href="/settings/accounts" class="text-fg-secondary">Settings</.link>
-      <h1 class="mt-2 text-xl font-semibold">Organization metrics</h1>
-      <.live_component
-        module={CrmWeb.BookingPanel}
-        id="annual-plans"
-        session={@session}
-        company={nil}
-      />
+    <section id={@id}>
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-[22px] font-medium">Business metrics</h1>
+        <button
+          :if={@s && "define_metric" in @s.actions}
+          class="btn btn-accent"
+          phx-click="select"
+          phx-target={@myself}
+        ><.icon name="hero-plus" class="size-4" /> New metric</button>
+      </header>
       <p :if={!@s}>
         To open metrics, request formula lookup or a metric administration action, both metric reads, and list and lookup access to companies or opportunities.
       </p>
@@ -253,17 +254,18 @@ defmodule CrmWeb.MetricsPanel do
             phx-target={@myself}
           >{String.capitalize(to_string(k))}</button>
         </div>
-        <div class="mt-5 grid min-w-0 gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
-          <nav aria-label="Metric definitions" class="flex min-w-0 flex-col gap-2">
-            <button
-              :if={"define_metric" in @s.actions}
-              class="btn btn-sm"
-              phx-click="select"
-              phx-target={@myself}
-            >New metric</button>
+        <div class={[
+          "mt-5 grid min-w-0 items-start gap-4",
+          @s.rows != [] && "xl:grid-cols-[15rem_minmax(0,1fr)]"
+        ]}>
+          <nav
+            :if={@s.rows != [] || @s.page > 1}
+            aria-label="Metric definitions"
+            class="flex min-w-0 flex-col gap-2"
+          >
             <button
               :for={row <- @s.rows}
-              class="rounded-md border border-line-faint p-3 text-left break-all aria-pressed:bg-surface-1"
+              class="rounded-lg border border-line-soft bg-surface-3 p-3 text-left break-words hover:bg-surface-2 aria-pressed:border-line-strong aria-pressed:bg-surface-1"
               aria-pressed={to_string(@s.id == row.metric_id)}
               phx-click="select"
               phx-value-id={row.metric_id}
@@ -288,7 +290,7 @@ defmodule CrmWeb.MetricsPanel do
               phx-target={@myself}
             >Next page</button>
           </nav>
-          <div class="min-w-0 space-y-4">
+          <div class="min-w-0 space-y-4 rounded-lg border border-line-soft bg-surface-3 p-4">
             <p :if={@message} role="status" class="rounded-md bg-surface-1 p-3">{@message}</p>
             <div :if={@m} class="space-y-2 break-words">
               <h2 class="text-lg font-medium">{@m.definition.key} · Revision {@m.revision}</h2>
@@ -363,7 +365,7 @@ defmodule CrmWeb.MetricsPanel do
                 /></label>
                 <label><input required type="checkbox" name="definition[confirmed]" value="true" />
                 I reviewed v{@v.version}</label>
-                <button class="btn btn-primary">Activate</button>
+                <button class="btn btn-accent">Activate</button>
               </form>
               <section
                 :if={@v.definition.mode == :formula}
@@ -417,7 +419,7 @@ defmodule CrmWeb.MetricsPanel do
                     /></label>
                     <label><input required type="checkbox" name="definition[confirmed]" value="true" />
                     I reviewed v{@v.version} at revision {@m.revision}</label>
-                    <button class="btn btn-primary">Activate reviewed version</button>
+                    <button class="btn btn-accent">Activate reviewed version</button>
                   </form>
                   <button
                     class="btn btn-sm"
@@ -436,7 +438,7 @@ defmodule CrmWeb.MetricsPanel do
               id={"metric-editor-#{@s.key}"}
               phx-submit={if @m, do: "revise_metric", else: "define_metric"}
               phx-target={@myself}
-              class="grid min-w-0 gap-3 sm:grid-cols-2"
+              class="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]"
             >
               <input type="hidden" name="submission" value={@s.key} />
               <label :if={!@m}>Stable key<input
@@ -478,7 +480,7 @@ defmodule CrmWeb.MetricsPanel do
                   {o}
                 </option></select>
               </label>
-              <fieldset class="flex gap-4">
+              <fieldset class="flex flex-wrap gap-4">
                 <legend>Allowed surfaces</legend><label :for={k <- ~w(table detail)}><input
                   type="checkbox"
                   name={"definition[#{k}]"}
@@ -486,13 +488,19 @@ defmodule CrmWeb.MetricsPanel do
                   checked={@v && k in @v.definition.surfaces}
                 /> {k}</label>
               </fieldset>
-              <button class="btn btn-primary self-end">{if @m,
+              <button class="btn btn-accent self-end">{if @m,
                 do: "Save successor draft",
                 else: "Create draft"}</button>
             </form>
           </div>
         </div>
       </div>
+      <.live_component
+        module={CrmWeb.BookingPanel}
+        id="annual-plans"
+        session={@session}
+        company={nil}
+      />
     </section>
     """
   end

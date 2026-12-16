@@ -101,8 +101,9 @@ rewrites it. Write this application's own rules below it.
 - **The pages are LiveViews in `live/`, in the `live_session` behind `:browser` and `:signed_in`**,
   whose `on_mount` (`CrmWeb.Live.SignedIn`) assigns the actor. Each renders `Layouts.crm`. A list
   page gives it a `title` (icon, count), its buttons in `actions` and its `toolbar`
-  (`RecordComponents.toolbar/1`), which the layout draws as bands across the page, as the
-  design canvas "CRM — Twenty feature parity" does; the page's content follows, inset.
+  as separate bands. Companies and People put search beside the title and use the full
+  width for tables and previews. Compare the [current canvas](../../VISION.md#what-it-will-not-do)
+  with the [directory goldens](../../docs/local-development.md#directory-golden-screenshots).
 - **The design canvas draws Twenty's whole feature set; a page draws only what the application
   does.** A control with no command or query behind it (group by, bulk actions,
   import, Ask AI) is left out, never drawn inert.
@@ -154,7 +155,9 @@ rewrites it. Write this application's own rules below it.
   with sandboxed records and a transient query failure. Set `PALETTE_SHOTS` to an existing
   private directory for synthetic screenshots.
 - **Settings keeps account and blocklist access independent.** Show only readable personal
-  destinations and omit empty groups. A cancellation or connection failure while reading accounts,
+  destinations and omit empty groups. All sections share the settings navigation.
+  The account page uses the outcome of each read. On other pages, check the corresponding
+  grant without fetching personal data. Keep the active section marked with `aria-current`. A cancellation or connection failure while reading accounts,
   sync status, credential status or the blocklist leaves the other section usable.
   Retry refreshes reads without repeating a command. **Sync now** confirms the request.
   Oban can combine it with a recent request, even when the previous job has finished.

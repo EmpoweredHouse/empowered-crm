@@ -12,31 +12,29 @@ defmodule CrmWeb.AccountsSettingsLive do
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.{AccountSettings, Labels, Records}
 
+  @sections %{
+    "industries" => "Industries",
+    "reporting" => "Reporting currency",
+    "metrics" => "Business metrics",
+    "fields" => "Custom fields"
+  }
+
   @impl true
-  def mount(%{"section" => "industries"}, _, socket) do
+  def mount(%{"section" => section}, _, socket) when is_map_key(@sections, section) do
     if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
-    {:ok, assign(socket, page_title: "Industries", fields: true, industries: true)}
-  end
 
-  def mount(%{"section" => "reporting"}, _, socket) do
-    if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
-    {:ok, assign(socket, page_title: "Reporting currency", fields: true, reporting: true)}
-  end
-
-  def mount(%{"section" => "metrics"}, _session, socket) do
-    if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
-    {:ok, assign(socket, page_title: "Organization metrics", fields: true, metrics: true)}
-  end
-
-  def mount(%{"section" => "fields"}, _session, socket) do
-    if connected?(socket), do: Process.send_after(self(), :field_access, 15_000)
-    {:ok, assign(socket, page_title: "Custom fields", fields: true)}
+    {:ok,
+     assign(socket,
+       page_title: @sections[section],
+       section: section,
+       origin: origin(get_connect_params(socket))
+     )}
   end
 
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(:page_title, "Settings")
+     |> assign(page_title: "Settings", section: nil)
      |> assign(:origin, origin(get_connect_params(socket)))
      |> assign(:block_form, to_form(%{"handle" => ""}, as: :block))
      |> load()}
@@ -48,16 +46,7 @@ defmodule CrmWeb.AccountsSettingsLive do
       Process.send_after(self(), :field_access, 15_000)
       {:noreply, socket}
     else
-      {:noreply,
-       redirect(socket,
-         to:
-           cond do
-             socket.assigns[:industries] -> "/settings/accounts?section=industries"
-             socket.assigns[:reporting] -> "/settings/accounts?section=reporting"
-             socket.assigns[:metrics] -> "/settings/accounts?section=metrics"
-             true -> "/settings/accounts?section=fields"
-           end
-       )}
+      {:noreply, redirect(socket, to: ~p"/settings/accounts?section=#{socket.assigns.section}")}
     end
   end
 
@@ -118,7 +107,9 @@ defmodule CrmWeb.AccountsSettingsLive do
   defp unavailable(_), do: :unavailable
 
   @impl true
-  def handle_event(_, _, %{assigns: %{fields: true}} = socket), do: {:noreply, socket}
+  def handle_event(_, _, %{assigns: %{section: section}} = socket) when not is_nil(section),
+    do: {:noreply, socket}
+
   def handle_event("retry_settings", _, socket), do: {:noreply, load(socket)}
 
   def handle_event("mail", %{"account" => id} = params, socket) do
@@ -272,52 +263,14 @@ defmodule CrmWeb.AccountsSettingsLive do
   end
 
   @impl true
-  def render(%{industries: true} = assigns) do
-    ~H"""
-    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
-      <:title icon="hero-adjustments-horizontal">Settings</:title>
-      <CrmWeb.IndustriesPanel.settings_links actor={@actor} />
-      <.live_component module={CrmWeb.IndustriesPanel} id="industries-panel" session={@session} />
-    </Layouts.crm>
-    """
-  end
-
-  def render(%{reporting: true} = assigns) do
-    ~H"""
-    <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
-      <:title icon="hero-adjustments-horizontal">Settings</:title>
-      <.live_component module={CrmWeb.ReportingPanel} id="reporting-panel" session={@session} />
-    </Layouts.crm>
-    """
-  end
-
-  def render(%{fields: true} = assigns) do
-    ~H"""
-    <Layouts.crm
-      flash={@flash}
-      palette={@palette}
-      navigation={@navigation}
-      favorites={@favorites}
-      flush
-    >
-      <.live_component
-        :if={assigns[:metrics]}
-        module={CrmWeb.MetricsPanel}
-        id="metric-panel"
-        session={@session}
-      />
-      <.live_component
-        :if={!assigns[:metrics]}
-        module={CrmWeb.CustomFieldsPanel}
-        id="field-panel"
-        session={@session}
-      />
-    </Layouts.crm>
-    """
-  end
-
   def render(assigns) do
-    assigns = assign(assigns, :return_to, destination(assigns.navigation.links, assigns.origin))
+    assigns =
+      assign(assigns,
+        return_to: destination(assigns.navigation.links, assigns.origin),
+        workspace: workspace_sections(assigns.actor),
+        accounts_link: visible_section?(assigns, :accounts, "crm.connected_accounts_of_member"),
+        blocklist_link: visible_section?(assigns, :blocklist, "crm.blocklist_of_member")
+      )
 
     ~H"""
     <div class="contents max-md:[&_.toast]:top-auto max-md:[&_.toast]:bottom-16 max-md:[&_.toast]:z-40 [&_.toast>.alert]:max-w-full">
@@ -328,10 +281,10 @@ defmodule CrmWeb.AccountsSettingsLive do
         favorites={@favorites}
         flush
       >
-        <div class="flex flex-1 flex-col lg:flex-row">
+        <div class="flex min-w-0 flex-1 flex-col lg:flex-row">
           <nav
             aria-label="Settings"
-            class="shrink-0 border-b border-line-faint bg-surface-1 px-4 py-4 lg:w-56 lg:border-r lg:border-b-0"
+            class="shrink-0 border-b border-line-faint bg-surface-1 px-3 py-3 lg:w-[220px] lg:border-r lg:border-b-0 lg:py-5"
           >
             <.link
               :if={@return_to}
@@ -349,104 +302,121 @@ defmodule CrmWeb.AccountsSettingsLive do
             >
               <.icon name="hero-arrow-left" class="size-4" /> Back to home
             </.link>
-            <h1 class="mt-2 text-lg font-medium">Settings</h1>
-            <.link
-              :if={Crm.Authorizer.direct?(@actor, "crm.get_industry_tree")}
-              href={~p"/settings/accounts?section=industries"}
-              class="btn btn-sm mt-4"
-            >Industries</.link>
-            <.link
-              :if={Crm.Authorizer.direct?(@actor, "crm.find_reporting_currency")}
-              href={~p"/settings/accounts?section=reporting"}
-              class="btn btn-sm mt-4"
-            >Reporting currency</.link>
-            <.link
-              :if={Crm.Metrics.admin?(@actor)}
-              href="/settings/accounts?section=metrics"
-              class="btn btn-sm mt-4"
-            >Organization metrics</.link>
-            <.link
-              :if={CrmWeb.Live.FieldSettings.admin?(@actor)}
-              href="/settings/accounts?section=fields"
-              class="btn btn-sm mt-4"
-            >Custom fields</.link>
-            <div
-              :if={@accounts != :denied or @blocklist != :denied}
-              id="settings-personal"
-              class="mt-4"
-            >
-              <.group_label>Personal</.group_label>
-              <div class="mt-1 flex flex-wrap gap-1 lg:flex-col">
+            <div :if={@accounts_link or @blocklist_link} id="settings-personal" class="mt-3">
+              <.group_label class="px-2.5">You</.group_label>
+              <div class="mt-1 flex flex-wrap gap-0.5 lg:flex-col">
                 <.setting_link
-                  :if={@accounts != :denied}
+                  :if={@accounts_link}
                   id="settings-accounts"
-                  href="#connected-accounts"
+                  href={
+                    if @section,
+                      do: "/settings/accounts#connected-accounts",
+                      else: "#connected-accounts"
+                  }
                   icon="hero-envelope"
-                >
-                  Mail and calendar
-                </.setting_link>
+                >Mail and calendar</.setting_link>
                 <.setting_link
-                  :if={@blocklist != :denied}
+                  :if={@blocklist_link}
                   id="settings-blocklist"
-                  href="#blocklist"
+                  href={if @section, do: "/settings/accounts#blocklist", else: "#blocklist"}
                   icon="hero-no-symbol"
-                >
-                  Blocklist
-                </.setting_link>
+                >Blocklist</.setting_link>
                 <.setting_link id="settings-access" href={~p"/access"} icon="hero-key">
                   Your access
                 </.setting_link>
               </div>
             </div>
+            <div :for={{group, links} <- @workspace} class="mt-3">
+              <.group_label class="px-2.5">{group}</.group_label>
+              <div class="mt-1 flex flex-wrap gap-0.5 lg:flex-col">
+                <.link
+                  :for={{key, label} <- links}
+                  href={~p"/settings/accounts?section=#{key}"}
+                  aria-current={@section == key && "page"}
+                  class="flex min-h-8 items-center rounded-md border border-transparent px-2.5 text-fg-secondary hover:bg-surface-2 aria-[current=page]:border-line-soft aria-[current=page]:bg-surface-3 aria-[current=page]:font-medium aria-[current=page]:text-fg"
+                >{label}</.link>
+              </div>
+            </div>
           </nav>
 
-          <div class="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-8 px-4 py-6 md:px-8">
-            <p :if={@accounts == :denied and @blocklist == :denied} id="settings-denied" role="status">
-              Your roles do not include account or blocklist access.
-            </p>
-            <section
-              :if={@accounts != :denied}
-              id="connected-accounts"
-              tabindex="-1"
-              aria-labelledby="accounts-title"
-              class="flex flex-col gap-4"
-            >
-              <div>
-                <h2 id="accounts-title" class="text-xl font-medium">Mail and calendar</h2>
-                <p class="text-fg-secondary">Manage sync and choose what colleagues can see.</p>
-              </div>
-              <.retry
-                :if={@accounts == :unavailable}
-                id="retry-accounts"
-                label="accounts"
-                target="#connected-accounts"
-              />
-              <.accounts :if={is_list(@accounts)} actor={@actor} accounts={@accounts} />
-            </section>
-            <section
-              :if={@blocklist != :denied}
-              id="blocklist"
-              tabindex="-1"
-              aria-labelledby="blocklist-title"
-              class="flex flex-col gap-4"
-            >
-              <div>
-                <h2 id="blocklist-title" class="text-xl font-medium">Blocklist</h2>
-                <p class="text-fg-secondary">Skip imports from these addresses and domains.</p>
-              </div>
-              <.retry
-                :if={@blocklist == :unavailable}
-                id="retry-blocklist"
-                label="the blocklist"
-                target="#blocklist"
-              />
-              <.blocklist
-                :if={is_list(@blocklist)}
-                actor={@actor}
-                blocklist={@blocklist}
-                block_form={@block_form}
-              />
-            </section>
+          <div class="min-w-0 flex-1 px-4 py-5 md:px-8 md:py-7">
+            <.live_component
+              :if={@section == "industries"}
+              module={CrmWeb.IndustriesPanel}
+              id="industries-panel"
+              session={@session}
+            />
+            <.live_component
+              :if={@section == "reporting"}
+              module={CrmWeb.ReportingPanel}
+              id="reporting-panel"
+              session={@session}
+            />
+            <.live_component
+              :if={@section == "metrics"}
+              module={CrmWeb.MetricsPanel}
+              id="metric-panel"
+              session={@session}
+            />
+            <.live_component
+              :if={@section == "fields"}
+              module={CrmWeb.CustomFieldsPanel}
+              id="field-panel"
+              session={@session}
+            />
+            <div :if={is_nil(@section)} class="flex min-w-0 flex-col gap-8">
+              <h1 class="sr-only">Settings</h1>
+              <p
+                :if={@accounts == :denied and @blocklist == :denied}
+                id="settings-denied"
+                role="status"
+              >
+                Your roles do not include account or blocklist access.
+              </p>
+              <section
+                :if={@accounts != :denied}
+                id="connected-accounts"
+                tabindex="-1"
+                aria-labelledby="accounts-title"
+                class="flex flex-col gap-4"
+              >
+                <div>
+                  <h2 id="accounts-title" class="text-[22px] font-medium">Mail and calendar</h2>
+                  <p class="text-fg-secondary">Manage sync and choose what colleagues can see.</p>
+                </div>
+                <.retry
+                  :if={@accounts == :unavailable}
+                  id="retry-accounts"
+                  label="accounts"
+                  target="#connected-accounts"
+                />
+                <.accounts :if={is_list(@accounts)} actor={@actor} accounts={@accounts} />
+              </section>
+              <section
+                :if={@blocklist != :denied}
+                id="blocklist"
+                tabindex="-1"
+                aria-labelledby="blocklist-title"
+                class="flex flex-col gap-4"
+              >
+                <div>
+                  <h2 id="blocklist-title" class="text-[22px] font-medium">Blocklist</h2>
+                  <p class="text-fg-secondary">Skip imports from these addresses and domains.</p>
+                </div>
+                <.retry
+                  :if={@blocklist == :unavailable}
+                  id="retry-blocklist"
+                  label="the blocklist"
+                  target="#blocklist"
+                />
+                <.blocklist
+                  :if={is_list(@blocklist)}
+                  actor={@actor}
+                  blocklist={@blocklist}
+                  block_form={@block_form}
+                />
+              </section>
+            </div>
           </div>
         </div>
       </Layouts.crm>
@@ -454,12 +424,37 @@ defmodule CrmWeb.AccountsSettingsLive do
     """
   end
 
+  # Personal settings have already read both sections and can distinguish denial from an outage.
+  defp visible_section?(%{section: nil} = assigns, key, _capability),
+    do: Map.fetch!(assigns, key) != :denied
+
+  defp visible_section?(assigns, _key, capability),
+    do: ContractCall.can?(assigns.actor, capability)
+
+  defp workspace_sections(actor) do
+    groups = [
+      {"Workspace",
+       [{"reporting", Crm.Authorizer.direct?(actor, "crm.find_reporting_currency")}]},
+      {"Data model",
+       [
+         {"industries", Crm.Authorizer.direct?(actor, "crm.get_industry_tree")},
+         {"fields", CrmWeb.Live.FieldSettings.admin?(actor)},
+         {"metrics", Crm.Metrics.admin?(actor)}
+       ]}
+    ]
+
+    for {group, items} <- groups,
+        links = for({key, true} <- items, do: {key, @sections[key]}),
+        links != [],
+        do: {group, links}
+  end
+
   defp setting_link(assigns) do
     ~H"""
     <.link
       id={@id}
       href={@href}
-      class="flex min-h-10 items-center gap-2 rounded-md px-2 font-medium hover:bg-surface-3"
+      class="flex min-h-8 items-center gap-2 rounded-md px-2.5 text-fg-secondary hover:bg-surface-3 hover:text-fg"
     >
       <.icon name={@icon} class="size-4 text-fg-secondary" /> {render_slot(@inner_block)}
     </.link>

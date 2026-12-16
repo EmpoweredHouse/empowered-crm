@@ -68,3 +68,61 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+/* The workspace submits the root layout's CSRF-protected sign-out form from the sidebar. */
+body:has(.crm-workspace) #sign-in-or-out {
+  display: none;
+}
+
+.crm-workspace #page-header .btn,
+.directory > :is(nav, div):not([id]) :is(.btn-sm, .select-sm) {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.directory .directory-layout .btn {
+  min-height: 34px;
+  padding-inline: 12px;
+  border: none;
+  border-radius: 0;
+  background: var(--surface-3);
+  box-shadow: none;
+}
+
+.directory .directory-layout .btn:hover {
+  background: var(--surface-2);
+}
+
+.directory .directory-layout .btn[aria-pressed=true] {
+  background: var(--text-primary);
+  color: var(--canvas);
+}
+
+.directory-layout .btn:focus-visible {
+  outline-offset: -3px;
+}
+
+/* Tables meet the preview and the workspace edges. Boards keep their outer gutter. */
+.directory-table {
+  margin-inline: -1rem;
+}
+
+#workspace-page > div:has(.directory-table):has(> #companies-results:first-child, > #people-results:first-child) {
+  padding-top: 0;
+}
+
+.directory-table > aside {
+  border-bottom: 1px solid var(--border-faint);
+}
+
+.directory-table :has(> table) {
+  border-radius: 0;
+  border-inline: none;
+}
+
+@media (min-width: 48rem) {
+  .directory-table {
+    margin-inline: -1.5rem;
+  }
+}

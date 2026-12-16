@@ -118,7 +118,7 @@ These are jobs a workspace member does. The [domain](lib/crm/domain.ex) defines 
   team property.
 - A sales decision does not establish that work was delivered, an invoice was issued or money
   was received. Those outcomes belong to delivery and finance.
-- The [design](https://claude.ai/code/artifact/2d8e7173-09dc-47fa-abce-3a0d1e981c06) uses
+- The [design](https://claude.ai/code/artifact/cda6dbb5-9127-4db3-9767-9f769a53b448) uses
   Twenty as a reference. Feature parity alone is insufficient reason to add a capability.
   Changes to business rules go through contracts, including what a workflow may execute.
 

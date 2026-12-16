@@ -179,6 +179,12 @@ defmodule CrmWeb.PeopleLive do
         {if(@trash, do: "People in the trash", else: "People")}
       </:title>
       <:actions>
+        <DirectoryComponents.search
+          :if={!@paused}
+          id="people-toolbar"
+          controls={@controls}
+          search_error={@search_error}
+        />
         <.button
           :if={!@trash && @navigation.can_create?}
           id="add-person"
@@ -203,7 +209,6 @@ defmodule CrmWeb.PeopleLive do
           repair={@repair}
           view_error={@view_error}
           issue={@issue}
-          search_error={@search_error}
           lookup_error={@lookup_error}
           choices={@choices}
           companies={@companies}
@@ -260,7 +265,7 @@ defmodule CrmWeb.PeopleLive do
 
         <div
           :if={@rows != [] || @previewed || @controls.layout != "table"}
-          class="flex flex-wrap items-start gap-4"
+          class={["flex flex-wrap", @controls.layout == "table" && "directory-table"]}
         >
           <div :if={@rows != [] || @controls.layout != "table"} class="min-w-0 flex-[999_1_480px]">
             <DirectoryComponents.results

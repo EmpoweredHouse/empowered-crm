@@ -169,6 +169,12 @@ defmodule CrmWeb.CompaniesLive do
         {if(@trash, do: "Companies in the trash", else: "Companies")}
       </:title>
       <:actions>
+        <DirectoryComponents.search
+          :if={!@paused}
+          id="companies-toolbar"
+          controls={@controls}
+          search_error={@search_error}
+        />
         <.button
           :if={!@trash && @navigation.can_create?}
           id="add-company"
@@ -193,7 +199,6 @@ defmodule CrmWeb.CompaniesLive do
           repair={@repair}
           view_error={@view_error}
           issue={@issue}
-          search_error={@search_error}
           lookup_error={@lookup_error}
           choices={@choices}
           companies={@companies}
@@ -244,7 +249,7 @@ defmodule CrmWeb.CompaniesLive do
         data-selected={@previewed && @preview_id}
         data-focus={@return_focus}
         data-return={@record_links && @record_links.current.back}
-        class="flex flex-wrap items-start gap-4"
+        class={["flex flex-wrap", @controls.layout == "table" && "directory-table"]}
       >
         <div :if={!@paused} class="min-w-0 flex-[999_1_480px]">
           <.live_component

@@ -464,13 +464,28 @@ defmodule CrmWeb.BookingPanel do
   @impl true
   def render(assigns) do
     ~H"""
-    <section id={@id} class="space-y-3 px-2 py-3 text-sm">
+    <section
+      id={@id}
+      class={[
+        "space-y-3",
+        if(@company,
+          do: "px-2 py-3 text-sm",
+          else: "mt-5 rounded-lg border border-line-soft bg-surface-3 p-4 empty:hidden"
+        )
+      ]}
+    >
       <p :if={@summary}><strong>Annualized booking value</strong><br />{label(@summary)}</p>
       <p :if={@notice} role="status">{@notice}</p>
       <div :if={!@company and "crm.find_booking_day_benchmark" in @actions}>
         <h2 class="font-semibold">Annual billable days per full-time position</h2>
-        <form id="plan-year" phx-submit="year" phx-target={@myself}>
-          <label>Start year <input class="input" name="year" pattern="[0-9]{4}" required /></label>
+        <form
+          id="plan-year"
+          phx-submit="year"
+          phx-target={@myself}
+          class="mt-3 flex flex-wrap items-end gap-2"
+        >
+          <label class="flex flex-col gap-1">Start year
+          <input class="input w-36" name="year" pattern="[0-9]{4}" required /></label>
           <button class="btn">Look up plan</button>
         </form>
         <div :if={@review}>

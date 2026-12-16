@@ -3,6 +3,25 @@ const {chromium} = require("playwright")
 const assert = require("node:assert/strict")
 const base = "http://localhost:" + process.argv[2]
 
+// Chromium can round antialiased edges up or down by one channel value.
+async function matchesGolden(page, expected, actual) {
+  if (expected.equals(actual)) return true
+  return page.evaluate(async images => {
+    const [a, b] = await Promise.all(images.map(async data => {
+      const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+      return createImageBitmap(new Blob([bytes], {type: "image/png"}))
+    }))
+    if (a.width !== b.width || a.height !== b.height) return false
+    const pixels = image => {
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")
+      context.drawImage(image, 0, 0)
+      return context.getImageData(0, 0, image.width, image.height).data
+    }
+    const left = pixels(a), right = pixels(b)
+    return left.every((value, i) => Math.abs(value - right[i]) <= 1)
+  }, [expected.toString("base64"), actual.toString("base64")])
+}
+
 async function run(browser) {
   const page = await browser.newPage()
   const errors = []
@@ -10,6 +29,39 @@ async function run(browser) {
   page.setDefaultTimeout(5000)
   await page.context().addCookies([{name: "_crm_key", value: process.env.FULL_SESSION, url: base}])
   const at = selector => page.locator(selector)
+  // Only the two signed-in directory snapshots are pinned. The fixture's Added
+  // dates change daily, so normalize them before comparing.
+  if (process.env.CRM_GOLDENS) {
+    const fs = require("node:fs")
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({width, height: width === 1440 ? 900 : 844})
+      await page.goto(base + "/companies")
+      await at(".phx-connected #companies").waitFor()
+      if (width === 1440) {
+        await at("#companies a").first().click()
+        await at("#company-preview").waitFor()
+      }
+      await page.mouse.move(0, 0)
+      await page.evaluate(() => document.fonts.ready)
+      await page.evaluate(() => {
+        const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        while (nodes.nextNode()) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(nodes.currentNode.textContent.trim())) {
+            nodes.currentNode.textContent = "2026-01-15"
+          }
+        }
+      })
+      const png = await page.screenshot({animations: "disabled"})
+      const file = __dirname + "/goldens/companies-" + width + ".png"
+      if (process.env.CRM_GOLDENS === "update") fs.writeFileSync(file, png)
+      else if (!await matchesGolden(page, fs.readFileSync(file), png)) {
+        const actual = require("node:path").join(require("node:os").tmpdir(), "companies-" + width + ".png")
+        fs.writeFileSync(actual, png)
+        assert.fail("Directory differs from " + file + ". Inspect " + actual)
+      }
+    }
+    return
+  }
   const shot = async name => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
     if (process.env.DIRECTORY_SHOTS) {

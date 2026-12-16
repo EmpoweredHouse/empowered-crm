@@ -212,18 +212,21 @@ defmodule CrmWeb.OpportunityBoardLive do
       </:actions>
 
       <:toolbar>
-        <dl id="board-summary" class="flex flex-wrap gap-x-10 gap-y-2">
-          <div class="flex flex-col gap-1">
+        <dl
+          id="board-summary"
+          class="-mx-4 -my-2.5 grid gap-px bg-line-faint sm:grid-cols-[1fr_2fr] md:-mx-6"
+        >
+          <div class="flex min-w-0 flex-col gap-1 bg-surface-2 px-4 py-3.5 md:px-6">
             <dt>
               <.group_label>Opportunities</.group_label>
             </dt>
             <dd class="text-[22px] font-medium tracking-[-.01em]">{@summary.count}</dd>
           </div>
-          <div class="flex flex-col gap-1">
+          <div class="flex min-w-0 flex-col gap-1 bg-surface-2 px-4 py-3.5 md:px-6">
             <dt>
               <.group_label>Total amount · Forecast</.group_label>
             </dt>
-            <dd class="text-sm font-medium">
+            <dd class="text-sm font-medium break-words tabular-nums">
               {@summary.total}
             </dd>
           </div>
@@ -247,7 +250,7 @@ defmodule CrmWeb.OpportunityBoardLive do
         person_options={@person_options}
       />
 
-      <div id="board" phx-hook={@can_move? && ".Board"} class="overflow-x-auto pb-4">
+      <div id="board" phx-hook={@can_move? && ".Board"} class="overflow-x-auto pb-4 md:-mt-2">
         <div class="flex min-w-max items-start gap-3">
           <section
             :for={column <- @columns}
