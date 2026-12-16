@@ -349,7 +349,12 @@ defmodule CrmWeb.OpportunitiesLive do
           path={~p"/opportunities"}
           params={@params}
         >
-          <.form for={%{}} id="opportunities-filter" phx-change="filter" class="flex gap-2">
+          <.form
+            for={%{}}
+            id="opportunities-filter"
+            phx-change="filter"
+            class="flex min-w-0 flex-wrap gap-2"
+          >
             <.input
               type="select"
               name="stage"

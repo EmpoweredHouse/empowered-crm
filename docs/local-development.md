@@ -134,3 +134,21 @@ role grants and mail delivery must be checked with EHOS before shipping changes 
   trust restriction. Relaxing that restriction in the application or its dependency copy was rejected.
 - Development ports differ from deployment ports to allow the CRM and EHOS to run together.
   `ehos.yaml` and production endpoint configuration remain the deployment contract.
+
+## Directory golden screenshots
+
+The [design in the product vision](../VISION.md#what-it-will-not-do) is the visual reference.
+The [directory browser check](../integration/directory_browser_test.exs) also supports two
+golden screenshots of the same synthetic companies. The desktop view opens the first
+company and the phone view shows the list. Only the displayed dates are normalized.
+
+Build assets first. Use Playwright 1.58.2 with its Chromium on macOS, with Playwright
+resolvable by Node. PNG comparisons require the same font rendering and browser build.
+
+```sh
+CRM_GOLDENS=check mise exec -- mix test integration/directory_browser_test.exs
+```
+
+This mode runs only the screenshots. Run without the variable for the interaction checks.
+For an intentional design change, use `CRM_GOLDENS=update` and review both images in
+[integration/goldens](../integration/goldens) against the canvas before committing.

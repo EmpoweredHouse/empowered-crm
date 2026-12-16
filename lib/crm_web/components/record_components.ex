@@ -223,11 +223,14 @@ defmodule CrmWeb.RecordComponents do
     <div class="flex flex-1 flex-wrap items-stretch">
       <aside
         aria-label="Fields"
-        class="flex min-w-0 flex-[1_1_380px] flex-col gap-5 border-b border-line-faint px-4 py-6 md:max-w-[400px] md:border-r md:border-b-0"
+        class="flex min-w-0 flex-[1_1_340px] flex-col gap-5 border-b border-line-faint px-4 py-6 md:max-w-[400px] md:border-r md:border-b-0"
       >
         <div class="flex flex-col items-start gap-2.5 px-2">
           <.initial label={@name} shape={@shape} size={:lg} />
-          <p id="record-title" class="text-[24px] font-medium leading-tight tracking-[-.01em]">
+          <p
+            id="record-title"
+            class="max-w-full text-[24px] font-medium leading-tight break-words tracking-[-.01em]"
+          >
             {@name}
           </p>
           <span :if={@deleted} id="record-in-trash" class="badge badge-error">In the trash</span>
@@ -304,9 +307,9 @@ defmodule CrmWeb.RecordComponents do
     <aside
       id={@id}
       aria-label={@label}
-      class="flex-[1_1_360px] overflow-hidden rounded-[8px] border border-line-soft bg-surface-3 md:max-w-[440px]"
+      class="min-w-0 flex-[1_1_400px] overflow-hidden border-l border-line-soft bg-surface-3 md:max-w-[440px]"
     >
-      <header class="flex items-center gap-2.5 border-b border-line-faint bg-surface-2 px-5 py-3.5">
+      <header class="flex items-center gap-2.5 border-b border-line-faint px-5 py-3">
         <.initial label={@name} shape={@shape} />
         <h2 class="min-w-0 flex-1 truncate text-[16px] font-medium">{@name}</h2>
         <span :if={@deleted} id="preview-in-trash" class="badge badge-error">In the trash</span>

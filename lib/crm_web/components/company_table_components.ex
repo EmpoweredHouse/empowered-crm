@@ -15,8 +15,8 @@ defmodule CrmWeb.CompanyTableComponents do
       )
 
     ~H"""
-    <section class="@container space-y-2" aria-label="Companies table">
-      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+    <section class="@container" aria-label="Companies table">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line-faint px-4 py-2 text-xs md:px-6">
         <form id="company-group" phx-change="company-group" phx-auto-recover="ignore">
           <label class="flex items-center gap-2 font-medium">
             Group by
@@ -49,7 +49,7 @@ defmodule CrmWeb.CompanyTableComponents do
         role="region"
         aria-label="Company columns"
         tabindex="0"
-        class="overflow-x-auto rounded-lg border border-line-soft bg-surface-3 focus-visible:outline-2"
+        class="overflow-x-auto border-b border-line-soft bg-surface-3 focus-visible:outline-2"
       >
         <table class="w-full border-separate border-spacing-0 text-left text-[13px]">
           <thead class="bg-surface-2 text-xs text-fg-secondary">
@@ -91,7 +91,7 @@ defmodule CrmWeb.CompanyTableComponents do
                   id={"sort-#{col.sort}"}
                   phx-click={@sorting.event}
                   phx-value-column={col.sort}
-                  class="inline-flex h-10 items-center gap-1 hover:text-fg"
+                  class="inline-flex h-9 items-center gap-1 hover:text-fg"
                 >
                   {col.label}
                   <.icon
@@ -146,7 +146,7 @@ defmodule CrmWeb.CompanyTableComponents do
                   :for={col <- @col}
                   phx-click={@row_click.(row)}
                   class={[
-                    "h-11 min-w-24 max-w-80 cursor-pointer border-l px-3 py-1 [overflow-wrap:break-word] empty:after:content-['—']",
+                    "h-10 min-w-24 max-w-80 cursor-pointer border-l px-3 py-1 [overflow-wrap:break-word] empty:after:content-['—']",
                     col[:num] && "text-right whitespace-nowrap tabular-nums"
                   ]}
                 >
@@ -176,7 +176,7 @@ defmodule CrmWeb.CompanyTableComponents do
       phx-click="company-select"
       phx-value-generation={@selection.generation}
       phx-value-id={@value}
-      class="grid size-10 cursor-pointer place-items-center rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2"
+      class="grid h-9 w-10 cursor-pointer place-items-center rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2"
     >
       <span class={[
         "grid size-4 place-items-center rounded border border-line-strong",
@@ -270,7 +270,7 @@ defmodule CrmWeb.CompanyTableComponents do
       id={@id}
       class={[
         "space-y-1 text-xs leading-5 text-fg-secondary tabular-nums",
-        @id && "rounded-lg border border-line-soft bg-surface-2 px-3 py-2"
+        @id && "border-b border-line-soft bg-surface-2 px-4 py-2 md:px-6"
       ]}
     >
       <p class="font-medium text-fg">

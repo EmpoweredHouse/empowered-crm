@@ -66,7 +66,7 @@ export default {
       }
     })
     this.supersede = event => {
-      if (event.target.closest("[phx-hook=Directory], [phx-click^='directory:']")) {
+      if (event.target.closest("[phx-hook=Directory], [phx-change='directory:search'], [phx-click^='directory:']")) {
         this.binding = this.queued = undefined
       }
     }
@@ -140,7 +140,7 @@ export default {
     const active = document.activeElement
     // LiveView restores history scroll on its first animation frame.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (active.closest("[phx-hook=Directory]") || this.patch || this.binding || !this.el.isConnected || selected !== this.selected || focus !== this.focus ||
+      if (active.closest("[phx-hook=Directory], [phx-change='directory:search']") || this.patch || this.binding || !this.el.isConnected || selected !== this.selected || focus !== this.focus ||
           (document.activeElement !== active && document.activeElement !== document.body)) return
       if (selected) {
         if (!active.isConnected || !active.matches("#directory-next, #directory-previous, #preview-navigation")) {

@@ -44,16 +44,18 @@ export default {
       }
       opener = null
     }
-    trigger.addEventListener("click", event => {
+    const open = event => {
       if (dialog.open) return
-      opener = event.detail ? trigger : document.activeElement
+      opener = event.detail ? event.currentTarget : document.activeElement
       // LiveView suppresses phx-click on a locked trigger. Send all three
       // lifecycle events through this hook and never reuse an old revision.
       hide()
       this.pushEvent("palette:open", {revision: ++revision})
       dialog.showModal()
       input.focus()
-    }, options)
+    }
+    trigger.addEventListener("click", open, options)
+    document.getElementById("workspace-search")?.addEventListener("click", open, options)
     dialog.addEventListener("cancel", event => {
       event.preventDefault()
       dismiss()

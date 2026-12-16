@@ -107,7 +107,7 @@ defmodule CrmWeb.Layouts do
 
   def crm(assigns) do
     ~H"""
-    <div class="flex min-h-[calc(100vh-3rem)] flex-col bg-canvas text-fg md:flex-row">
+    <div class="crm-workspace flex min-h-dvh flex-col bg-canvas text-[13px] text-fg md:grid md:grid-cols-[240px_minmax(0,1fr)] md:grid-rows-[1fr_auto]">
       <button
         type="button"
         id="nav-open"
@@ -121,7 +121,7 @@ defmodule CrmWeb.Layouts do
         id="crm-nav"
         phx-hook=".WorkspaceDrawer"
         aria-label="Workspace"
-        class="hidden shrink-0 flex-col gap-3 border-r border-line-faint bg-surface-1 px-2.5 py-3 peer-aria-expanded:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-72 max-md:max-w-full max-md:overflow-y-auto max-md:shadow-xl md:flex md:w-60 md:gap-4"
+        class="hidden shrink-0 flex-col gap-3 border-r border-line-faint bg-surface-1 px-2.5 py-3 peer-aria-expanded:flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-72 max-md:max-w-full max-md:overflow-y-auto max-md:shadow-xl md:flex md:w-60 md:gap-3.5"
       >
         <div class="flex items-center justify-between">
           <button
@@ -135,7 +135,7 @@ defmodule CrmWeb.Layouts do
           <.link
             id="home"
             href={~p"/"}
-            class="flex h-10 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
+            class="flex h-11 items-center gap-2.5 rounded-md px-2 text-[14px] font-medium text-fg"
           >
             <svg class="size-[22px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <rect
@@ -150,9 +150,20 @@ defmodule CrmWeb.Layouts do
               />
               <rect x="9" y="9" width="6" height="6" class="fill-accent-ink" />
             </svg>
-            Crm
+            CRM
           </.link>
         </div>
+
+        <button
+          type="button"
+          id="workspace-search"
+          aria-haspopup="dialog"
+          aria-controls="search-palette"
+          class="hidden h-8 items-center gap-2.5 rounded-md px-2 text-fg-secondary hover:bg-surface-2 hover:text-fg md:flex"
+        >
+          <.icon name="hero-magnifying-glass" class="size-4" /> Search
+          <kbd aria-hidden="true" class="ml-auto font-mono text-[11px] text-fg-tertiary">⌘ K</kbd>
+        </button>
 
         <div :if={@favorites != []} id="favorites" class="flex flex-col gap-0.5">
           <p class="px-2 pt-3 pb-1 text-[12px] font-medium text-fg-tertiary">
@@ -180,6 +191,9 @@ defmodule CrmWeb.Layouts do
           aria-label="Workspace destinations"
           class="flex flex-1 flex-col gap-0.5"
         >
+          <li aria-hidden="true" class="px-2 pt-3 pb-1 text-xs font-medium text-fg-tertiary">
+            Workspace
+          </li>
           <li
             :for={link <- @navigation.links}
             class={link.key == :settings && "mt-auto border-t border-line-faint pt-2.5"}
@@ -195,7 +209,10 @@ defmodule CrmWeb.Layouts do
             </.nav_link>
           </li>
         </ul>
-        <div class="mt-auto px-2 md:py-2"><.theme_toggle /></div>
+        <div class="mt-auto flex items-center justify-between gap-2 px-2 md:py-2">
+          <.theme_toggle />
+          <button type="submit" form="sign-out" class="btn btn-ghost btn-sm">Sign out</button>
+        </div>
       </nav>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".WorkspaceDrawer">
@@ -263,7 +280,7 @@ defmodule CrmWeb.Layouts do
           <header
             :for={title <- @title}
             id="page-header"
-            class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6"
+            class="flex flex-wrap items-center gap-3 border-b border-line-faint bg-surface-1 px-4 py-3 md:px-6 max-sm:has-[input[type=search]]:[&_.btn-accent]:ml-auto"
           >
             <.icon :if={title[:icon]} name={title.icon} class="size-4 shrink-0" />
             <nav :if={title[:back]} aria-label="Breadcrumb" class="flex min-w-0 items-center gap-2">
@@ -285,7 +302,9 @@ defmodule CrmWeb.Layouts do
             <span :if={title[:count]} id="page-count" class="tabular-nums text-fg-tertiary">
               {title.count}
             </span>
-            <div class="ml-auto flex flex-wrap items-center gap-2">{render_slot(@actions)}</div>
+            <div class="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-sm:has-[input[type=search]]:contents">
+              {render_slot(@actions)}
+            </div>
           </header>
           <div
             :if={@toolbar != []}
@@ -299,8 +318,8 @@ defmodule CrmWeb.Layouts do
           <div :if={@flush} class="flex flex-1 flex-col">{render_slot(@inner_block)}</div>
         </main>
         <CrmWeb.PaletteComponents.palette state={@palette} />
-        <.keybar navigation={@navigation} title={@title} />
       </div>
+      <.keybar navigation={@navigation} title={@title} />
     </div>
 
     <.flash_group flash={@flash} />
@@ -317,7 +336,7 @@ defmodule CrmWeb.Layouts do
       phx-hook="ShortcutHelp"
       phx-update="ignore"
       data-targets={Jason.encode!(hint_targets(@title, @navigation))}
-      class="sticky bottom-0 z-10 flex min-h-12 shrink-0 items-center gap-3 border-t border-line-faint bg-surface-1 px-3 text-xs text-fg-secondary sm:gap-3 md:px-6 lg:gap-6"
+      class="sticky bottom-0 z-10 col-span-full flex min-h-12 shrink-0 items-center gap-x-3 md:flex-wrap gap-y-1 border-t border-line-soft bg-surface-1 px-3 text-xs text-fg-secondary md:min-h-9 md:gap-x-4 md:px-4 md:py-1"
     >
       <span class="hidden items-center gap-2 lg:flex">
         <.key>Tab</.key>
@@ -334,7 +353,7 @@ defmodule CrmWeb.Layouts do
         aria-haspopup="dialog"
         aria-controls="search-palette"
         aria-keyshortcuts="Control+k Meta+k"
-        class="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
+        class="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 font-medium md:min-h-7 md:px-1.5 hover:bg-surface-2 hover:text-fg"
       >
         <.icon name="hero-magnifying-glass" class="size-4" /> Search
         <span data-search-hint hidden class="max-sm:hidden"><.key>/</.key></span>
@@ -345,7 +364,7 @@ defmodule CrmWeb.Layouts do
         aria-haspopup="dialog"
         aria-controls="shortcut-help"
         aria-keyshortcuts="?"
-        class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 font-medium hover:bg-surface-2 hover:text-fg"
+        class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 font-medium md:min-h-7 md:px-1.5 hover:bg-surface-2 hover:text-fg"
       >
         <span data-help-key><.key>?</.key></span> Help
       </button>
@@ -429,7 +448,7 @@ defmodule CrmWeb.Layouts do
 
   defp key(assigns) do
     ~H"""
-    <kbd class="shrink-0 rounded border border-line-soft bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg">
+    <kbd class="h-5 min-w-5 shrink-0 rounded border border-line-strong bg-surface-3 px-1 text-center font-mono text-[11px] leading-[18px] text-fg-tertiary">
       {render_slot(@inner_block)}
     </kbd>
     """
@@ -491,7 +510,10 @@ defmodule CrmWeb.Layouts do
       ]}
     >
       <.icon name={@icon} class="size-4 shrink-0" />
-      {render_slot(@inner_block)}
+      <span data-destination>{render_slot(@inner_block)}</span>
+      <kbd :if={@shortcut} aria-hidden="true" class="ml-auto font-mono text-[11px] text-fg-tertiary">
+        G {String.upcase(@shortcut)}
+      </kbd>
     </.link>
     """
   end
