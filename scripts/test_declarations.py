@@ -565,7 +565,7 @@ class DeclarationTest(unittest.TestCase):
                              protectedDiff=manifest["protectedDiff"])
             proof = dict(manifest=manifest, review=review, playtest=play, authorized=True,
                          checks=dict.fromkeys(d.TOOLING_CHECKS, 0))
-            if issue == "GRO-274":
+            if issue in ("GRO-274", "GRO-275"):
                 proof["checks"].update(locked=0, audit=0)
             external = Path(folder, issue + ".json")
             external.write_text(json.dumps(proof))
@@ -636,10 +636,25 @@ class DeclarationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside verified"):
                 d.integrated(records, snapshot())
 
-    def dependency_history(self):
+    def ordinary_revision(self, records, issue):
+        from prove_declaration import snapshot
+
+        base = d.git("rev-parse", "HEAD")
+        domain = Path("lib/crm/domain.ex")
+        domain.parent.mkdir(parents=True, exist_ok=True)
+        domain.write_text(issue)
+        revision = snapshot()
+        records.append(dict(flow="issue", issue=issue, events=[
+            dict(stage="impact", base=base), dict(stage="contract_review", outcome="pass", sha=revision),
+            dict(stage="build", contractBase=revision, sha=revision), dict(stage="handoff", sha=revision)]))
+        return revision
+
+    def dependency_history(self, ordinary=False):
         from unittest.mock import patch
 
         records, base, _, _, transition, declaration = self.signed_history()
+        if ordinary:
+            base = self.ordinary_revision(records, "GRO-83")
         self.enterContext(patch.object(d, "DEPENDENCY_BASE", base))
         self.enterContext(patch.object(d, "DEPENDENCY_TREE", d.git("rev-parse", base + "^{tree}")))
         Path("payload").write_text("GRO-274")
@@ -647,6 +662,7 @@ class DeclarationTest(unittest.TestCase):
         Path("payload").unlink()
         pins = {path: (d.git("rev-parse", base + ":" + path), target) for path in d.DEPENDENCY_BLOBS}
         self.enterContext(patch.object(d, "DEPENDENCY_BLOBS", pins))
+        self.transition = transition
         record, proof = transition("GRO-274", d.DEPENDENCY)
         return records, record, proof, declaration
 
@@ -712,9 +728,49 @@ class DeclarationTest(unittest.TestCase):
             d.git("reset", "--hard", head)
 
     def test_dependency_manifest_binds_lock_inventory_and_independent_results(self):
+        _, record, external, _ = self.dependency_history()
+        self.assertEqual(set(d.DEPENDENCY_BLOBS), {
+            "mix.lock", "scripts/prove_declaration.py", "lib/crm_web/components/layouts.ex"})
+        self.assertEqual(len(d.DEPENDENCY), 6)
+        self.check_manifest(record, external, d.DEPENDENCY_BASE, "DEPENDENCY_TREE", d.DEPENDENCY_BLOBS)
+
+    def postgrex_history(self):
+        from unittest.mock import patch
+        from prove_declaration import snapshot
+
+        earlier, repair, _, declaration = self.dependency_history(ordinary=True)
+        start = self.ordinary_revision(earlier, "GRO-84")
+        Path(d.FIXTURE).write_text("between repairs")
+        base = snapshot()
+        self.enterContext(patch.object(d, "POSTGREX_BASE", base))
+        self.enterContext(patch.object(d, "POSTGREX_TREE", d.git("rev-parse", base + "^{tree}")))
+        Path("payload").write_text("GRO-275")
+        target = d.git("hash-object", "payload")
+        Path("payload").unlink()
+        pins = {"mix.lock": (d.git("rev-parse", base + ":mix.lock"), target)}
+        self.enterContext(patch.object(d, "POSTGREX_BLOBS", pins))
+        update, external = self.transition("GRO-275", d.POSTGREX)
+        return [update, declaration("GRO-81", start, base), repair, *earlier], external, declaration
+
+    def test_postgrex_manifest(self):
+        records, external, _ = self.postgrex_history()
+        self.assertEqual(d.POSTGREX, dict.fromkeys(("mix.lock", "scripts/declarations.py",
+                         "scripts/test_declarations.py", "docs/milestone-dispatch/declarations.md"), "M"))
+        self.check_manifest(records[0], external, d.POSTGREX_BASE, "POSTGREX_TREE", d.POSTGREX_BLOBS)
+
+    def check_manifest(self, record, external, base, tree_name, pins):
+        import os
         from unittest.mock import patch
 
-        _, record, external, _ = self.dependency_history()
+        key = record["issue"].replace("-", "_") + "_MANIFEST"
+        local = Path("local.json").absolute()
+        local.write_bytes(external.read_bytes())
+        with patch.dict(os.environ, {key: str(local)}), self.assertRaises(ValueError):
+            d.normal_revision(record)
+        local.unlink()
+        for field in ("flow", "milestone"):
+            with self.assertRaises(ValueError):
+                d.normal_revision({**record, field: "other"})
         proof = json.loads(external.read_text())
         d.normal_revision(record)
         handoff = copy.deepcopy(record)
@@ -726,7 +782,9 @@ class DeclarationTest(unittest.TestCase):
         external.unlink()
         with self.assertRaises(ValueError):
             d.normal_revision(record)
-        for invalid in (json.loads((external.parent / "GRO-268.json").read_text()),
+        for invalid in ({**proof, "authorized": False}, {**proof, "checks": {**proof["checks"], "extra": 0}},
+                        {**proof, "review": proof["playtest"]},
+                        json.loads((external.parent / "GRO-268.json").read_text()),
                         {**proof, "authorized": 1}, {**proof, "manifest": {**proof["manifest"], "diff": ""}},
                         {**proof, "checks": dict.fromkeys(d.TOOLING_CHECKS, 0)}):
             external.write_text(json.dumps(invalid))
@@ -738,7 +796,8 @@ class DeclarationTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     d.normal_revision(record)
         for index, key, value in ((3, "session", "builder"), (4, "session", "review"),
-                                  (3, "manifest", "other"), (4, "protectedDiff", ""), (3, "fixtureReview", "")):
+                                  (3, "sha", base), (4, "outcome", "fail"), (3, "manifest", "other"),
+                                  (4, "protectedDiff", ""), (3, "fixtureReview", "")):
             bad = copy.deepcopy(record)
             event = bad["events"][index]
             event[key] = value
@@ -751,7 +810,7 @@ class DeclarationTest(unittest.TestCase):
             bad["events"][index][key] = value
             with self.assertRaises(ValueError):
                 d.tooling_manifest(bad)
-        with patch.object(d, "DEPENDENCY_TREE", "wrong"):
+        with patch.object(d, tree_name, "wrong"):
             with self.assertRaises(ValueError):
                 d.tooling_manifest(record)
         retry = copy.deepcopy(record)
@@ -759,7 +818,6 @@ class DeclarationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             d.tooling_manifest(retry)
 
-        base = d.DEPENDENCY_BASE
         child = d.git("rev-parse", "HEAD")
 
         def reject(*parents):
@@ -773,16 +831,13 @@ class DeclarationTest(unittest.TestCase):
 
         reject("-p", child)
         reject("-p", base, "-p", child)
-        self.assertEqual(set(d.DEPENDENCY_BLOBS), {
-            "mix.lock", "scripts/prove_declaration.py", "lib/crm_web/components/layouts.ex"})
-        self.assertEqual(len(d.DEPENDENCY), 6)
-        for path in d.DEPENDENCY_BLOBS:
-            Path(path).write_text("GRO-274 with unrelated edit")
+        for path in pins:
+            Path(path).write_text(record["issue"] + " with unrelated edit")
             d.git("add", path)
             reject("-p", base)
             d.git("restore", "--source", base, "--staged", "--", path)
             reject("-p", base)
-        for value in ("other version", "other checksum", "GRO-274\nsecond package", "GRO-274 "):
+        for value in ("other version", "other checksum", record["issue"] + "\nsecond package", record["issue"] + " "):
             Path("mix.lock").write_text(value)
             d.git("add", "mix.lock")
             reject("-p", base)
@@ -800,6 +855,12 @@ class DeclarationTest(unittest.TestCase):
         d.git("add", "extra")
         reject("-p", base)
 
+        d.git("rm", "-q", "mix.lock")
+        reject("-p", base)
+        d.git("restore", "--source", base, "--staged", "--", *(
+            path for path in proof["manifest"]["allowlist"] if path != "mix.lock"))
+        reject("-p", base)
+
     def test_reverted_lock_drift_in_an_ordinary_gap(self):
         from prove_declaration import snapshot
 
@@ -811,18 +872,28 @@ class DeclarationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lock"):
             d.integrated(records, snapshot())
 
-    def historical_workspace(self):
+    def historical_workspace(self, second=False, current=False):
         import os
 
-        root = Path.cwd().parent / "old"
-        source = root / "deps/phoenix_live_view/mix.exs"
-        app = root / "_build/dev/lib/phoenix_live_view/ebin/phoenix_live_view.app"
-        source.parent.mkdir(parents=True)
-        app.parent.mkdir(parents=True)
-        source.write_text('@version "1.2.16"')
-        app.write_text('{vsn,"1.2.16"}')
-        (root / "mix.lock").write_text("old")
-        os.environ["GRO_274_HISTORICAL_ROOT"] = str(root)
+        root = Path.cwd().parent / ("middle" if second else "old")
+        if current:
+            root = Path.cwd()
+            Path(".git/info/exclude").write_text("/deps/\n/_build/\n")
+            os.environ["MIX_DEPS_PATH"] = str(root / "deps")
+        else:
+            root.mkdir()
+        for name, version in (("phoenix_live_view", "1.2.17" if second or current else "1.2.16"),
+                              ("postgrex", "0.23.1" if current else "0.22.4")):
+            source = root / "deps" / name / "mix.exs"
+            app = root / "_build/dev/lib" / name / "ebin" / (name + ".app")
+            source.parent.mkdir(parents=True)
+            app.parent.mkdir(parents=True)
+            source.write_text(f'@version "{version}"')
+            app.write_text(f'{{application,{name},[{{vsn,"{version}"}}]}}.')
+        if current:
+            return root
+        (root / "mix.lock").write_text("GRO-274" if second else "old")
+        os.environ["GRO_275_HISTORICAL_ROOT" if second else "GRO_274_HISTORICAL_ROOT"] = str(root)
         return root
 
     def test_historical_root_must_match_the_old_lock_sources_and_build(self):
@@ -848,3 +919,93 @@ class DeclarationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.historical_root(current)
             file.write_text(original)
+
+    def test_postgrex_chain_and_intervals(self):
+        import os
+        from unittest.mock import patch
+        from prove_declaration import snapshot
+
+        records, _, declaration = self.postgrex_history()
+        update, between, repair = records[:3]
+        child = d.git("rev-parse", "HEAD")
+        old, middle = self.historical_workspace(), self.historical_workspace(True)
+        self.historical_workspace(current=True)
+        compile_model = self.enterContext(patch.object(d, "isolated", return_value="model"))
+        execute = self.enterContext(patch.object(d, "executable"))
+        review = self.enterContext(patch.object(d, "reviewed", return_value="model"))
+        d.integrated(records, child)
+        self.assertEqual([call.kwargs["historical"] for call in review.call_args_list], [old] * 3 + [middle])
+        execute.assert_called_once_with([r for r in records if d.opted_in(r)], committed=True, expected="model")
+        execute.reset_mock()
+        for missing in (update, repair, records[4], records[6]):
+            with self.assertRaises(ValueError):
+                d.integrated([r for r in records if r != missing], child)
+            with self.assertRaises(ValueError):
+                d.integrated(records + [missing], child)
+        for stage in ("decision", "specify"):
+            invalid = copy.deepcopy(update)
+            invalid["events"].append(dict(stage=stage, mode="declaration", sha=child))
+            with self.assertRaises(ValueError):
+                d.integrated([invalid, *records[1:]], child)
+        for root in ("", str(old), "middle", str(Path.cwd())):
+            with patch.dict(os.environ, GRO_275_HISTORICAL_ROOT=root), self.assertRaises(ValueError):
+                d.integrated(records, child)
+        with patch.dict(os.environ, MIX_DEPS_PATH=str(middle / "deps")), self.assertRaises(ValueError):
+            d.integrated(records, child)
+        with patch.dict(os.environ, GRO_274_HISTORICAL_ROOT=str(middle),
+                        GRO_275_HISTORICAL_ROOT=str(old)), self.assertRaises(ValueError):
+            d.integrated(records, child)
+        for name in ("postgrex", "phoenix_live_view"):
+            for path in (middle / "deps" / name / "mix.exs",
+                         middle / "_build/dev/lib" / name / "ebin" / (name + ".app")):
+                saved = path.read_text()
+                path.write_text("stale")
+                with self.assertRaises(ValueError):
+                    d.historical_root(Path("deps").resolve(), "GRO-275")
+                path.unlink()
+                path.symlink_to(old / path.relative_to(middle))
+                with self.assertRaises(ValueError):
+                    d.historical_root(Path("deps").resolve(), "GRO-275")
+                path.unlink()
+                path.write_text(saved)
+        with self.assertRaises(ValueError):
+            d.check_interval(d.DEPENDENCY_BASE, between["events"][0]["base"], d.POSTGREX_BASE,
+                             d.DEPENDENCY_BLOBS["mix.lock"][0])
+        with self.assertRaises(ValueError):
+            d.check_interval(child, child, child, d.POSTGREX_BLOBS["mix.lock"][0])
+        with self.assertRaises(ValueError):
+            d.replay_revisions([update, repair], {}, d.DEPENDENCY_BASE, child, repair, update)
+        for tree, first, second in (("HEAD^{tree}", child, d.POSTGREX_BASE),
+                                    (d.POSTGREX_BASE + "^{tree}", d.POSTGREX_BASE, child)):
+            wrong = d.git("commit-tree", tree, "-p", first, "-p", second, "-m", "wrong")
+            with self.assertRaises(ValueError):
+                d.dependency_integration(child, wrong)
+        execute.assert_not_called()
+        merge = d.git("commit-tree", "HEAD^{tree}", "-p", d.POSTGREX_BASE, "-p", child, "-m", "land")
+        d.git("reset", "--hard", merge)
+        Path(d.LAYOUT).write_text("UI")
+        Path(d.FIXTURE).write_text("after")
+        head = snapshot()
+        d.integrated([declaration("GRO-82", merge, head), *records], head)
+        self.assertIsNone(review.call_args.kwargs["historical"])
+        execute.assert_called_once()
+        last = [declaration("GRO-82", merge, head), *records]
+        end = self.ordinary_revision(last, "GRO-85")
+        compile_model.reset_mock()
+        d.integrated(last, end)
+        self.assertEqual([call.kwargs["historical"] for call in compile_model.call_args_list],
+                         [old, middle, None])
+
+    def test_reverted_edits_in_each_dependency_interval(self):
+        records, _, _ = self.postgrex_history()
+        child = d.git("rev-parse", "HEAD")
+        for start, path in ((d.DEPENDENCY_BASE, "mix.lock"), (records[2]["events"][-1]["sha"], "scripts/factory.py"),
+                            (child, "mix.lock")):
+            d.git("read-tree", start)
+            d.git("update-index", "--chmod=+x", path)
+            drift = d.git("commit-tree", d.git("write-tree"), "-p", start, "-m", "mode")
+            restored = d.git("commit-tree", start + "^{tree}", "-p", drift, "-m", "restore")
+            side = d.git("commit-tree", start + "^{tree}", "-p", start, "-p", restored, "-m", "side")
+            for end in (restored, side):
+                with self.assertRaises(ValueError):
+                    d.frozen_paths(start, end, [path])
