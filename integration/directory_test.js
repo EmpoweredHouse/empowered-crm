@@ -3,6 +3,25 @@ const {chromium} = require("playwright")
 const assert = require("node:assert/strict")
 const base = "http://localhost:" + process.argv[2]
 
+// Chromium can round antialiased edges up or down by one channel value.
+async function matchesGolden(page, expected, actual) {
+  if (expected.equals(actual)) return true
+  return page.evaluate(async images => {
+    const [a, b] = await Promise.all(images.map(async data => {
+      const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+      return createImageBitmap(new Blob([bytes], {type: "image/png"}))
+    }))
+    if (a.width !== b.width || a.height !== b.height) return false
+    const pixels = image => {
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")
+      context.drawImage(image, 0, 0)
+      return context.getImageData(0, 0, image.width, image.height).data
+    }
+    const left = pixels(a), right = pixels(b)
+    return left.every((value, i) => Math.abs(value - right[i]) <= 1)
+  }, [expected.toString("base64"), actual.toString("base64")])
+}
+
 async function run(browser) {
   const page = await browser.newPage()
   const errors = []
@@ -35,7 +54,7 @@ async function run(browser) {
       const png = await page.screenshot({animations: "disabled"})
       const file = __dirname + "/goldens/companies-" + width + ".png"
       if (process.env.CRM_GOLDENS === "update") fs.writeFileSync(file, png)
-      else if (!fs.readFileSync(file).equals(png)) {
+      else if (!await matchesGolden(page, fs.readFileSync(file), png)) {
         const actual = require("node:path").join(require("node:os").tmpdir(), "companies-" + width + ".png")
         fs.writeFileSync(actual, png)
         assert.fail("Directory differs from " + file + ". Inspect " + actual)

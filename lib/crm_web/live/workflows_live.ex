@@ -54,6 +54,7 @@ defmodule CrmWeb.WorkflowsLive do
       <.table
         :if={@workflows != []}
         id="workflows"
+        container_class="-mx-4 first:-mt-4 border-b border-line-faint md:-mx-6 md:first:-mt-6 [&_td]:h-[52px] [&_td]:border-r-0 [&_th]:border-r-0"
         rows={@workflows}
         row_id={&"workflow-#{&1.workflow_id}"}
       >

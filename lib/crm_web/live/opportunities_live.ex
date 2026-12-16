@@ -332,6 +332,10 @@ defmodule CrmWeb.OpportunitiesLive do
         {if(@trash, do: "Opportunities in the trash", else: "Opportunities")}
       </:title>
       <:actions>
+        <.view_switch label="View">
+          <:option path={~p"/opportunities"} on>Table</:option>
+          <:option id="to-board" path={~p"/opportunities/board"}>By stage</:option>
+        </.view_switch>
         <.button
           :if={!@trash && @navigation.can_create?}
           id="add-opportunity"
@@ -370,12 +374,6 @@ defmodule CrmWeb.OpportunitiesLive do
               class="select select-sm h-9"
             />
           </.form>
-          <:trailing>
-            <.view_switch label="View">
-              <:option path={~p"/opportunities"} on>Table</:option>
-              <:option id="to-board" path={~p"/opportunities/board"}>By stage</:option>
-            </.view_switch>
-          </:trailing>
         </.toolbar>
       </:toolbar>
 

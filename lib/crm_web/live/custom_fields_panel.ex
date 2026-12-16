@@ -101,15 +101,19 @@ defmodule CrmWeb.CustomFieldsPanel do
     assigns = assign(assigns, s: s, f: f, edit: edit)
 
     ~H"""
-    <section class="mx-auto w-full max-w-5xl min-w-0 px-4 py-6 md:px-8" id="custom-fields">
-      <.link
-        :if={@state && Crm.Metrics.admin?(@state.actor)}
-        href="/settings/accounts?section=metrics"
-        class="btn btn-sm"
-      >Organization metrics</.link>
-      <h1 class="text-xl font-semibold">Custom fields</h1>
-      <p class="mt-1 text-sm text-fg-secondary">
-        Settings / Workspace · Definitions only. Record values are unavailable.
+    <section id="custom-fields">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-[22px] font-medium">Custom fields</h1>
+        <button
+          :if={@s && @s.read && @s.define}
+          class="btn btn-accent"
+          phx-click="filter"
+          phx-value-kind={@s.kind}
+          phx-target={@myself}
+        ><.icon name="hero-plus" class="size-4" /> New field</button>
+      </header>
+      <p class="mt-1 text-fg-secondary">
+        Manage field definitions. Record values are unavailable here.
       </p>
       <p :if={!@s || !@s.read} class="mt-6" role="status">
         Field administration and separate field and record read grants are required.
@@ -133,19 +137,12 @@ defmodule CrmWeb.CustomFieldsPanel do
             {title(k)}
           </option></select></label>
         </form>
-        <div class="mt-5 grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
-          <div class="flex min-w-0 flex-col gap-2">
-            <button
-              :if={@s.define}
-              class="btn btn-primary"
-              phx-click="filter"
-              phx-value-kind={@s.kind}
-              phx-target={@myself}
-            >New field</button>
-            <p :if={@s.rows == []} class="text-sm text-fg-secondary">No {@s.status} fields.</p>
+        <div class="mt-5 grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
+          <div class="flex min-w-0 flex-col divide-y divide-line-faint overflow-hidden rounded-lg border border-line-soft bg-surface-3">
+            <p :if={@s.rows == []} class="p-4 text-fg-secondary">No {@s.status} fields.</p>
             <button
               :for={row <- @s.rows}
-              class="rounded-lg border border-line-soft p-3 text-left break-all hover:bg-surface-3 aria-pressed:bg-surface-3"
+              class="p-3 text-left font-medium break-words hover:bg-surface-2 aria-pressed:bg-surface-1"
               phx-click="select"
               phx-target={@myself}
               phx-value-id={row.field_id}
@@ -171,7 +168,7 @@ defmodule CrmWeb.CustomFieldsPanel do
               phx-value-cursor={List.last(@s.rows).field_id}
             >Next page</button>
           </div>
-          <div class="min-w-0 space-y-4">
+          <div class="min-w-0 space-y-4 rounded-lg border border-line-soft bg-surface-3 p-4">
             <p :if={@message} role="status" class="rounded-lg bg-surface-3 p-3">{@message}</p>
             <div :if={@f} class="flex flex-wrap items-center gap-2">
               <strong>Version {@f.version} of {@s.current.version} · {title(@f.status)}</strong>
@@ -201,7 +198,7 @@ defmodule CrmWeb.CustomFieldsPanel do
               phx-target={@myself}
             >
               <input type="hidden" name="submission" value={@s.key} />
-              <fieldset disabled={!@edit} class="grid gap-4 text-sm">
+              <fieldset disabled={!@edit} class="grid min-w-0 gap-4">
                 <label>Name<input
                   class="input w-full"
                   name="field[name]"
@@ -256,7 +253,7 @@ defmodule CrmWeb.CustomFieldsPanel do
                 >{@draft["choices"] || choices(@constraints)}</textarea></label>
                 <label>Help text<textarea class="textarea w-full" name="field[description]">{@draft["description"] || (@f && @f.description)}</textarea></label>
                 <p>Read and edit access require explicit grants.</p>
-                <button :if={@edit} class="btn btn-primary">{if @f,
+                <button :if={@edit} class="btn btn-accent">{if @f,
                   do: "Save new version",
                   else: "Define field"}</button>
               </fieldset>

@@ -143,7 +143,8 @@ golden screenshots of the same synthetic companies. The desktop view opens the f
 company and the phone view shows the list. Only the displayed dates are normalized.
 
 Build assets first. Use Playwright 1.58.2 with its Chromium on macOS, with Playwright
-resolvable by Node. PNG comparisons require the same font rendering and browser build.
+resolvable by Node. Use the same font rendering and browser build. The check tolerates one level of rounding
+per color channel and requires identical dimensions.
 
 ```sh
 CRM_GOLDENS=check mise exec -- mix test integration/directory_browser_test.exs

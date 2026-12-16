@@ -57,15 +57,19 @@ defmodule CrmWeb.ReportingPanel do
   @impl true
   def render(assigns) do
     ~H"""
-    <section class="mx-auto w-full max-w-xl p-5 sm:p-8">
-      <h1 class="text-xl font-medium">Reporting currency</h1>
-      <p :if={assigns[:message]} role="status" class="mt-4 rounded-lg border p-3">
+    <section class="w-full max-w-2xl">
+      <h1 class="text-[22px] font-medium">Reporting currency</h1>
+      <p
+        :if={assigns[:message]}
+        role="status"
+        class="mt-4 rounded-lg border border-line-soft bg-surface-3 p-3"
+      >
         {assigns[:message]}
       </p>
       <p :if={!@status} role="alert" class="mt-4">You need permission to view reporting settings.</p>
       <div :if={@status} class="mt-5 space-y-5">
         <p>Pipeline totals use this currency. Original amounts stay in the currency entered.</p>
-        <div class="rounded-lg border p-4">
+        <div class="rounded-lg border border-line-soft bg-surface-3 p-4">
           <h2 class="text-sm text-fg-secondary">Organization currency</h2>
           <strong class="text-xl">{@status.currency_code || "Not set"}</strong>
           <span class="ml-3 text-sm">Revision {@status.revision}</span>

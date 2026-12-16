@@ -371,57 +371,74 @@ defmodule CrmWeb.Layouts do
       <dialog
         id="shortcut-help"
         aria-labelledby="help-title"
-        class="m-auto max-h-[85dvh] w-[min(26rem,92vw)] overflow-y-auto rounded-xl border border-line-soft bg-surface-1 p-5 text-sm text-fg shadow-xl backdrop:bg-black/40"
+        class="mx-auto mt-[min(7dvh,56px)] max-h-[86dvh] w-[min(760px,calc(100%_-_32px))] overflow-y-auto rounded-xl border border-line-strong bg-surface-3 text-[13px] text-fg shadow-xl backdrop:bg-black/30"
       >
-        <div class="flex items-center justify-between gap-3">
-          <h2 id="help-title" class="text-base font-semibold">Keyboard shortcuts</h2>
-          <button type="button" id="help-close" autofocus class="btn btn-ghost min-h-11">Close</button>
+        <div class="flex items-center gap-2.5 border-b border-line-faint py-3.5 pr-4 pl-6">
+          <h2 id="help-title" class="flex-1 text-base font-medium">Keyboard shortcuts</h2>
+          <.key>Esc</.key>
+          <button
+            type="button"
+            id="help-close"
+            autofocus
+            aria-label="Close"
+            class="btn btn-ghost btn-square size-9"
+          >
+            <.icon name="hero-x-mark" class="size-4" />
+          </button>
         </div>
-        <p class="mt-2 text-fg-secondary">
-          After closing help, use Tab to move focus and Enter to activate a link or button.
-        </p>
-        <label class="mt-3 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
-          <input type="checkbox" id="character-shortcuts" class="checkbox checkbox-sm" checked />
-          Enable character shortcuts in this browser
-        </label>
-        <ul class="mt-2 divide-y divide-line-faint">
-          <li class="flex items-center justify-between py-3">
-            Move forward
-            <.key>Tab</.key>
-          </li>
-          <li class="flex items-center justify-between py-3">
-            Move back
-            <.key>Shift + Tab</.key>
-          </li>
-          <li class="has-[[hidden]]:hidden"><.action_hint expanded /></li>
-          <li data-character-help class="items-center justify-between py-3 [&:not([hidden])]:flex">
-            Open help outside fields
-            <.key>?</.key>
-          </li>
-          <li class="flex items-center justify-between py-3">
-            Close help
-            <.key>Esc</.key>
-          </li>
-          <li class="flex items-center justify-between gap-2 py-3">
-            Search outside fields
-            <.key>Ctrl / ⌘ K</.key>
-          </li>
-          <li data-search-hint hidden class="items-center justify-between py-3 [&:not([hidden])]:flex">
-            Search
-            <.key>/</.key>
-          </li>
-        </ul>
-        <section data-destinations hidden class="mt-3 border-t border-line-faint pt-4">
-          <h3 class="font-semibold">Go to</h3>
-          <p class="mt-1 text-fg-secondary">Outside fields and dialogs, press G then a letter.</p>
-          <ul class="mt-3 grid gap-x-4 gap-y-2 min-[370px]:grid-cols-2"></ul>
-          <template>
-            <li class="flex items-center justify-between gap-2">
-              <span></span>
-              <.key>{""}</.key>
-            </li>
-          </template>
-        </section>
+        <div class="flex flex-wrap gap-x-10 gap-y-6 px-6 pt-5 pb-6">
+          <section class="min-w-0 flex-[1_1_280px]">
+            <p class="mt-2 text-fg-secondary">
+              After closing help, use Tab to move focus and Enter to activate a link or button.
+            </p>
+            <label class="mt-3 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+              <input type="checkbox" id="character-shortcuts" class="checkbox checkbox-sm" checked />
+              Enable character shortcuts in this browser
+            </label>
+            <ul class="mt-2 divide-y divide-line-faint">
+              <li class="flex items-center justify-between py-3">
+                Move forward
+                <.key>Tab</.key>
+              </li>
+              <li class="flex items-center justify-between py-3">
+                Move back
+                <.key>Shift + Tab</.key>
+              </li>
+              <li class="has-[[hidden]]:hidden"><.action_hint expanded /></li>
+              <li data-character-help class="items-center justify-between py-3 [&:not([hidden])]:flex">
+                Open help outside fields
+                <.key>?</.key>
+              </li>
+              <li class="flex items-center justify-between py-3">
+                Close help
+                <.key>Esc</.key>
+              </li>
+              <li class="flex items-center justify-between gap-2 py-3">
+                Search outside fields
+                <.key>Ctrl / ⌘ K</.key>
+              </li>
+              <li
+                data-search-hint
+                hidden
+                class="items-center justify-between py-3 [&:not([hidden])]:flex"
+              >
+                Search
+                <.key>/</.key>
+              </li>
+            </ul>
+          </section>
+          <section data-destinations hidden class="min-w-0 flex-[1_1_240px]">
+            <h3 class="font-semibold">Go to</h3>
+            <p class="mt-1 text-fg-secondary">Outside fields and dialogs, press G then a letter.</p>
+            <ul class="mt-3 divide-y divide-line-faint [&>li]:min-h-9"></ul>
+            <template>
+              <li class="flex items-center justify-between gap-2">
+                <span></span>
+                <.key>{""}</.key>
+              </li>
+            </template>
+          </section>
+        </div>
       </dialog>
     </footer>
     """

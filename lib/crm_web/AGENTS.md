@@ -155,7 +155,9 @@ rewrites it. Write this application's own rules below it.
   with sandboxed records and a transient query failure. Set `PALETTE_SHOTS` to an existing
   private directory for synthetic screenshots.
 - **Settings keeps account and blocklist access independent.** Show only readable personal
-  destinations and omit empty groups. A cancellation or connection failure while reading accounts,
+  destinations and omit empty groups. All sections share the settings navigation.
+  The account page uses the outcome of each read. On other pages, check the corresponding
+  grant without fetching personal data. Keep the active section marked with `aria-current`. A cancellation or connection failure while reading accounts,
   sync status, credential status or the blocklist leaves the other section usable.
   Retry refreshes reads without repeating a command. **Sync now** confirms the request.
   Oban can combine it with a recent request, even when the previous job has finished.
