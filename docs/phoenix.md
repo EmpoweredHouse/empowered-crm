@@ -493,7 +493,8 @@ the link grant. A received creation receipt still supports **Retry link** direct
 
 The table and board bind each new form to its editor and a fresh submission key.
 The board keeps that key when it recovers a draft. After a lost reply, submitting
-the recovered form returns the original opportunity. Open a new form for a second deal.
+the unchanged form returns the original opportunity. A different retry keeps the
+draft and warns that the changes were not saved. Open a new form for a second deal.
 
 ## Reading a record tab
 

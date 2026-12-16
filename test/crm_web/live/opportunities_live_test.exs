@@ -35,10 +35,35 @@ defmodule CrmWeb.OpportunitiesLiveTest do
     render_change(recovered, "draft", draft)
     recovered |> form("#opportunity-form") |> render_submit()
     assert card_count(recovered) == 1
+    refute has_element?(recovered, "#opportunity-form")
 
     render_click(element(recovered, "#add-opportunity"))
     recovered |> form("#opportunity-form", opportunity: %{name: "Renewal"}) |> render_submit()
     assert card_count(recovered) == 2
+  end
+
+  test "a changed retry keeps the unsaved amount and never replaces a later form", %{conn: conn} do
+    path = "/opportunities/board"
+    draft = disconnected_form(conn, path)
+    {:ok, first, _} = live(signed_in(conn), path)
+    render_submit(first, "add", draft)
+    {:ok, view, _} = live(signed_in(conn), path)
+    render_change(view, "draft", draft)
+
+    for _ <- 1..2 do
+      view |> form("#opportunity-form", opportunity: %{amount: "15"}) |> render_submit()
+      assert render(view) =~ "Changes were not saved"
+      assert has_element?(view, "#opportunity_amount[value='15']")
+      assert has_element?(view, "#board article", "12.00 PLN")
+      assert card_count(view) == 1
+    end
+
+    render_click(element(view, "#add-opportunity"))
+    render_click(element(view, "#add-opportunity"))
+    render_change(view, "draft", draft)
+    assert has_element?(view, "#opportunity_name[value='']")
+    render_submit(view, "add", draft)
+    assert has_element?(view, "#opportunity_name[value='']")
   end
 
   defp card_count(view) do

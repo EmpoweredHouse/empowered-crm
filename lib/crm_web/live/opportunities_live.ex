@@ -160,7 +160,9 @@ defmodule CrmWeb.OpportunitiesLive do
          token when is_binary(token) <- event["editor"],
          {:ok, {^subject, key}} <-
            Phoenix.Token.decrypt(socket, @editor_salt, token, max_age: :infinity) do
-      {:ok, actor, key}
+      if socket.assigns.adding and socket.assigns.form.params["submission"] != key,
+        do: {:error, socket},
+        else: {:ok, actor, key}
     else
       {:error, reason} when reason in [:ehos_unavailable, :renewal_busy] ->
         {:error,
@@ -184,12 +186,33 @@ defmodule CrmWeb.OpportunitiesLive do
   end
 
   defp submit(socket, actor, params, key) do
-    case ContractCall.command(actor, "crm.create_opportunity", input(params, actor), key) do
+    fields = input(params, actor)
+
+    case ContractCall.command(actor, "crm.create_opportunity", fields, key) do
+      {:ok, %{duplicate: true, events: [created]} = receipt} ->
+        retry_result(socket, receipt, created, fields, params, key)
+
       {:ok, receipt} ->
         {:ok, receipt}
 
       {:error, message} ->
         {:error, socket |> put_flash(:error, message) |> assign(:form, draft_form(params, key))}
+    end
+  end
+
+  # The first receipt belongs to the form even when its recovered fields changed.
+  defp retry_result(socket, receipt, created, fields, params, key) do
+    original = Map.take(created, Map.keys(fields))
+    submitted = %{fields | stage: fields.stage || :new}
+
+    if ContractCall.encode(original) == ContractCall.encode(submitted) do
+      {:ok, receipt}
+    else
+      message =
+        "Opportunity already created. Changes were not saved. Copy them before closing this form."
+
+      {:error,
+       socket |> assign(adding: true, form: draft_form(params, key)) |> put_flash(:error, message)}
     end
   end
 
