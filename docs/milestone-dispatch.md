@@ -8,14 +8,14 @@ Local plans and T3 threads may link to Linear. Rebuild progress from Linear on r
 
 ## Dispatch one milestone
 
-“Dispatch CRM A1” selects the milestone by its unique code. A project URL alone selects
-no work. The lead coordinates the run and owns Linear updates, integration and reporting.
+Optionally use [`$discuss-milestone A1`](../.agents/skills/discuss-milestone/SKILL.md) before `$dispatch-milestone A1`.
+Use the CRM Linear project document `CRM <code> — Milestone discussion` for approved revisions.
+The lead coordinates delivery, Linear updates and reporting by unique milestone code.
 
-1. Resolve the project and milestone, read all pages of its issues, relations and relevant
-   comments, including decisions and the previous stage gate. Reconcile existing sessions
-   before claiming anything. Leave completed work, human assignments and live claims intact.
-2. Select the dedicated milestone worktree as described below, even for one issue.
-   Run preflight there before planning, claiming work or starting agents.
+1. Resolve the project and milestone. Read every page of issues, relations and relevant comments,
+   including decisions and the previous gate. Reconcile sessions before claims. Preserve completed
+   work, human assignments and live claims.
+2. Run preflight in the dedicated milestone worktree before planning, claims or launches, even for one issue.
 3. Use the existing stage gate issue for coordination. Claim it under the session rule below
    while actively planning or integrating. Keep its acceptance criteria intact. If there is
    no gate, use a dedicated coordination issue after checking for duplicates. For a single

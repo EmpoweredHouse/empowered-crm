@@ -7,6 +7,17 @@ Use the milestone code supplied with this request. For example, `$dispatch-miles
 selects A1. Never default to the example. If the code is missing or ambiguous, ask for
 one code before claiming issues or launching agents.
 
+On every start and resume, look up the milestone discussion document named in the guide
+in the EmpoweredHouse CRM Linear project, even in a fresh thread. If none exists after a
+successful search, proceed normally. Resolve inaccessible or ambiguous records first.
+Read the latest revision and outstanding decisions. Compare them with live milestone
+membership, issue criteria, dependencies and owner decisions. Pause affected work on
+conflicts, incomplete edits or pending scope changes. Explain consequences and obtain
+explicit permission through the discussion workflow before applying any missing edits.
+Carry the document link and revision into the worktree handoff and brief. Include relevant
+decisions and acceptance examples in worker and reviewer instructions. Saving a discussion
+never approves the dispatch brief, contract changes or continuous execution.
+
 Read the repository root AGENTS.md and follow docs/milestone-dispatch.md as the lead.
 Run `python3 -B scripts/factory.py validate` before claims. Use the guide's preflight and
 worker commands. Start with concrete business scenarios, bundle outstanding decisions and
