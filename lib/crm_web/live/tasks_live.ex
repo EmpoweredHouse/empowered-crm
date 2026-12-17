@@ -18,7 +18,7 @@ defmodule CrmWeb.TasksLive do
     {:ok,
      socket
      |> assign(:page_title, "Tasks")
-     |> assign(:adding, socket.assigns.open_create?)
+     |> assign(adding: socket.assigns.open_create?, recovery: nil)
      |> assign(:form, blank_form(socket))
      |> stream_configure(:tasks, dom_id: &"task-#{&1.task_id}")}
   end
@@ -88,7 +88,9 @@ defmodule CrmWeb.TasksLive do
   end
 
   def handle_event("toggle_add", _params, socket),
-    do: {:noreply, assign(socket, adding: !socket.assigns.adding, form: blank_form(socket))}
+    do:
+      {:noreply,
+       assign(socket, adding: !socket.assigns.adding, recovery: nil, form: blank_form(socket))}
 
   def handle_event("draft", %{"task" => params}, socket) do
     {:noreply, assign(socket, adding: true, form: to_form(params, as: :task))}
@@ -101,10 +103,15 @@ defmodule CrmWeb.TasksLive do
     }
 
     case TaskForm.submit(socket, params, input, nil) do
-      {:ok, _receipt} ->
+      {:changed, id} ->
+        {:noreply, socket |> assign(adding: false, recovery: id || :unavailable) |> load()}
+
+      {:ok, receipt} ->
+        message = if receipt.duplicate, do: "Earlier creation confirmed", else: "Task created"
+
         {:noreply,
          socket
-         |> put_flash(:info, "Task created")
+         |> put_flash(:info, message)
          |> assign(adding: false, form: blank_form(socket))
          |> load()}
 
@@ -178,6 +185,17 @@ defmodule CrmWeb.TasksLive do
         </.toolbar>
       </:toolbar>
 
+      <div :if={@recovery} id="task-recovery" role="alert" class="p-4">
+        The earlier task was created. Later changes were not saved.
+        <span :if={@recovery == :unavailable}>The task is unavailable.</span>
+        <.link
+          :if={is_binary(@recovery)}
+          navigate={~p"/tasks/#{@recovery}"}
+          class="text-accent-ink underline"
+        >
+          Open the original task
+        </.link>
+      </div>
       <form :if={!@adding && @navigation.can_create?} id="task-form" phx-change="draft" hidden></form>
       <.form_panel :if={@adding} title="New task">
         <.form

@@ -77,7 +77,16 @@ defmodule CrmWeb.RecordSubmission do
          input = Map.merge(deadline, %{title: Records.blank(title), assignee_id: state.subject}),
          {:ok, receipt} <-
            RecordCommand.current().command(session, "crm.create_task", input, state.create_key) do
-      {:ok, %{state | created_id: receipt.identity.task_id}}
+      created = %{state | created_id: receipt.identity.task_id}
+
+      if CrmWeb.TaskForm.changed?(receipt, input) do
+        pending_link(
+          created,
+          "The earlier task was created. Later changes were not saved. Retry only the link."
+        )
+      else
+        {:ok, created}
+      end
     end
   end
 
@@ -113,8 +122,12 @@ defmodule CrmWeb.RecordSubmission do
         ok
 
       {:error, message} ->
-        pending = %{token: seal(state), created_id: state.created_id, recovered?: false}
-        {:error, {:unlinked, pending, message}}
+        pending_link(state, message)
     end
+  end
+
+  defp pending_link(state, message) do
+    pending = %{token: seal(state), created_id: state.created_id, recovered?: false}
+    {:error, {:unlinked, pending, message}}
   end
 end

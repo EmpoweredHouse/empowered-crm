@@ -1,6 +1,7 @@
 defmodule CrmWeb.TaskForm do
   @moduledoc "Task form deadlines and the submission identity retained across reconnects."
 
+  alias Crm.Contracts.Tasks.Events.{Created, Edited}
   alias Crm.Tasks.Deadline
   alias CrmWeb.ContractCall
 
@@ -13,7 +14,7 @@ defmodule CrmWeb.TaskForm do
   end
 
   @spec submit(Phoenix.LiveView.Socket.t(), map(), map(), map() | nil) ::
-          {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
+          {:ok, EhosContract.Receipt.t()} | {:changed, String.t() | nil} | {:error, String.t()}
   def submit(socket, params, fields, task) do
     subject = socket.assigns.actor.subject
     id = task && task.task_id
@@ -22,11 +23,51 @@ defmodule CrmWeb.TaskForm do
     with {:ok, deadline} <- deadline(params, task),
          {:ok, %{subject: ^subject} = actor} <- ContractCall.actor(socket),
          token when is_binary(token) <- params["submission"],
-         {:ok, {^subject, ^id, key}} <- Phoenix.Token.decrypt(socket, @salt, token) do
-      ContractCall.command(actor, name, Map.merge(fields, deadline), key)
+         {:ok, {^subject, ^id, key}} <- Phoenix.Token.decrypt(socket, @salt, token),
+         input = Map.merge(fields, deadline),
+         {:ok, receipt} <- ContractCall.command(actor, name, input, key) do
+      if changed?(receipt, input) do
+        {:changed, available_id(actor, receipt.identity.task_id)}
+      else
+        {:ok, receipt}
+      end
     else
       {:error, message} when is_binary(message) -> {:error, message}
       _ -> {:error, "This task form is no longer available."}
+    end
+  end
+
+  # Compare against what this key wrote, even if another member has since edited the task.
+  @spec changed?(EhosContract.Receipt.t(), map()) :: boolean()
+  def changed?(%{duplicate: false}, _input), do: false
+
+  def changed?(%{identity: %{task_id: id}, events: [%Created{task_id: id} = event]}, input) do
+    Map.has_key?(input, :task_id) or event.status != (input[:status] || :todo) or
+      event.assignee_id != input[:assignee_id] or fields_changed?(event, input)
+  end
+
+  def changed?(
+        %{identity: %{task_id: id}, events: [%Edited{task_id: id} = event]},
+        %{task_id: id} = input
+      ),
+      do: fields_changed?(event, input)
+
+  def changed?(_, _), do: true
+
+  defp fields_changed?(event, input) do
+    event.title != input[:title] or event.due_kind != input[:due_kind] or
+      ContractCall.encode(event.body) != ContractCall.encode(input[:body]) or
+      not same_time?(event.due_at, input[:due_at])
+  end
+
+  defp same_time?(nil, nil), do: true
+  defp same_time?(%DateTime{} = a, %DateTime{} = b), do: DateTime.compare(a, b) == :eq
+  defp same_time?(_, _), do: false
+
+  defp available_id(actor, id) do
+    case ContractCall.row(actor, "crm.find_task", %{task_id: id}) do
+      %{deleted_at: nil, task_id: ^id} -> id
+      _ -> nil
     end
   end
 

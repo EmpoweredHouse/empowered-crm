@@ -55,9 +55,30 @@ defmodule CrmWeb.TaskLive do
     }
 
     case TaskForm.submit(socket, params, input, socket.assigns.task) do
-      {:ok, _receipt} ->
+      {:changed, nil} ->
         {:noreply,
-         socket |> put_flash(:info, "Task changed") |> assign(:editing, false) |> load()}
+         socket
+         |> put_flash(
+           :error,
+           "The earlier edit succeeded. Later changes were not saved. The task is unavailable."
+         )
+         |> push_navigate(to: ~p"/tasks")}
+
+      {:changed, id} ->
+        draft = Map.put(params, "submission", TaskForm.token(socket, id))
+
+        {:noreply,
+         socket
+         |> put_flash(
+           :error,
+           "The earlier edit succeeded. Later changes were not saved. Review your draft before saving again."
+         )
+         |> assign(editing: true, form: to_form(draft, as: :task))}
+
+      {:ok, receipt} ->
+        message = if receipt.duplicate, do: "Earlier edit confirmed", else: "Task changed"
+
+        {:noreply, socket |> put_flash(:info, message) |> assign(:editing, false) |> load()}
 
       {:error, message} ->
         {:noreply,

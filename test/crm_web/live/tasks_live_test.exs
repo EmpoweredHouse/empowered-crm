@@ -101,6 +101,7 @@ defmodule CrmWeb.TasksLiveTest do
     {:ok, recovered, _} = live(signed_in(conn), ~p"/tasks/#{id}")
     render_change(recovered, "draft", params)
     recovered |> form("#task-form") |> render_submit()
+    assert has_element?(recovered, "#flash-info", "Earlier edit confirmed")
     assert Crm.Repo.aggregate("ehos_contract_events", :count) == before + 1
     assert %{due_kind: :instant, due_at: ~U[2026-12-18 13:30:00Z]} = find_task(id)
   end
@@ -121,6 +122,7 @@ defmodule CrmWeb.TasksLiveTest do
     {:ok, recovered, _} = live(signed_in(conn), ~p"/tasks")
     render_change(recovered, "draft", params)
     recovered |> form("#task-form") |> render_submit()
+    assert has_element?(recovered, "#flash-info", "Earlier creation confirmed")
     assert [%{due_kind: :calendar_day}] = CrmWeb.ContractCall.rows(member(), "crm.list_tasks")
   end
 
@@ -143,6 +145,148 @@ defmodule CrmWeb.TasksLiveTest do
            |> LazyHTML.query("#tasks tr")
            |> LazyHTML.attribute("id") ==
              Enum.map([early, day, none], &"task-#{&1}")
+  end
+
+  test "a changed creation retry offers the original task only while readable and active", %{
+    conn: conn
+  } do
+    {:ok, view, _} = live(signed_in(conn), ~p"/tasks")
+    view |> element("#add-task") |> render_click()
+    original = %{"submission" => token(view), "title" => "Call", "due" => "2026-12-18"}
+    render_submit(view, "add", %{"task" => original})
+    [task] = CrmWeb.ContractCall.rows(member(), "crm.list_tasks")
+    changed = %{original | "due" => "2026-12-19"}
+
+    given("crm.edit_task", %{
+      task_id: task.task_id,
+      title: "Call",
+      due_at: "2026-12-19T00:00:00Z",
+      due_kind: :calendar_day
+    })
+
+    for access <- [:allowed, :denied, :deleted] do
+      if access == :deleted, do: given("crm.delete_task", %{task_id: task.task_id})
+      grants = if access == :denied, do: without(["crm.find_task"]), else: member_capabilities()
+      {:ok, retry, _} = live(signed_in(conn, "member-tim", grants), ~p"/tasks")
+      render_change(retry, "draft", %{"task" => changed})
+      before = event_count()
+      render_submit(retry, "add", %{"task" => changed})
+      assert has_element?(retry, "#task-recovery", "Later changes were not saved")
+
+      assert has_element?(retry, "#task-recovery a[href='/tasks/#{task.task_id}']") ==
+               (access == :allowed)
+
+      refute has_element?(retry, "#task-form-submit")
+      refute has_element?(retry, "#flash-info", "Task created")
+      assert event_count() == before
+    end
+  end
+
+  test "a changed edit retry retains the draft until a deliberate save", %{conn: conn} do
+    id = given("crm.create_task", %{title: "First"}, :task_id)
+    {:ok, view, _} = live(signed_in(conn), ~p"/tasks/#{id}")
+    view |> element("#edit-task") |> render_click()
+
+    original = %{
+      "submission" => token(view),
+      "title" => "Call",
+      "body" => "Notes",
+      "due" => "2026-12-18"
+    }
+
+    render_submit(view, "save", %{"task" => original})
+    changed = %{original | "title" => "Write", "due" => "2026-12-19"}
+    {:ok, retry, _} = live(signed_in(conn), ~p"/tasks/#{id}")
+    render_change(retry, "draft", %{"task" => changed})
+    before = event_count()
+    render_submit(retry, "save", %{"task" => changed})
+    assert has_element?(retry, "#flash-error", "Later changes were not saved")
+    assert has_element?(retry, "#task_title[value=Write]")
+    assert has_element?(retry, "#task_due[value='2026-12-19']")
+    refute token(retry) == original["submission"]
+    assert event_count() == before
+    retry |> form("#task-form") |> render_submit()
+    assert %{title: "Write", due_at: ~U[2026-12-19 00:00:00Z]} = find_task(id)
+    assert event_count() == before + 1
+  end
+
+  test "equivalent instants confirm the original edit after another member changes the row", %{
+    conn: conn
+  } do
+    id = given("crm.create_task", %{title: "First"}, :task_id)
+    {:ok, view, _} = live(signed_in(conn), ~p"/tasks/#{id}")
+    view |> element("#edit-task") |> render_click()
+
+    original = %{
+      "submission" => token(view),
+      "title" => "Call",
+      "body" => "Notes",
+      "due" => "2026-12-18T14:30:00.123+01:00"
+    }
+
+    render_submit(view, "save", %{"task" => original})
+    given_as("member-ann", "crm.edit_task", %{task_id: id, title: "Other"})
+    {:ok, retry, _} = live(signed_in(conn), ~p"/tasks/#{id}")
+    same = %{original | "due" => "2026-12-18T13:30:00.123000Z"}
+    before = event_count()
+    render_change(retry, "draft", %{"task" => same})
+    render_submit(retry, "save", %{"task" => same})
+    assert has_element?(retry, "#flash-info", "Earlier edit confirmed")
+    assert find_task(id).title == "Other"
+    assert event_count() == before
+  end
+
+  test "the creation receipt distinguishes each changed field and normalizes the default status" do
+    input = %{
+      title: "Call",
+      body: %{markdown: "Agenda"},
+      assignee_id: "member-tim",
+      due_kind: :instant,
+      due_at: ~U[2026-12-18 00:00:00.000000Z]
+    }
+
+    key = Ecto.UUID.generate()
+    {:ok, _} = CrmWeb.ContractCall.command(member(), "crm.create_task", input, key)
+    {:ok, receipt} = CrmWeb.ContractCall.command(member(), "crm.create_task", input, key)
+    refute CrmWeb.TaskForm.changed?(receipt, input)
+    refute CrmWeb.TaskForm.changed?(receipt, Map.put(input, :status, :todo))
+
+    for {field, value} <- [
+          title: "Email",
+          body: %{markdown: "Other"},
+          status: :done,
+          assignee_id: nil,
+          due_kind: :calendar_day,
+          due_at: ~U[2026-12-18 00:00:00.000001Z]
+        ] do
+      assert CrmWeb.TaskForm.changed?(receipt, Map.put(input, field, value))
+    end
+  end
+
+  test "lost edit access cannot turn a changed retry into a fresh edit", %{conn: conn} do
+    id = given("crm.create_task", %{title: "First"}, :task_id)
+    {:ok, view, _} = live(signed_in(conn), ~p"/tasks/#{id}")
+    view |> element("#edit-task") |> render_click()
+    original = %{"submission" => token(view), "title" => "Call", "due" => "2026-12-18"}
+    render_submit(view, "save", %{"task" => original})
+    limited = signed_in(conn, "member-tim", without(["crm.edit_task"]))
+    {:ok, retry, _} = live(limited, ~p"/tasks/#{id}")
+    before = event_count()
+    render_submit(retry, "save", %{"task" => %{original | "title" => "Write"}})
+    assert has_element?(retry, "#flash-error", "Your roles")
+    refute has_element?(retry, "#task-form-submit")
+    assert event_count() == before
+  end
+
+  defp event_count, do: Crm.Repo.aggregate("ehos_contract_events", :count)
+
+  defp token(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#task-form input[type=hidden]")
+    |> LazyHTML.attribute("value")
+    |> List.first()
   end
 
   defp find_task(id), do: CrmWeb.ContractCall.row(member(), "crm.find_task", %{task_id: id})

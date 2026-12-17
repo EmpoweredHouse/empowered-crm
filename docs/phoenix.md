@@ -508,7 +508,18 @@ that omit both fields carry forward the stored pair under the append lock.
 Forms accept dates, and the task editor also accepts ISO timestamps with a
 required offset, for example `2026-12-18T14:30:00+01:00`. Exact times display
 in UTC. A blank deadline clears both fields. Retry an unconfirmed submission
-with its original key and fields.
+with its original key and fields. Task form tokens expire after one day.
+After expiry, check Tasks for the original before opening a fresh form.
+
+When a reply is lost, [TaskForm](../lib/crm_web/task_form.ex) compares the retry
+with the original creation or edit event. Another member may have changed the
+task since then. Equivalent offsets and fractional precision describe the same
+instant, but a calendar day differs from an instant at midnight. A changed
+retry leaves the earlier submission intact. Review a retained edit draft and
+press Save again to submit a new edit. For a creation, open the original task
+if it is active and readable. On a record, **Retry link** confirms only the
+original link with its own key and the saved task ID. It cannot apply edits
+or create another task.
 
 ## Opportunities table
 

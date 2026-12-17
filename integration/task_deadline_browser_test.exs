@@ -23,10 +23,11 @@ defmodule CrmWeb.TaskDeadlineBrowserTest do
       )
 
     given("crm.create_task", %{title: "Unverified deadline", due_at: "2026-12-18T00:00:00Z"})
+    company = given("crm.add_company", %{name: "Renewals"}, :company_id)
     cookie = get(signed_in(conn), "/tasks").resp_cookies["_crm_key"].value
 
     {output, status} =
-      System.cmd("node", ["integration/task_deadline_test.js", to_string(port), id],
+      System.cmd("node", ["integration/task_deadline_test.js", to_string(port), id, company],
         env: [{"FULL_SESSION", cookie}],
         stderr_to_stdout: true
       )
