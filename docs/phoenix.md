@@ -489,6 +489,14 @@ cannot edit a saved item. If the create grant is lost before its receipt reaches
 the browser, check Tasks or Notes and link the existing item from its page with
 the link grant. A received creation receipt still supports **Retry link** directly.
 
+## Opportunities table
+
+On a phone, the table scrolls horizontally within the page. Keyboard focus brings
+the whole **Preview calculations** button into view because the browser can leave
+just its edge visible. The [signed-in browser check](../integration/opportunities_browser_test.exs)
+covers touch scrolling, keyboard focus and the accessible Actions heading with
+built assets and Playwright Chromium. Set `DIRECTORY_SHOTS` for synthetic captures.
+
 ## Creating an opportunity
 
 The table and board bind each new form to its editor and a fresh submission key.

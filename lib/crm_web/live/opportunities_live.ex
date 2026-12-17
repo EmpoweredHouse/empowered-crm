@@ -455,7 +455,8 @@ defmodule CrmWeb.OpportunitiesLive do
             :if={MapSet.member?(@previews, o.opportunity_id)}
             type="button"
             id={"preview-#{o.opportunity_id}"}
-            class="btn btn-sm"
+            class="btn btn-sm scroll-mx-3"
+            phx-hook=".PreviewFocus"
             phx-click="preview"
             phx-value-id={o.opportunity_id}
             aria-label={"Preview calculations for #{Records.name(o.name, "Unnamed opportunity")}"}
@@ -481,6 +482,19 @@ defmodule CrmWeb.OpportunitiesLive do
           </.button>
         </:action>
       </.table>
+
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".PreviewFocus">
+        export default {
+          mounted() {
+            // Tab can leave only the edge of the button inside the table viewport.
+            this.el.addEventListener("focus", () => {
+              if (this.el.matches(":focus-visible")) {
+                this.el.scrollIntoView({block: "nearest", inline: "nearest"})
+              }
+            })
+          }
+        }
+      </script>
     </Layouts.crm>
     """
   end
