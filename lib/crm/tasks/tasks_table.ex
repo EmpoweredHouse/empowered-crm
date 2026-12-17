@@ -20,6 +20,24 @@ defmodule Crm.Tasks.TasksTable do
       columns: &columns/1
     }
 
+  @spec soonest(Ecto.Query.t()) :: Ecto.Query.t()
+  def soonest(query) do
+    order_by(query, [r],
+      asc_nulls_last:
+        fragment(
+          """
+          CASE WHEN ?->>'due_kind' = 'calendar_day'
+            THEN ((?::date + 1)::timestamp AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'UTC'
+            ELSE ? END
+          """,
+          r.data,
+          r.due_at,
+          r.due_at
+        ),
+      asc: r.task_id
+    )
+  end
+
   defp columns(row),
     do: %{
       record_ids: Links.ids(row),
@@ -35,7 +53,7 @@ defmodule Crm.Tasks.TasksTable do
 
     ReadModels.put(
       table(),
-      ReadModels.take(event, [:task_id, :title, :body, :due_at, :status, :assignee_id])
+      ReadModels.take(event, [:task_id, :title, :body, :due_kind, :due_at, :status, :assignee_id])
       |> Map.merge(Links.none())
       |> Map.merge(%{added_at: at, changed_at: at, deleted_at: nil})
     )
@@ -43,7 +61,7 @@ defmodule Crm.Tasks.TasksTable do
 
   @impl true
   def edited(%Edited{} = event),
-    do: change(event, &Map.merge(&1, ReadModels.take(event, [:title, :body, :due_at])))
+    do: change(event, &Map.merge(&1, ReadModels.take(event, [:title, :body, :due_kind, :due_at])))
 
   @impl true
   def status_changed(%StatusChanged{} = event), do: change(event, &%{&1 | status: event.status})

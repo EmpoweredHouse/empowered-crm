@@ -11,25 +11,35 @@ defmodule Crm.Tasks.Task do
 
   @impl true
   def create_task(%CreateTask{} = command, _state) do
-    emit(%Created{
-      task_id: command.task_id,
-      title: command.title,
-      body: command.body,
-      due_at: command.due_at,
-      status: command.status || :todo,
-      assignee_id: command.assignee_id
-    })
+    if Crm.Tasks.Deadline.valid?(command) do
+      emit(%Created{
+        task_id: command.task_id,
+        title: command.title,
+        body: command.body,
+        due_at: command.due_at,
+        status: command.status || :todo,
+        assignee_id: command.assignee_id,
+        due_kind: command.due_kind
+      })
+    else
+      reject(:valid_task_deadline)
+    end
   end
 
   @impl true
-  def edit_task(%EditTask{} = command, _state),
-    do:
+  def edit_task(%EditTask{} = command, _state) do
+    if Crm.Tasks.Deadline.valid?(command) do
       emit(%Edited{
         task_id: command.task_id,
         title: command.title,
         body: command.body,
-        due_at: command.due_at
+        due_at: command.due_at,
+        due_kind: command.due_kind
       })
+    else
+      reject(:valid_task_deadline)
+    end
+  end
 
   @impl true
   def change_task_status(%ChangeTaskStatus{status: status}, %State{progress: status}),

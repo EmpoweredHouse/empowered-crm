@@ -12,9 +12,9 @@ defmodule Crm.Tasks.TasksOfAssignee do
   def tasks_of_assignee(%TasksOfAssignee{assignee_id: assignee, status: status}, _ctx) do
     query =
       from(r in "tasks",
-        where: not r.deleted and r.assignee_id == ^assignee,
-        order_by: [asc_nulls_last: r.due_at, asc: r.task_id]
+        where: not r.deleted and r.assignee_id == ^assignee
       )
+      |> TasksTable.soonest()
 
     query = if status, do: where(query, [r], r.status == ^Atom.to_string(status)), else: query
     ReadModels.rows(TasksTable.table(), query, Row)

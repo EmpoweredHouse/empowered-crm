@@ -1446,6 +1446,7 @@
           optional: true
         ],
         due_at: [type: :timestamp, optional: true],
+        due_kind: [type: {:enum, [:calendar_day, :instant]}, optional: true],
         status: [type: {:enum, [:done, :in_progress, :todo]}],
         task_id: [type: :id],
         title: [type: :string, optional: true]
@@ -1470,6 +1471,7 @@
           optional: true
         ],
         due_at: [type: :timestamp, optional: true],
+        due_kind: [type: {:enum, [:calendar_day, :instant]}, optional: true],
         task_id: [type: :id],
         title: [type: :string, optional: true]
       ]

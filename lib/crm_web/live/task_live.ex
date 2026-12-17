@@ -7,7 +7,7 @@ defmodule CrmWeb.TaskLive do
 
   use CrmWeb, :live_view
 
-  alias CrmWeb.ContractCall
+  alias CrmWeb.{ContractCall, TaskForm}
   alias CrmWeb.Live.{Labels, LinkTargets, Records, RecordTabs}
 
   @impl true
@@ -37,9 +37,13 @@ defmodule CrmWeb.TaskLive do
 
   @impl true
   def handle_event("edit", _params, socket),
-    do: {:noreply, assign(socket, editing: true, form: edit_form(socket.assigns.task))}
+    do: {:noreply, assign(socket, editing: true, form: edit_form(socket, socket.assigns.task))}
 
   def handle_event("cancel", _params, socket), do: {:noreply, assign(socket, :editing, false)}
+
+  def handle_event("draft", %{"task" => params}, socket) do
+    {:noreply, assign(socket, editing: true, form: to_form(params, as: :task))}
+  end
 
   def handle_event("save", %{"task" => params}, socket) do
     body = Records.to_map(socket.assigns.task.body) || %{}
@@ -47,11 +51,10 @@ defmodule CrmWeb.TaskLive do
     input = %{
       task_id: socket.assigns.task_id,
       title: Records.blank(params["title"]),
-      body: body |> Map.put(:markdown, Records.blank(params["body"])) |> Map.delete(:tiptap),
-      due_at: Records.date(params["due"])
+      body: body |> Map.put(:markdown, Records.blank(params["body"])) |> Map.delete(:tiptap)
     }
 
-    case ContractCall.command(socket, "crm.edit_task", input) do
+    case TaskForm.submit(socket, params, input, socket.assigns.task) do
       {:ok, _receipt} ->
         {:noreply,
          socket |> put_flash(:info, "Task changed") |> assign(:editing, false) |> load()}
@@ -127,13 +130,14 @@ defmodule CrmWeb.TaskLive do
     end
   end
 
-  defp edit_form(task),
+  defp edit_form(socket, task),
     do:
       to_form(
         %{
           "title" => task.title,
           "body" => Records.get(task.body, :markdown),
-          "due" => Records.day(task.due_at)
+          "due" => TaskForm.value(task),
+          "submission" => TaskForm.token(socket, task.task_id)
         },
         as: :task
       )
@@ -215,7 +219,7 @@ defmodule CrmWeb.TaskLive do
               </.form>
             </:field>
             <:field label="Due" icon="hero-calendar">
-              <span class="text-[12px] tabular-nums">{Records.day(@task.due_at)}</span>
+              <span class="text-[12px] tabular-nums">{TaskForm.label(@task)}</span>
             </:field>
             <:field label="Assignee" icon="hero-user-circle">
               <span id="task-assignee" class="eh-record text-fg-secondary">
@@ -258,10 +262,16 @@ defmodule CrmWeb.TaskLive do
         </:aside>
 
         <div class="flex flex-col gap-6 p-4 md:p-6">
+          <form :if={!@editing && !@deleted} id="task-form" phx-change="draft" hidden></form>
           <.panel :if={@editing} class="p-4">
-            <.form for={@form} id="task-form" phx-submit="save">
+            <.form for={@form} id="task-form" phx-change="draft" phx-submit="save">
+              <input type="hidden" name="task[submission]" value={@form[:submission].value} />
               <.input field={@form[:title]} label="Task" />
-              <.input field={@form[:due]} type="date" label="Due" />
+              <.input
+                field={@form[:due]}
+                label="Due (YYYY-MM-DD or timestamp with offset)"
+                placeholder="2026-12-18T14:30:00+01:00"
+              />
               <.input field={@form[:body]} type="textarea" label="Details" rows="6" />
               <div class="flex gap-2 pt-2">
                 <.button id="task-form-submit" variant="primary">Save</.button>

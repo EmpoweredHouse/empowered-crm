@@ -489,6 +489,27 @@ cannot edit a saved item. If the create grant is lost before its receipt reaches
 the browser, check Tasks or Notes and link the existing item from its page with
 the link grant. A received creation receipt still supports **Retry link** directly.
 
+## Task deadlines
+
+A calendar day stores its date as midnight UTC with `due_kind: calendar_day`.
+The task becomes overdue at the next Europe/Warsaw midnight, including weekends
+and 23- or 25-hour days. An `instant` becomes overdue strictly after its timestamp.
+An untagged timestamp stays an instant. Midnight UTC alone cannot prove that the
+author meant a date, so the UI flags that ambiguity and preserves the original
+value. No history is rewritten. The [classifier](../lib/crm/tasks/deadline.ex)
+uses one Warsaw calendar snapshot per list. Done takes precedence, undated
+tasks never expire and the next seven days run from tomorrow through day seven.
+Lists sort by the effective boundary, then task ID, with undated tasks last.
+
+The raw `edit_task` command replaces the editable fields. Omission decodes as
+null. Resend both `due_at` and `due_kind` unchanged on a title edit, including
+fractional seconds and any absent kind. Send both null to clear. Workflow edits
+that omit both fields carry forward the stored pair under the append lock.
+Forms accept dates, and the task editor also accepts ISO timestamps with a
+required offset, for example `2026-12-18T14:30:00+01:00`. Exact times display
+in UTC. A blank deadline clears both fields. Retry an unconfirmed submission
+with its original key and fields.
+
 ## Opportunities table
 
 On a phone, the table scrolls horizontally within the page. Keyboard focus brings

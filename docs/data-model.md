@@ -9,7 +9,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 
 | Twenty | Here |
 | --- | --- |
-| An object whose records people decide about (Company, Person, Opportunity, Note, Task) | An aggregate, decided by its contract, and a read model that is its table |
+| An object whose records people decide about (Company, Person, Opportunity, Note, [Task](phoenix.md#task-deadlines)) | An aggregate, decided by its contract, and a read model that is its table |
 | `deletedAt`, the trash | A lifecycle, active ⇄ deleted → destroyed: a deleted record is restored, and is not changed until it is; destroyed, it is gone for good |
 | `createdBy`, `updatedBy` | The actor of every event, which the engine keeps |
 | `TimelineActivity` | The read model `activities` of `crm.timeline`, written from every contract's events |

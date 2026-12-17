@@ -42,13 +42,20 @@ defmodule Crm.Contracts.Tasks do
     invariant(:linked_once, "A task is linked to a record once")
     invariant(:only_a_linked_record, "A task is unlinked only from a record it is linked to")
 
+    invariant(
+      :valid_task_deadline,
+      "A deadline kind requires a timestamp and a calendar day uses exactly midnight UTC"
+    )
+
     command :create_task, "Create a task",
       by: [:member, :workflow],
       creates: true,
-      emits: :created do
+      emits: :created,
+      rejects: :valid_task_deadline do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
+      field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
       field(:status, :task_status, optional: true, label: "To do, unless given")
       field(:assignee_id, {:id, :workspace_member}, optional: true)
     end
@@ -56,12 +63,13 @@ defmodule Crm.Contracts.Tasks do
     command :edit_task, "Change a task",
       by: [:member, :workflow],
       emits: :edited,
-      rejects: :only_an_active_task,
+      rejects: [:only_an_active_task, :valid_task_deadline],
       from: :active,
       or_rejects: :only_an_active_task do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
+      field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
     end
 
     command :change_task_status, "Move a task to to do, in progress or done",
@@ -136,6 +144,7 @@ defmodule Crm.Contracts.Tasks do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
+      field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
       field(:status, :task_status)
       field(:assignee_id, {:id, :workspace_member}, optional: true)
     end
@@ -144,6 +153,7 @@ defmodule Crm.Contracts.Tasks do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
+      field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
     end
 
     event :status_changed, "Task moved to a status" do
@@ -193,6 +203,7 @@ defmodule Crm.Contracts.Tasks do
     field(:title, :string, optional: true)
     field(:body, :rich_text, optional: true)
     field(:due_at, :timestamp, optional: true)
+    field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
     field(:status, :task_status)
     field(:assignee_id, {:id, :workspace_member}, optional: true)
     field(:company_ids, {:list, :id}, label: "The companies it is linked to")
@@ -272,6 +283,32 @@ defmodule Crm.Contracts.Tasks do
     given(:created, %{title: "Send the proposal", status: :todo})
     command(:edit_task, %{title: "Send the proposal", due_at: "2026-11-02T09:00:00Z"})
     expect(:edited, %{due_at: "2026-11-02T09:00:00Z"})
+  end
+
+  scenario "a member creates a task due on Friday as a calendar day" do
+    actor(:member)
+    command(:create_task, %{due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day})
+    expect(:created, %{due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day})
+  end
+
+  scenario "a member cannot create a task with noon UTC as a calendar day" do
+    actor(:member)
+    command(:create_task, %{due_at: "2026-12-18T12:00:00Z", due_kind: :calendar_day})
+    rejected(:valid_task_deadline)
+  end
+
+  scenario "a member changes Friday's deadline to exactly 14:30 in Warsaw" do
+    actor(:member)
+    given(:created, %{status: :todo, due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day})
+    command(:edit_task, %{due_at: "2026-12-18T13:30:00Z", due_kind: :instant})
+    expect(:edited, %{due_at: "2026-12-18T13:30:00Z", due_kind: :instant})
+  end
+
+  scenario "a member cannot edit a task to use noon UTC as a calendar day" do
+    actor(:member)
+    given(:created, %{status: :todo, due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day})
+    command(:edit_task, %{due_at: "2026-12-18T12:00:00Z", due_kind: :calendar_day})
+    rejected(:valid_task_deadline)
   end
 
   scenario "a task in the trash is not changed" do

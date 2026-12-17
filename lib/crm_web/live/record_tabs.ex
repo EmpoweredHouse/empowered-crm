@@ -612,7 +612,7 @@ defmodule CrmWeb.Live.RecordTabs do
             {Records.name(task.title, "Untitled task")}
           </.link>
           <.member id={task.assignee_id} />
-          <span class="text-[12px] tabular-nums text-fg-tertiary">{Records.day(task.due_at)}</span>
+          <span class="text-[12px] tabular-nums text-fg-tertiary">{CrmWeb.TaskForm.label(task)}</span>
         </li>
       </ul>
     </.panel>

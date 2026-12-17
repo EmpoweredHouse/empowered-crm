@@ -73,21 +73,11 @@ defmodule CrmWeb.RecordSubmission do
 
   defp create(session, %{operation: :task, created_id: nil} = state, %{"title" => title} = params)
        when is_binary(title) do
-    due = params["due"]
-
-    if is_nil(due) or is_binary(due) do
-      input = %{
-        title: Records.blank(title),
-        due_at: Records.date(due),
-        assignee_id: state.subject
-      }
-
-      with {:ok, receipt} <-
-             RecordCommand.current().command(session, "crm.create_task", input, state.create_key) do
-        {:ok, %{state | created_id: receipt.identity.task_id}}
-      end
-    else
-      {:error, @invalid}
+    with {:ok, deadline} <- CrmWeb.TaskForm.deadline(params, nil),
+         input = Map.merge(deadline, %{title: Records.blank(title), assignee_id: state.subject}),
+         {:ok, receipt} <-
+           RecordCommand.current().command(session, "crm.create_task", input, state.create_key) do
+      {:ok, %{state | created_id: receipt.identity.task_id}}
     end
   end
 
