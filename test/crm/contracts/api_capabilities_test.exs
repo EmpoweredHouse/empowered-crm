@@ -11,6 +11,12 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
 
     entries =
       Map.new([
+        entry("crm.revise_opportunity_view", :command, %{}),
+        entry("crm.save_opportunity_view", :command, %{}),
+        entry("crm.list_opportunity_views", :query, %{page: "1", page_size: "20"}),
+        entry("crm.resolve_opportunity_view", :query, %{
+          opportunity_view_id: "11111111-1111-4111-8111-111111111111"
+        }),
         entry("crm.clear_company_employee_count", :command, %{}),
         entry("crm.clear_company_icp", :command, %{}),
         entry("crm.clear_company_industry", :command, %{}),

@@ -43,26 +43,29 @@ defmodule CrmWeb.OpportunitiesLive do
   def handle_params(params, _uri, socket) do
     {:noreply,
      socket
+     |> assign(:pending_view, nil)
      |> assign(:trash, params["trash"] == "true")
      |> assign(:q, params["q"] || "")
      |> assign(:stage, Labels.parse(:opportunity_stage, params["stage"]))
      |> assign(:company, Records.blank(params["company"]))
      |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "name"))
      |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
-     |> assign(:params, Map.take(params, ~w(q sort dir trash stage company)))
+     |> assign(:params, Map.take(params, ~w(q sort dir trash stage company view views)))
      |> load()}
   end
 
   defp load(socket) do
-    %{trash: trash, q: q, sort: sort, dir: dir, stage: stage, company: company} = socket.assigns
+    %{q: q, sort: sort, dir: dir, trash: trash} = socket.assigns
+
+    socket =
+      if not trash and is_binary(socket.assigns.params["view"]),
+        do: assign_choices(socket),
+        else: socket
+
+    {panel, deals} = CrmWeb.OpportunityViewPanel.load(socket)
 
     rows =
-      socket
-      |> ContractCall.rows("crm.list_opportunities", %{
-        in_trash: trash,
-        stage: stage,
-        company_id: company
-      })
+      deals
       |> Records.search(q, &[&1.name, socket.assigns.companies[&1.company_id]])
       |> Records.sort(key(sort, socket.assigns.companies), dir)
 
@@ -72,7 +75,7 @@ defmodule CrmWeb.OpportunitiesLive do
         else: MapSet.new()
 
     socket
-    |> assign(count: length(rows), previews: previews, preview: nil)
+    |> assign(view_panel: panel, count: length(rows), previews: previews, preview: nil)
     |> stream(:opportunities, rows, reset: true)
   end
 
@@ -108,14 +111,37 @@ defmodule CrmWeb.OpportunitiesLive do
 
   def handle_event("dismiss-preview", _, socket), do: {:noreply, assign(socket, preview: nil)}
 
+  def handle_event("refresh-view", _, %{assigns: %{pending_view: nil}} = socket),
+    do: {:noreply, load(socket)}
+
+  def handle_event("refresh-view", _, socket),
+    do: {:noreply, CrmWeb.OpportunityViewPanel.recover(load(socket), socket.assigns.pending_view)}
+
+  def handle_event("draft-view", params, socket),
+    do: {:noreply, CrmWeb.OpportunityViewPanel.recover(socket, params)}
+
+  def handle_event("save-view", params, socket) do
+    case CrmWeb.OpportunityViewPanel.submit(socket, params) do
+      {:ok, id} ->
+        {:noreply, push_patch(socket, to: path(%{"view" => id}))}
+
+      {:error, message} ->
+        {:noreply,
+         socket
+         |> load()
+         |> CrmWeb.OpportunityViewPanel.recover(params)
+         |> put_flash(:error, message)}
+    end
+  end
+
   def handle_event("search", %{"q" => q}, socket),
-    do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
+    do: patch_filters(socket, Map.put(socket.assigns.params, "q", q))
 
   def handle_event("filter", params, socket) do
     params =
       Map.merge(socket.assigns.params, Map.take(params, ["stage", "company"]))
 
-    {:noreply, push_patch(socket, to: path(params))}
+    patch_filters(socket, params)
   end
 
   def handle_event("toggle_add", _params, socket),
@@ -250,6 +276,15 @@ defmodule CrmWeb.OpportunitiesLive do
         as: :opportunity
       )
 
+  # Replaying unchanged toolbar forms after the editor must not reset its key.
+  defp patch_filters(socket, params) do
+    to = path(params)
+
+    if to == path(socket.assigns.params),
+      do: {:noreply, socket},
+      else: {:noreply, push_patch(socket, to: to)}
+  end
+
   defp path(params) do
     query = params |> Enum.reject(fn {_k, v} -> v in [nil, ""] end) |> URI.encode_query()
     if query == "", do: ~p"/opportunities", else: "/opportunities?" <> query
@@ -328,7 +363,7 @@ defmodule CrmWeb.OpportunitiesLive do
   def render(assigns) do
     ~H"""
     <Layouts.crm flash={@flash} palette={@palette} navigation={@navigation} favorites={@favorites}>
-      <:title icon="hero-currency-dollar" count={@count}>
+      <:title icon="hero-currency-dollar" count={if @view_panel.status != :unavailable, do: @count}>
         {if(@trash, do: "Opportunities in the trash", else: "Opportunities")}
       </:title>
       <:actions>
@@ -354,6 +389,7 @@ defmodule CrmWeb.OpportunitiesLive do
           params={@params}
         >
           <.form
+            :if={@trash || !@params["view"]}
             for={%{}}
             id="opportunities-filter"
             phx-change="filter"
@@ -377,6 +413,7 @@ defmodule CrmWeb.OpportunitiesLive do
         </.toolbar>
       </:toolbar>
 
+      <CrmWeb.OpportunityViewPanel.saved panel={@view_panel} pending={@pending_view} />
       <.opportunity_form
         :if={@adding}
         editor={@actor.subject}
@@ -385,7 +422,7 @@ defmodule CrmWeb.OpportunitiesLive do
         person_options={@person_options}
       />
 
-      <.empty :if={@count == 0} id="opportunities-empty">
+      <.empty :if={@count == 0 and @view_panel.status != :unavailable} id="opportunities-empty">
         {if(@trash, do: "The trash is empty.", else: "No opportunities match.")}
       </.empty>
 

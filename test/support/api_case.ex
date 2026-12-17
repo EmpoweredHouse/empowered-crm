@@ -13,6 +13,7 @@ defmodule CrmWeb.ApiCase do
   @endpoint CrmWeb.Endpoint
 
   @contracts [
+    Crm.Contracts.OpportunityViews,
     Crm.Contracts.Bookings,
     Crm.Contracts.Industries,
     Crm.Contracts.ReportingCurrency,

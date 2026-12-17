@@ -3,7 +3,118 @@ defmodule Crm.DeclarationFixtures do
   import CrmWeb.ApiCase
 
   @formula_reads ~w(crm.list_metrics crm.find_metric crm.list_companies crm.find_company crm.find_custom_field crm.list_company_custom_values)
+  @view_reads ~w(crm.list_opportunities crm.find_opportunity)
+  @deal_view %{definition: ~s|{"stages":["proposal"]}|}
   @spec requests(String.t(), String.t()) :: map()
+  def requests("save_opportunity_view", _) do
+    %{
+      success: @deal_view,
+      rejection: %{},
+      read_grants: @view_reads,
+      refusals: %{
+        "opportunity_view_definition_safe" => %{definition: ~s|{"stages":["new","new"]}|},
+        "opportunity_view_definition_available" => %{
+          definition: Jason.encode!(%{company_id: Ecto.UUID.generate(), stages: ["proposal"]})
+        }
+      }
+    }
+  end
+
+  def requests("revise_opportunity_view", token) do
+    id = create(token, "crm.save_opportunity_view", @deal_view, "opportunity_view_id")
+
+    other =
+      create(
+        member("other-author"),
+        "crm.save_opportunity_view",
+        Map.put(@deal_view, :shared, true),
+        "opportunity_view_id"
+      )
+
+    p = %{
+      opportunity_view_id: id,
+      expected_revision: 1,
+      shared: true,
+      definition: ~s|{"stages":["meeting","proposal"]}|
+    }
+
+    %{
+      success: p,
+      rejection: %{},
+      read_grants: @view_reads,
+      refusals: %{
+        "opportunity_view_author_only" => %{p | opportunity_view_id: other},
+        "opportunity_view_revision_current" => %{p | expected_revision: 0}
+      }
+    }
+  end
+
+  def requests("list_opportunity_views", token) do
+    import Ecto.Query
+
+    create(
+      member("private-author"),
+      "crm.save_opportunity_view",
+      @deal_view,
+      "opportunity_view_id"
+    )
+
+    create(token, "crm.save_opportunity_view", @deal_view, "opportunity_view_id")
+    # Earlier command examples share this sandbox. Independently fold their authenticated events.
+    events =
+      Crm.Repo.all(
+        from e in EhosContract.Event,
+          where: e.contract == "crm.opportunity_views",
+          order_by: e.position
+      )
+
+    expected =
+      events
+      |> Enum.map(&EhosContract.Consumer.decode!/1)
+      |> Map.new(&{&1.opportunity_view_id, &1})
+      |> Enum.flat_map(fn {id, e} ->
+        if e.shared or e.author_id == "declaration-member",
+          do: [
+            %{
+              "opportunity_view_id" => id,
+              "revision" => e.revision,
+              "definition" => e.definition,
+              "shared" => e.shared
+            }
+          ],
+          else: []
+      end)
+
+    %{success: %{page: 1, page_size: 20}, read_grants: @view_reads, expected: expected}
+  end
+
+  def requests("resolve_opportunity_view", token) do
+    company = account(token).company_id
+    json = Jason.encode!(%{company_id: company, stages: ["proposal"]})
+    id = create(token, "crm.save_opportunity_view", %{definition: json}, "opportunity_view_id")
+
+    deal =
+      create(
+        token,
+        "crm.create_opportunity",
+        %{stage: "proposal", company_id: company},
+        "opportunity_id"
+      )
+
+    create(token, "crm.create_opportunity", %{stage: "proposal"}, "opportunity_id")
+
+    %{
+      success: %{opportunity_view_id: id},
+      read_grants: @view_reads ++ ~w(crm.list_companies crm.find_company),
+      expected: %{
+        "opportunity_view_id" => id,
+        "revision" => 1,
+        "definition" => json,
+        "opportunity_ids" => [deal]
+      }
+    }
+  end
+
   def requests("list_company_qualifications", t) do
     a = qualification(t)
     b = qualification(t)
@@ -760,6 +871,10 @@ defmodule Crm.DeclarationFixtures do
         else: @formula_reads
 
     %{read_grants: reads, refusals: %{rule => params}}
+  end
+
+  def refusal("save_opportunity_view" = name, "opportunity_view_definition_available", token) do
+    %{requests(name, token) | read_grants: @view_reads ++ ~w(crm.list_companies crm.find_company)}
   end
 
   def refusal("add_industry", "bounded_industry_count" = rule, _) do
