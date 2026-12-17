@@ -29,7 +29,7 @@ defmodule CrmWeb.OpportunityViewsBrowserTest do
 
   def call(conn, _), do: CrmWeb.Endpoint.call(conn, CrmWeb.Endpoint.init([]))
 
-  for mode <- ~w(normal unavailable) do
+  for mode <- ~w(normal unavailable repeated direct) do
     test "lost save and revision replies with #{mode} rejoin", %{conn: conn} do
       exercise(conn, unquote(mode))
     end
@@ -61,6 +61,7 @@ defmodule CrmWeb.OpportunityViewsBrowserTest do
         env: [
           {"REJOIN", mode},
           {"AUTHOR_SESSION", session.("anna", member_capabilities())},
+          {"READ_ONLY_SESSION", session.("anna", without(["crm.revise_opportunity_view"]))},
           {"VIEWER_SESSION", session.("ben", member_capabilities())},
           {"DENIED_SESSION", session.("ben", without(["crm.find_company"]))}
         ],
@@ -69,7 +70,7 @@ defmodule CrmWeb.OpportunityViewsBrowserTest do
 
     assert code == 0, output
     assert Crm.Repo.aggregate("opportunity_views", :count) == 1
-    assert Crm.Repo.aggregate("opportunity_views", :max, :revision) == 2
-    assert Crm.Repo.aggregate(EhosContract.Event, :count) == initial_events + 2
+    assert Crm.Repo.aggregate("opportunity_views", :max, :revision) == 3
+    assert Crm.Repo.aggregate(EhosContract.Event, :count) == initial_events + 3
   end
 end

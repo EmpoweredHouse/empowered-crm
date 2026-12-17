@@ -757,9 +757,13 @@ view before using it. A view with an inactive company cannot be used.
 
 On reconnect the open editor restores the draft and encrypted submission key
 for the same member and view, including the original expected revision. If the
-projection is unavailable during reconnect, an empty hidden form lets LiveView
-deliver the draft to the server without displaying it. Retry only reads. It
-restores the editor after checking the member, view, permissions and company.
+projection is unavailable, the matching form receives the draft. It keeps one
+hidden, authenticated and encrypted field so LiveView can resend the same draft
+through further disconnects. The field includes the original editor token and
+bounded filter and sharing choices. It cannot be combined with raw edits or
+submitted as a command. Retry only reads. Both Retry and a successful reconnect
+check the current member, URL target, edit rights and company before restoring
+the editor.
 Replaying unchanged search or filter controls preserves the draft. After a
 lost reply, submit the unchanged draft to confirm the original write.
 A confirmed save starts a new edit. If another edit won, refresh and reconcile

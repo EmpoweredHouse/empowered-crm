@@ -27,6 +27,92 @@ defmodule CrmWeb.Live.OpportunityViewsTest do
     assert has_element?(again, "#active-view", "Revision 3")
   end
 
+  for restore <- [:retry, :rejoin] do
+    test "successive unavailable rejoins preserve both writes through #{restore}", %{conn: conn} do
+      anna = signed_in(conn, "anna")
+      company = given("crm.add_company", %{name: "Orchid Studio"}, :company_id)
+      {:ok, first, _} = live(anna, "/opportunities")
+
+      create = %{
+        "editor" => editor(first),
+        "stages" => ["proposal"],
+        "company" => company,
+        "shared" => "true"
+      }
+
+      render_submit(first, "save-view", create)
+      path = assert_patch(first)
+      recovered = reconnect(anna, "/opportunities", create, unquote(restore))
+      submit(recovered)
+      assert_patch(recovered, path)
+      assert Crm.Repo.aggregate("opportunity_views", :count) == 1
+
+      revise = %{
+        "editor" => editor(recovered),
+        "stages" => ["new", "proposal"],
+        "company" => company
+      }
+
+      render_submit(recovered, "save-view", revise)
+      again = reconnect(anna, path, revise, unquote(restore))
+      submit(again)
+      assert has_element?(again, "#active-view", "Revision 2")
+      assert Crm.Repo.aggregate(EhosContract.Event, :count) == 3
+      refute editor(again) == revise["editor"]
+      again |> form("#view-form", shared: true) |> render_submit()
+      assert has_element?(again, "#active-view", "Revision 3")
+    end
+  end
+
+  test "only an intact draft for this member and URL survives an outage", %{conn: conn} do
+    anna = signed_in(conn, "anna")
+    {:ok, first, _} = live(anna, "/opportunities")
+    draft = %{"editor" => editor(first), "stages" => ["proposal"], "shared" => "true"}
+    render_submit(first, "save-view", draft)
+    path = assert_patch(first)
+    revision = %{draft | "editor" => editor(first)}
+    projection("stale")
+    {:ok, view, _} = live(anna, path)
+    render_change(view, "draft-view", revision)
+    sealed = recovery(view)
+    payload = %{"recovery" => sealed}
+
+    for invalid <- [
+          draft,
+          Map.merge(payload, revision),
+          Map.put(payload, "shared", "false"),
+          %{"recovery" => sealed <> "!"},
+          %{"recovery" => revision["editor"]},
+          %{"recovery" => %{"invalid" => "x"}},
+          %{"recovery" => String.duplicate("x", 8193)},
+          %{revision | "editor" => sealed},
+          %{revision | "shared" => ["true"]},
+          %{revision | "stages" => ["unknown"]},
+          %{revision | "stages" => [%{"invalid" => "x"}]},
+          %{revision | "stages" => List.duplicate("new", 100)},
+          Map.put(revision, "company", String.duplicate("x", 2000))
+        ] do
+      render_change(view, "draft-view", invalid)
+      refute has_element?(view, "#view-form input")
+    end
+
+    for {member, url} <- [
+          {signed_in(conn, "ben"), path},
+          {anna, "/opportunities"},
+          {anna, "/opportunities?view=" <> Ecto.UUID.generate()}
+        ] do
+      {:ok, wrong, _} = live(member, url)
+      render_change(wrong, "draft-view", payload)
+      refute has_element?(wrong, "#view-form input")
+    end
+
+    projection("running")
+    {:ok, ready, _} = live(anna, path)
+    render_submit(ready, "save-view", Map.merge(payload, revision))
+    refute editor(ready) == revision["editor"]
+    assert Crm.Repo.aggregate(EhosContract.Event, :count) == 1
+  end
+
   test "an unavailable rejoin accepts recovery without rendering the pending editor", %{
     conn: conn
   } do
@@ -45,13 +131,13 @@ defmodule CrmWeb.Live.OpportunityViewsTest do
     assert has_element?(view, "#view-unavailable form#view-form[hidden][phx-change=draft-view]")
     view |> element("#view-form") |> render_change(draft)
     view |> element("#view-unavailable button") |> render_click()
-    refute has_element?(view, "#view-form input, #view-editor, #active-view")
+    refute has_element?(view, "#view-form input:not([name=recovery]), #view-editor, #active-view")
     refute render(view) =~ draft["editor"]
 
     {:ok, denied, _} =
       live(signed_in(conn, "anna", without(["crm.revise_opportunity_view"])), path)
 
-    denied |> element("#view-form") |> render_change(draft)
+    denied |> element("#view-form") |> render_change(%{"recovery" => recovery(view)})
     :ok = Crm.OpportunityViews.opportunity_view_revised(event)
     denied |> element("#view-unavailable button") |> render_click()
     refute has_element?(denied, "#view-form, #view-editor")
@@ -84,12 +170,17 @@ defmodule CrmWeb.Live.OpportunityViewsTest do
     company = given("crm.add_company", %{name: "Orchid Studio"}, :company_id)
     {:ok, first, _} = live(signed_in(conn, "anna"), "/opportunities")
     draft = %{"editor" => editor(first), "stages" => ["proposal"], "company" => company}
+    projection("stale")
+    {:ok, pending, _} = live(signed_in(conn, "anna"), "/opportunities")
+    render_change(pending, "draft-view", draft)
+    payload = %{"recovery" => recovery(pending)}
+    projection("running")
     limited = signed_in(conn, "anna", without(["crm.find_company"]))
     {:ok, view, _} = live(limited, "/opportunities")
-    render_change(view, "draft-view", draft)
+    render_change(view, "draft-view", payload)
     view |> element("#view-unavailable button") |> render_click()
     assert has_element?(view, "#view-unavailable")
-    refute has_element?(view, "#view-form input, #view-editor")
+    refute has_element?(view, "#view-form input:not([name=recovery]), #view-editor")
     refute render(view) =~ draft["editor"]
     refute render(element(view, "#view-unavailable")) =~ company
   end
@@ -213,6 +304,71 @@ defmodule CrmWeb.Live.OpportunityViewsTest do
     assert has_element?(restored, "#active-view")
     assert has_element?(restored, "#opportunities-empty")
     refute has_element?(restored, "#view-editor")
+  end
+
+  defp reconnect(conn, path, draft, restore) do
+    projection("stale")
+    {:ok, first, _} = live(conn, path)
+    render_change(first, "draft-view", draft)
+    sealed = recovery(first)
+    html = render(element(first, "#view-unavailable"))
+    refute html =~ draft["editor"]
+    refute html =~ draft["company"]
+    {:ok, second, _} = live(conn, path)
+    # A new socket receives only the previous document's hidden field.
+    render_change(second, "draft-view", %{"recovery" => sealed, "_target" => ["recovery"]})
+    assert recovery(second) == sealed
+    events = Crm.Repo.aggregate(EhosContract.Event, :count)
+    projection("running")
+    view = restore_editor(restore, conn, path, second, sealed)
+    assert Crm.Repo.aggregate(EhosContract.Event, :count) == events
+    assert editor(view) == draft["editor"]
+    assert has_element?(view, "#view-form option[value='#{draft["company"]}'][selected]")
+
+    for stage <- draft["stages"],
+        do: assert(has_element?(view, "#view-form [value='#{stage}']:checked"))
+
+    assert has_element?(view, "#view-form [name=shared]:checked") == (draft["shared"] == "true")
+    view
+  end
+
+  defp restore_editor(:retry, _, _, view, _) do
+    view |> element("#view-unavailable button") |> render_click()
+    view
+  end
+
+  defp restore_editor(:rejoin, conn, path, _, sealed) do
+    {:ok, view, _} = live(conn, path)
+    render_change(view, "draft-view", %{"recovery" => sealed})
+    view
+  end
+
+  defp projection(status) do
+    Crm.Repo.insert!(
+      %EhosContract.SubscriptionRecord{
+        name: "crm.opportunity_views:read_model:opportunity_views",
+        kind: "read_model",
+        mode: "inline",
+        version: "1",
+        status: status
+      },
+      on_conflict: [set: [status: status]],
+      conflict_target: :name
+    )
+  end
+
+  defp recovery(view) do
+    html = render(element(view, "#view-unavailable"))
+    refute html =~ "proposal"
+    refute html =~ "Orchid Studio"
+
+    [token] =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#view-form input[type=hidden][name=recovery]")
+      |> LazyHTML.attribute("value")
+
+    token
   end
 
   defp editor(view) do

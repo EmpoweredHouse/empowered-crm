@@ -6,6 +6,9 @@ defmodule CrmWeb.OpportunityViewPanel do
   alias CrmWeb.ContractCall
   alias CrmWeb.Live.Labels
   @salt "saved opportunity editor"
+  @recovery_salt "saved opportunity draft"
+  @fields ~w(editor stages company shared)
+  @metadata ~w(_target _unused_editor _unused_company _unused_stages _unused_shared _unused_recovery)
   @list "crm.list_opportunity_views"
   @resolve "crm.resolve_opportunity_view"
   @save "crm.save_opportunity_view"
@@ -109,67 +112,125 @@ defmodule CrmWeb.OpportunityViewPanel do
 
   @spec recover(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def recover(socket, params) do
-    panel = socket.assigns.view_panel
-
-    with {:ok, _, _, _, stages} <- editor(socket, params),
-         true <- Enum.all?(stages, &Labels.parse(:opportunity_stage, &1)),
-         company = params["company"],
-         true <- company in [nil, ""] or Map.has_key?(panel.companies, company) do
-      filters = %{"stages" => stages, "company_id" => company}
-
-      draft = %{
-        panel
-        | editing: true,
-          token: params["editor"],
-          filters: filters,
-          shared: params["shared"] == "true"
-      }
-
-      assign(socket, view_panel: draft, pending_view: nil)
+    with {:ok, draft} <- unpack(socket, Map.drop(params, @metadata)),
+         {:ok, actor, target, _key, stages} <- editor(socket, draft) do
+      restore(socket, actor, target, stages, draft, params["recovery"])
     else
-      :error when panel.status != :unavailable ->
+      _ -> assign(socket, :pending_view, nil)
+    end
+  end
+
+  defp unpack(socket, %{"recovery" => token} = params)
+       when map_size(params) == 1 and is_binary(token) and byte_size(token) <= 8192,
+       do: Phoenix.Token.decrypt(socket, @recovery_salt, token, max_age: :infinity)
+
+  defp unpack(_, %{"recovery" => _}), do: :error
+  defp unpack(_, params), do: {:ok, params}
+
+  defp restore(socket, actor, target, stages, draft, recovery) do
+    panel = socket.assigns.view_panel
+    company = draft["company"]
+
+    cond do
+      panel.status == :unavailable ->
+        pending(socket, draft, recovery)
+
+      not editable?(panel, actor, target) ->
         assign(socket, :pending_view, nil)
 
-      _ ->
-        assign(socket,
-          view_panel: %{status: :unavailable},
-          pending_view: Map.take(params, ~w(editor stages company shared))
-        )
+      not company_available?(panel, actor, company) ->
+        pending(socket, draft, recovery)
+
+      true ->
+        filters = %{"stages" => stages, "company_id" => company}
+
+        updated = %{
+          panel
+          | editing: true,
+            token: draft["editor"],
+            filters: filters,
+            shared: draft["shared"] == "true"
+        }
+
+        assign(socket, view_panel: updated, pending_view: nil)
     end
+  end
+
+  defp pending(socket, draft, recovery) do
+    token = recovery || Phoenix.Token.encrypt(socket, @recovery_salt, draft)
+    assign(socket, view_panel: %{status: :unavailable}, pending_view: %{"recovery" => token})
   end
 
   defp editor(socket, p) do
     subject = socket.assigns.actor.subject
+    id = socket.assigns.params["view"]
 
-    with %{status: :ready, editable: true, view: view} <- socket.assigns.view_panel,
-         {:ok, %{subject: ^subject} = actor} <- ContractCall.actor(socket),
-         token when is_binary(token) <- p["editor"],
+    with true <- is_map(p),
+         false <- socket.assigns.trash,
+         true <- Enum.all?(Map.keys(p), &(&1 in @fields)),
+         token when is_binary(token) and byte_size(token) <= 2048 <- p["editor"],
          {:ok, {^subject, target, key}} <-
            Phoenix.Token.decrypt(socket, @salt, token, max_age: :infinity),
-         true <- same_view?(view, target),
-         stages when is_list(stages) <- p["stages"] || [],
-         true <- Enum.all?(stages, &is_binary/1),
-         true <- is_nil(p["company"]) or is_binary(p["company"]) do
+         true <- same_view?(id, target),
+         stages when is_list(stages) <- Map.get(p, "stages", []),
+         true <- length(stages) <= length(Labels.choices(:opportunity_stage)),
+         true <- Enum.all?(stages, &Labels.parse(:opportunity_stage, &1)),
+         true <- Enum.uniq(stages) == stages,
+         true <- valid_company?(p["company"]),
+         true <- p["shared"] in [nil, "true", "false"],
+         {:ok, %{subject: ^subject} = actor} <- ContractCall.actor(socket) do
       {:ok, actor, target, key, stages}
     else
       _ -> :error
     end
   end
 
+  defp valid_company?(value) when value in [nil, ""], do: true
+
+  defp valid_company?(id),
+    do: is_binary(id) and byte_size(id) == 36 and Ecto.UUID.cast(id) == {:ok, id}
+
   defp same_view?(nil, nil), do: true
-  defp same_view?(%{opportunity_view_id: id}, {id, _revision}), do: true
+  defp same_view?(id, {id, _revision}) when is_binary(id), do: true
   defp same_view?(_, _), do: false
+
+  defp editable?(%{status: :ready, editable: true, view: view}, actor, target) do
+    OpportunityViews.allowed?(actor, @list) and OpportunityViews.allowed?(actor, @resolve) and
+      editable_target?(view, actor, target)
+  end
+
+  defp editable?(_, _, _), do: false
+
+  defp editable_target?(nil, actor, nil), do: OpportunityViews.allowed?(actor, @save)
+
+  defp editable_target?(%{opportunity_view_id: id}, %{subject: subject} = actor, {id, _}) do
+    OpportunityViews.allowed?(actor, @revise) and
+      match?(%{author_id: ^subject}, OpportunityViews.current(actor, id))
+  end
+
+  defp editable_target?(_, _, _), do: false
+
+  defp company_available?(_, _, company) when company in [nil, ""], do: true
+
+  defp company_available?(panel, actor, company) do
+    Map.has_key?(panel.companies, company) and OpportunityViews.companies?(actor) and
+      match?(
+        %{deleted_at: nil},
+        ContractCall.row(actor, "crm.find_company", %{company_id: company})
+      )
+  end
 
   @spec submit(Phoenix.LiveView.Socket.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def submit(socket, p) do
-    with {:ok, actor, target, key, stages} <- editor(socket, p),
+    panel = socket.assigns.view_panel
+
+    with {:ok, actor, target, key, stages} <- editor(socket, Map.drop(p, @metadata)),
+         true <- editable?(panel, actor, target),
+         true <- company_available?(panel, actor, p["company"]),
          json = Definition.encode(stages, p["company"]),
          {name, input} =
            command(target, %{"definition" => json, "shared" => p["shared"] == "true"}),
-         true <-
-           OpportunityViews.access?(actor, name, input) and
-             OpportunityViews.allowed?(actor, @list) and
-             OpportunityViews.allowed?(actor, @resolve),
+         true <- OpportunityViews.access?(actor, name, input),
          {:ok, receipt} <- ContractCall.command(actor, name, input, key),
          true <-
            not receipt.duplicate or
@@ -201,6 +262,7 @@ defmodule CrmWeb.OpportunityViewPanel do
   end
 
   attr :panel, :map, required: true
+  attr :pending, :map, required: true
 
   def saved(assigns) do
     ~H"""
@@ -211,7 +273,9 @@ defmodule CrmWeb.OpportunityViewPanel do
       class="rounded-lg border border-line-faint p-4"
     >
       <%!-- LiveView needs a matching form to deliver the old draft during rejoin. --%>
-      <form id="view-form" phx-change="draft-view" hidden></form>
+      <form id="view-form" phx-change="draft-view" hidden>
+        <input :if={@pending} type="hidden" name="recovery" value={@pending["recovery"]} />
+      </form>
       This view is unavailable. Check your access or try again.
       <button class="btn btn-sm" phx-click="refresh-view">Retry</button>
       <.link patch={~p"/opportunities"} class="btn btn-sm">All opportunities</.link>

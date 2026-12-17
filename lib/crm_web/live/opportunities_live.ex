@@ -413,7 +413,7 @@ defmodule CrmWeb.OpportunitiesLive do
         </.toolbar>
       </:toolbar>
 
-      <CrmWeb.OpportunityViewPanel.saved panel={@view_panel} />
+      <CrmWeb.OpportunityViewPanel.saved panel={@view_panel} pending={@pending_view} />
       <.opportunity_form
         :if={@adding}
         editor={@actor.subject}
