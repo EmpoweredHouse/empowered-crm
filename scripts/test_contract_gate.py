@@ -211,3 +211,44 @@ class ContractGateTest(unittest.TestCase):
         self.assertEqual(self.replay(events)["stage"], "specify")
         with self.assertRaises(ValueError):
             self.replay(events + self.events[6:])
+
+    def test_existing_task_commands_require_both_pairs_and_reviewed_models(self):
+        proposal = "GRO-80 v1 · 2026-12-17 · Task deadline kind"
+        commands = ["create_task", "edit_task"]
+        changes = ["command_fields", "event", "read_model", "invariant"]
+        events = self.events
+        events[1].update(changes=changes)
+        events[2].update(mode="existing_command", commands=[], changedCommands=commands,
+                         invariants=["valid_task_deadline"])
+        events[3].update(owner="Karol Wojtaszek")
+        for index in (2, 3, 4, 6):
+            events[index].update(proposal=proposal)
+        for e in events[4:]:
+            e.update(sha=BASE, patch="a" * 64)
+        events[4].update(success={name: "valid " + name for name in commands},
+                         rejected={name: {"valid_task_deadline": "invalid " + name} for name in commands})
+        for e in events[5:]:
+            e.update(report="b" * 64, beforeModel="c" * 64, afterModel="d" * 64)
+        events[5].update(checks=dict(compile=0, contract=0, schema=0, coverage=0))
+        events[6]["impactLog"]["sha"] = BASE
+        run = dict(flow="issue", milestone="B2", issue="GRO-80", branch="milestone/b2", events=events)
+        self.assertEqual(factory.next_stage(self.spec, run)["patch"], "a" * 64)
+        self.assertFalse(factory.replay(self.spec, run)["authorized"])
+        with self.assertRaises(ValueError):
+            self.replay(events)
+        for i, key, value in [
+            (1, "changes", changes + ["by"]), (2, "commands", ["create_task"]),
+            (2, "mode", "commit"), (2, "mode", "declaration"), (2, "invariants", ["other"]),
+            (2, "changedCommands", commands[:1]), (2, "changedCommands", ["create_task"] * 2),
+            (2, "queries", ["list_tasks"]), (3, "proposal", "old"), (3, "human", ""),
+            (4, "sha", REV), (4, "success", {"edit_task": "one"}), (4, "rejected", {}),
+            (4, "rejected", {"valid_task_deadline": "old"}),
+            (4, "rejected", dict.fromkeys(commands, {"valid_task_deadline": "same"})),
+            (4, "rejected", dict.fromkeys(commands, {"wrong": "title"})),
+            (5, "patch", "e" * 64), (5, "beforeModel", ""), (5, "afterModel", "c" * 64),
+            (6, "session", "author"), (6, "afterModel", "f" * 64), (6, "beforeModel", ""),
+            (6, "report", "e" * 64), (6, "proposal", "old")]:
+            altered = copy.deepcopy(run)
+            altered["events"][i][key] = value
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                factory.next_stage(self.spec, altered)

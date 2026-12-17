@@ -14,7 +14,8 @@ defmodule Crm.DeclarationFixtures do
       refusals: %{
         "opportunity_view_definition_safe" => %{definition: ~s|{"stages":["new","new"]}|},
         "opportunity_view_definition_available" => %{
-          definition: Jason.encode!(%{company_id: Ecto.UUID.generate(), stages: ["proposal"]})
+          definition:
+            Jason.encode!(%{"company_id" => Ecto.UUID.generate(), "stages" => ["proposal"]})
         }
       }
     }
@@ -90,7 +91,7 @@ defmodule Crm.DeclarationFixtures do
 
   def requests("resolve_opportunity_view", token) do
     company = account(token).company_id
-    json = Jason.encode!(%{company_id: company, stages: ["proposal"]})
+    json = Jason.encode!(%{"company_id" => company, "stages" => ["proposal"]})
     id = create(token, "crm.save_opportunity_view", %{definition: json}, "opportunity_view_id")
 
     deal =

@@ -3,6 +3,10 @@ import re
 import subprocess
 import sys
 
+TASK_COMMANDS = {"create_task", "edit_task"}
+TASK_RULE = "valid_task_deadline"
+TASK_PROPOSAL = "GRO-80 v1 · 2026-12-17 · Task deadline kind"
+PATCH_MODES = ("declaration", "existing_command")
 OWNER = {"command", "command_name", "command_fields", "by", "publication", "promise", "deadline"}
 IMPACTS = OWNER | {"actor", "event", "invariant", "query", "domain", "read_model", "rule"}
 CHECKS = {
@@ -50,6 +54,25 @@ def query_inputs(spec):
     return {name: inputs.get(name, {}) for name in sorted(queries)}
 
 
+def task_pairs(event):
+    success, refused = event.get("success"), event.get("rejected")
+    require(isinstance(success, dict) and success.keys() == TASK_COMMANDS
+            and isinstance(refused, dict) and refused.keys() == TASK_COMMANDS
+            and all(isinstance(pair, dict) and pair.keys() == {TASK_RULE} for pair in refused.values()),
+            "expected one success and one named refusal per task command")
+    titles = [*success.values(), *(pair[TASK_RULE] for pair in refused.values())]
+    require(all(map(filled, titles)) and len(set(titles)) == 4, "ambiguous task scenarios")
+    return [[cmd, success[cmd], None, True] for cmd in TASK_COMMANDS] + [
+        [cmd, refused[cmd][TASK_RULE], TASK_RULE, False] for cmd in TASK_COMMANDS]
+
+
+def reviewed_models(event):
+    values = {key: event.get(key) for key in ("beforeModel", "afterModel")}
+    require(all(filled(v) and re.fullmatch("[0-9a-f]{64}", v) for v in values.values())
+            and values["beforeModel"] != values["afterModel"], "expected both distinct model digests")
+    return values
+
+
 def verify_graph(stages):
     # A worker assignment itself grants access, even before an event is submitted.
     for name, rule in stages.items():
@@ -91,11 +114,18 @@ class ContractGate:
             self.proposal = event["proposal"]
             self.patch = None
             self.mode = event.get("mode", "commit")
-            require(self.mode in ("commit", "declaration"), "unknown contract mode")
+            require(self.mode in ("commit", *PATCH_MODES), "unknown contract mode")
             self.commands = names(event, "commands")
             self.invariants = names(event, "invariants")
             require(bool(self.commands) == ("command" in self.changes), "name every new command")
             require(bool(self.invariants) == ("invariant" in self.changes), "name every new invariant")
+            if self.mode == "existing_command":
+                require(self.changes == {"command_fields", "event", "read_model", "invariant"}
+                        and self.proposal == TASK_PROPOSAL and self.invariants == {TASK_RULE}
+                        and names(event, "changedCommands") == TASK_COMMANDS and not query_inputs(event),
+                        "expected approved task deadline changes only")
+            else:
+                require("changedCommands" not in event, "changedCommands requires existing_command")
             if self.mode == "declaration":
                 require(self.commands and bool(query_inputs(event)) == ("query" in self.changes),
                         "name every new query alongside new commands")
@@ -103,18 +133,20 @@ class ContractGate:
                 require(not self.changes & OWNER, "process-owner approval required")
         elif stage == "owner":
             require(event["proposal"] == self.proposal, "approval for another proposal")
+            if self.mode == "existing_command":
+                require(event["owner"] == "Karol Wojtaszek", "expected CRM process owner")
             self.owner_approved = outcome == "pass"
         elif stage == "scenarios":
             require(self.proposal and event["proposal"] == self.proposal, "stale proposal")
             require(self.owner_approved or not self.changes & OWNER, "missing owner approval")
-            for key, expected in (("success", self.commands), ("rejected", self.invariants)):
-                cases = event.get(key)
-                require(isinstance(cases, dict) and expected <= cases.keys()
-                        and all(map(filled, cases.values())), f"missing {key} scenarios")
+            if self.mode == "existing_command":
+                task_pairs(event)
+            else:
+                self.check_cases(event)
             self.revision, self.author = event["sha"], event["session"]
-            if self.mode == "declaration":
-                self.patch = event["patch"]
-                require(self.commands and self.owner_approved and self.revision == self.base
+            if self.mode in PATCH_MODES:
+                self.patch = event.get("patch")
+                require(self.owner_approved and self.revision == self.base and filled(self.patch)
                         and re.fullmatch("[a-f0-9]{64}", self.patch), "invalid declaration checkpoint")
             else:
                 require("patch" not in event and self.revision != self.base,
@@ -128,6 +160,8 @@ class ContractGate:
                 from declarations import CHECK_NAMES
                 expected = CHECK_NAMES
                 self.report = event["report"]
+                if self.mode == "existing_command":
+                    self.models = reviewed_models(event)
                 require(event["patch"] == self.patch and re.fullmatch("[0-9a-f]{64}", self.report),
                         "stale validation patch or invalid report")
             require(isinstance(checks, dict) and checks.keys() == expected and
@@ -140,10 +174,18 @@ class ContractGate:
             if self.patch:
                 require(event["patch"] == self.patch and event["report"] == self.report
                         and event["proposal"] == self.proposal, "stale declaration review")
+                if self.mode == "existing_command":
+                    require(reviewed_models(event) == self.models, "stale model review")
             self.approved = self.revision if outcome == "pass" else None
         elif stage == "build":
             require(self.approved and event.get("contractBase") == self.approved,
                     "build needs the approved contract revision")
+
+    def check_cases(self, event):
+        for key, expected in (("success", self.commands), ("rejected", self.invariants)):
+            cases = event.get(key)
+            require(isinstance(cases, dict) and expected <= cases.keys()
+                    and all(map(filled, cases.values())), f"missing {key} scenarios")
 
     def assignment(self):
         require(self.approved, "contract checkpoint incomplete")

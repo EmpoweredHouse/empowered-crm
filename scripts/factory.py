@@ -154,6 +154,8 @@ def next_stage(spec, run):
             if key in ("base", "sha"):
                 require(re.fullmatch("[0-9a-f]{40}", event[key]), "full SHA required")
         if flow == "issue":
+            if stage == "specify" and event.get("mode") == "existing_command":
+                require((code, run["issue"]) == ("B2", "GRO-80"), "unapproved existing command scope")
             gate.apply(event)
             if stage == "review" and outcome == "pass" and declarations.opted_in(run):
                 require(filled(event.get("fixtureReview")), "record independent API fixture review")
@@ -253,7 +255,7 @@ def main():
                 result = declarations.package(history, args.files)
             elif args.command == "declare":
                 require(result["stage"] == "validate" and history["flow"] == "issue"
-                        and declarations.checkpoint(history)[0].get("mode") == "declaration",
+                        and declarations.opted_in(history),
                         "expected approved declaration scenarios")
                 result = declarations.declaration(history)
             elif args.command in ("apply", "seal"):

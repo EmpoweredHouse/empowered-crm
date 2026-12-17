@@ -81,7 +81,7 @@ defmodule DeclarationModel do
   defp allowed({_, _, _}), do: raise("non-declaration expression")
   defp allowed(node), do: node
 
-  def export(destination, isolated, inputs \\ %{}) do
+  def export(destination, isolated, inputs \\ %{}, phase \\ nil) do
     models =
       for mod <- Mix.Tasks.Compile.EhosContract.modules(Mix.Project.compile_path()),
           Code.ensure_loaded!(mod),
@@ -113,7 +113,7 @@ defmodule DeclarationModel do
           s.trigger.kind == :command,
           do: [m.id, s.target.name, s.trigger.name, s.description, s.rejected, s.expect != []]
 
-    Jason.encode!(%{
+    result = %{
       queries:
         Enum.sort(
           for m <- contracts, q <- m.queries do
@@ -131,9 +131,105 @@ defmodule DeclarationModel do
           |> Enum.reject(&(elem(&1, 1) == []))
         ),
       scenarios: Enum.sort(scenarios)
-    })
-    |> then(&File.write!(destination, &1))
+    }
+
+    File.write!(destination, Jason.encode!(review(result, models, phase)))
   end
+
+  defp review(result, _, nil), do: result
+  defp review(result, models, phase), do: Map.put(result, :taskReview, task_review(models, phase))
+
+  # Remove only the reviewed additions. The remainder includes grants, lifecycle,
+  # existing field order, rejection rules and the complete original scenarios.
+  @spec task_review([map()], String.t()) :: map()
+  def task_review(models, phase) do
+    {tasks, others} = Enum.split_with(models, &(&1.module == Crm.Contracts.Tasks))
+    [task] = tasks
+    {normalized, additions} = task_model(task, phase)
+    stable = Map.drop(normalized, [:version, :digests, :text_digest, :text_digests])
+    frozen = digest({stable, Enum.sort(others)})
+    %{frozen: frozen, additions: additions}
+  end
+
+  defp task_model(task, "before"), do: {task, []}
+
+  defp task_model(task, "after") do
+    {added, prior} =
+      Enum.split_with(task.scenarios, fn s ->
+        s.trigger.kind == :command and s.trigger.name in [:create_task, :edit_task] and
+          Map.has_key?(s.trigger.data, :due_kind)
+      end)
+
+    [unit] = task.units
+    {[rule], invariants} = Enum.split_with(unit.invariants, &(&1.name == :valid_task_deadline))
+    true = String.trim(rule.label) != ""
+
+    normalized = %{
+      task
+      | scenarios: prior,
+        units: [%{unit | invariants: invariants}],
+        commands: Enum.map(task.commands, &original_command/1),
+        events: Enum.map(task.events, &original_fields(&1, [:created, :edited])),
+        read_models: Enum.map(task.read_models, &original_fields(&1, [:tasks]))
+    }
+
+    {normalized, Enum.map(added, &task_case/1)}
+  end
+
+  defp original_command(%{name: name} = command) when name in [:create_task, :edit_task] do
+    {[:valid_task_deadline], prior} =
+      Enum.split_with(command.rejects, &(&1 == :valid_task_deadline))
+
+    original_fields(%{command | rejects: prior}, [name])
+  end
+
+  defp original_command(command), do: command
+
+  defp original_fields(item, names) do
+    if item.name in names do
+      {[field], prior} = Enum.split_with(item.fields, &(&1.name == :due_kind))
+
+      expected = %{
+        Enum.find(prior, &(&1.name == :due_at))
+        | name: :due_kind,
+          type: {:enum, [:calendar_day, :instant]}
+      }
+
+      true = field == expected
+      %{item | fields: prior}
+    else
+      item
+    end
+  end
+
+  defp task_case(s) do
+    %{name: :task, kind: :aggregate} = s.target
+    %{name: command, data: data} = s.trigger
+    true = s.actor in [nil, :member]
+    true = data.due_kind in [:calendar_day, :instant]
+
+    case s.rejected do
+      nil ->
+        [%{event: event, data: expected}] = s.expect
+        true = event == %{create_task: :created, edit_task: :edited}[command]
+        true = expected.due_kind == data.due_kind and expected.due_at == data.due_at
+        {:ok, _, _} = DateTime.from_iso8601(data.due_at)
+        false = invalid_deadline?(data)
+
+      :valid_task_deadline ->
+        [] = s.expect
+        true = invalid_deadline?(data)
+    end
+
+    [command, s.description, s.rejected, s.expect != []]
+  end
+
+  defp invalid_deadline?(%{due_at: time, due_kind: :calendar_day}) when is_binary(time) do
+    {:ok, instant, _} = DateTime.from_iso8601(time)
+    Time.compare(DateTime.to_time(instant), Time.new!(0, 0, 0)) != :eq
+  end
+
+  defp invalid_deadline?(data), do: is_nil(Map.get(data, :due_at))
 
   # Whole-model hashes bind the exact build. Separate declarations let a later
   # review extend a unit without replacing its existing rules or scenarios.
@@ -156,8 +252,18 @@ defmodule DeclarationModel do
 end
 
 case System.argv() do
-  ["guard" | files] -> Enum.each(files, &DeclarationModel.guard_source/1)
-  ["export"] -> DeclarationModel.export("model.json", true)
-  ["export", inputs] -> DeclarationModel.export("model.json", true, Jason.decode!(inputs))
-  ["candidate", file] -> DeclarationModel.export(file, false)
+  ["guard" | files] ->
+    Enum.each(files, &DeclarationModel.guard_source/1)
+
+  ["export"] ->
+    DeclarationModel.export("model.json", true)
+
+  ["export", inputs] ->
+    DeclarationModel.export("model.json", true, Jason.decode!(inputs))
+
+  ["export", inputs, phase] ->
+    DeclarationModel.export("model.json", true, Jason.decode!(inputs), phase)
+
+  ["candidate", file] ->
+    DeclarationModel.export(file, false)
 end

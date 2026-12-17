@@ -1,6 +1,7 @@
 defmodule Crm.DeclarationApiTest do
   use CrmWeb.ApiCase
 
+  @tasks System.get_env("DECLARATION_TASKS") == "true"
   @commands System.fetch_env!("DECLARATION_COMMANDS") |> Jason.decode!()
   @queries System.get_env("DECLARATION_QUERIES", "{}") |> Jason.decode!()
   @receipt System.fetch_env!("DECLARATION_RECEIPT")
@@ -47,7 +48,105 @@ defmodule Crm.DeclarationApiTest do
     end
   end
 
-  if map_size(@refusals) > 0 do
+  if @tasks do
+    defp refusal_fixture(name, _, member), do: command_fixture(name, member)
+
+    defp command_fixture(name, member) do
+      params =
+        case name do
+          "create_task" ->
+            %{due_kind: "calendar_day", due_at: "2026-12-18T00:00:00Z"}
+
+          "edit_task" ->
+            id = create(member, "crm.create_task", %{title: "Friday"}, "task_id")
+            %{task_id: id, due_kind: "instant", due_at: "2026-12-18T14:30:00.123456Z"}
+        end
+
+      invalid = %{params | due_kind: "calendar_day", due_at: "2026-12-18T12:00:00Z"}
+
+      %{
+        success: params,
+        rejection: Map.delete(params, :due_at),
+        refusals: %{"valid_task_deadline" => invalid}
+      }
+    end
+
+    test "v1 task events without a kind replay and rebuild without reinterpreting their timestamps",
+         %{member: member} do
+      import Ecto.Query
+      alias Crm.Tasks.TasksTable
+      alias EhosContract.{Consumer, Event, Subscription, Testing}
+
+      day = "2026-12-18T00:00:00Z"
+      instant = "2026-12-18T14:30:00.123456Z"
+      id = create(member, "crm.create_task", %{due_at: day}, "task_id")
+      first = task(member, id)
+      assert_deadline(first, day, nil)
+
+      accepted(
+        command(member, "crm.edit_task", %{task_id: id, due_at: instant}, Ecto.UUID.generate())
+      )
+
+      last = task(member, id)
+      assert_deadline(last, instant, nil)
+
+      # Decode the historical payload shape in memory. Never rewrite a stored row.
+      [created, edited] =
+        for row <-
+              Crm.Repo.all(
+                from(e in Event, where: e.contract == "crm.tasks", order_by: e.position)
+              ) do
+          assert row.schema_version == 1
+          Consumer.decode!(%{row | payload: Map.delete(row.payload, "due_kind")})
+        end
+
+      assert :ok = TasksTable.reset()
+      assert :ok = TasksTable.created(created)
+      assert task(member, id) == first
+      assert :ok = TasksTable.edited(edited)
+      assert task(member, id) == last
+
+      key = "crm.tasks:read_model:tasks"
+      Subscription.register!(Crm.Repo)
+      assert :ok = Subscription.rebuild(Crm.Repo, key)
+      assert %{failing: []} = Testing.drain(only: [key])
+      assert task(member, id) == last
+      assert count_events() == 2
+      record(["history", "crm.tasks"])
+    end
+
+    defp task(member, id), do: row(query(member, "crm.find_task", %{task_id: id}))
+
+    defp assert_deadline(row, time, kind) do
+      assert Map.fetch!(row, "due_kind") == kind
+      assert {:ok, actual, _} = DateTime.from_iso8601(row["due_at"])
+      assert {:ok, expected, _} = DateTime.from_iso8601(time)
+      assert DateTime.compare(actual, expected) == :eq
+    end
+
+    defp check_success(token, capability, params, before) do
+      key = Ecto.UUID.generate()
+      response = command(token, capability, params, key) |> json_response(200)
+      assert count_events() == before + 1
+      assert response["duplicate"] == false
+
+      assert command(token, capability, params, key) |> json_response(200) ==
+               Map.replace!(response, "duplicate", true)
+
+      assert count_events() == before + 1
+      id = params[:task_id] || response["identity"]["task_id"]
+      assert_deadline(task(token, id), params.due_at, params.due_kind)
+    end
+  else
+    defp command_fixture(name, member), do: Crm.DeclarationFixtures.requests(name, member)
+
+    defp check_success(token, capability, params, before) do
+      assert command(token, capability, params, Ecto.UUID.generate()).status == 200
+      assert count_events() > before
+    end
+  end
+
+  if not @tasks and map_size(@refusals) > 0 do
     defp refusal_fixture(name, rule, member) do
       module = Crm.DeclarationFixtures
 
@@ -94,7 +193,7 @@ defmodule Crm.DeclarationApiTest do
     commands =
       for name <- @commands do
         capability = "crm." <> name
-        requests = Crm.DeclarationFixtures.requests(name, ctx.member)
+        requests = command_fixture(name, ctx.member)
         %{success: params, rejection: invalid} = requests
 
         token =
@@ -111,11 +210,15 @@ defmodule Crm.DeclarationApiTest do
         assert command(ctx.denied, capability, params, Ecto.UUID.generate()).status == 403
         assert count_events() == before
 
-        assert command(token, capability, invalid, Ecto.UUID.generate()).status == 422
+        refused = command(token, capability, invalid, Ecto.UUID.generate())
+        assert refused.status == 422
+
+        if @tasks,
+          do: assert(json_response(refused, 422) == %{"rejected" => "valid_task_deadline"})
+
         assert count_events() == before
 
-        assert command(token, capability, params, Ecto.UUID.generate()).status == 200
-        assert count_events() > before
+        check_success(token, capability, params, before)
         name
       end
 

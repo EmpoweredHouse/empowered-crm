@@ -814,8 +814,127 @@ def prove_limit(root):
     print("Verified 999 + 1 and independent 1000 + 1 refusal, including archived industry", flush=True)
 
 
+TASK_CASES = dict(
+    success={"create_task": "create a calendar deadline", "edit_task": "edit an instant deadline"},
+    rejected={cmd: {"valid_task_deadline": cmd + " refuses noon as a day"}
+              for cmd in ("create_task", "edit_task")})
+
+
+def task_source(source):
+    due = "field(:due_at, :timestamp, optional: true)"
+    kind = "field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)"
+    source = source.replace(due, due + "\n      " + kind)
+    source = source.replace('    command :create_task,', '''    invariant(:valid_task_deadline, "A day uses midnight UTC and a kind requires a time")
+
+    command :create_task,''').replace("emits: :created do", "emits: :created, rejects: :valid_task_deadline do")
+    source = source.replace("rejects: :only_an_active_task,",
+                            "rejects: [:only_an_active_task, :valid_task_deadline],", 1)
+    source = source.rsplit("end", 1)[0]
+    for cmd, title in TASK_CASES["success"].items():
+        create = cmd == "create_task"
+        given = "" if create else '    given(:created, %{title: "Friday", status: :todo})\n'
+        event = "created" if create else "edited"
+        data = ('%{due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day}' if create else
+                '%{due_at: "2026-12-18T14:30:00Z", due_kind: :instant}')
+        source += f'''
+  scenario "{title}" do
+{given}    command(:{cmd}, {data})
+    expect(:{event}, {data})
+  end
+
+  scenario "{cmd} refuses noon as a day" do
+{given}    command(:{cmd}, %{{due_at: "2026-12-18T12:00:00Z", due_kind: :calendar_day}})
+    rejected(:valid_task_deadline)
+  end
+'''
+    return source + "end\n"
+
+
+def task_probe_handlers():
+    # Synthetic handlers live only in the archive and are installed after authorization.
+    handler = Path("lib/crm/tasks/task.ex")
+    source = handler.read_text()
+    for name in TASK_CASES["success"]:
+        marker = "  def " + name + "("
+        source = source.replace(marker, f'''  def {name}(%{{due_kind: kind, due_at: nil}}, _) when not is_nil(kind),
+    do: reject(:valid_task_deadline)
+
+  def {name}(%{{due_kind: :calendar_day, due_at: time}}, _)
+      when time.hour != 0 or time.minute != 0 or time.second != 0,
+    do: reject(:valid_task_deadline)
+
+''' + marker, 1)
+    handler.write_text(source.replace("due_at: command.due_at", "due_kind: command.due_kind, due_at: command.due_at"))
+    table = Path("lib/crm/tasks/tasks_table.ex")
+    table.write_text(table.read_text().replace(":body, :due_at", ":body, :due_kind, :due_at"))
+    d.mix(".", "format", handler, table)
+
+
+def prove_tasks(root):
+    from contract_gate import TASK_PROPOSAL, TASK_RULE
+
+    archive = subprocess.check_output(["git", "archive", "HEAD"])
+    subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
+    for name in ("scripts/declaration_api_test.exs", d.FIXTURE):
+        (root / name).write_bytes(Path(name).read_bytes())
+    for environment in ("dev", "test"):
+        d.link_dependencies(root, environment)
+    (root / "deps").symlink_to(Path(os.getenv("MIX_DEPS_PATH", "deps")).resolve())
+    with chdir(root):
+        d.git("init", "-q")
+        with Path(".git/info/exclude").open("a") as exclude:
+            exclude.write("\n/deps\n")
+        base = snapshot()
+        contract = Path(d.TASKS)
+        contract.write_text(task_source(contract.read_text()))
+        d.mix(".", "format", contract)
+        d.mix(".", "ehos_contract.schema")
+        files = {path: Path(path).read_text() for path in (d.TASKS, d.LOCK)}
+        result = subprocess.run(["mise", "exec", "--", "mix", "test", "test/crm/contracts/tasks_test.exs"],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        d.require(result.returncode and all("test scenario: " + cmd + " refuses noon" in result.stdout
+                                           for cmd in TASK_CASES["success"]), "old handlers should fail both refusals")
+        print("Verified both old task handlers fail the new scenarios", flush=True)
+        d.git("restore", "--", *files)
+        package = Path("_build/task-files.json")
+        package.write_text(json.dumps(files))
+        record = dict(flow="issue", milestone="B2", branch="milestone/b2", issue="GRO-80", events=[])
+        events = record["events"]
+
+        def add(stage, outcome="pass", **fields):
+            events.append(dict(stage=stage, outcome=outcome, **fields))
+
+        def cli(action, *args):
+            return json.loads(subprocess.check_output([sys.executable, "-B", d.ROOT / "factory.py", action, *args],
+                                                     text=True, input=json.dumps(record)))
+
+        add("prepare", claims=["fixture"], blockers=[], brief="fixture")
+        add("impact", "change", changes=["command_fields", "event", "read_model", "invariant"],
+            base=base, assessment="task probe")
+        add("specify", proposal=TASK_PROPOSAL, replay="additive", mode="existing_command",
+            commands=[], changedCommands=list(TASK_CASES["success"]), invariants=[TASK_RULE])
+        add("owner", proposal=TASK_PROPOSAL, owner="Karol Wojtaszek", human="synthetic only")
+        package = cli("package", "--files", package)
+        d.require(not package["registration"], "task registration changed")
+        add("scenarios", session="author", proposal=TASK_PROPOSAL, sha=base, patch=package["patch"], **TASK_CASES)
+        proof = cli("declare")
+        add("validate", **proof)
+        proof.pop("checks")
+        add("contract_review", session="reviewer", proposal=TASK_PROPOSAL, findings="synthetic",
+            impactLog=fixture_impact(base, "contract_review"), **proof)
+        d.require(cli("authorize")["authorized"], "not authorized")
+        cli("apply")
+        task_probe_handlers()
+        d.git("add", "-A")
+        tree = cli("seal")["checkedTree"]
+        d.require(tree == d.git("write-tree"), "seal mismatch")
+        print("Verified both task declarations, named refusals, retry, historical replay and seal", flush=True)
+
+
 if __name__ == "__main__":
     d.CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
+        prove_tasks(Path(folder))
     with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
         prove_employee(Path(folder))
     with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:

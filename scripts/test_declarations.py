@@ -1009,3 +1009,212 @@ class DeclarationTest(unittest.TestCase):
             for end in (restored, side):
                 with self.assertRaises(ValueError):
                     d.frozen_paths(start, end, [path])
+
+    def test_existing_command_evidence_is_separate_from_legacy_digests(self):
+        self.assertEqual(d.model_digest({**self.model, "taskReview": {"frozen": "x"}}), d.digest(self.model))
+        spec = dict(mode="existing_command", commands=[], changedCommands=["create_task", "edit_task"])
+        cases = dict(success={name: "good " + name for name in spec["changedCommands"]},
+                     rejected={name: {"valid_task_deadline": "bad " + name} for name in spec["changedCommands"]})
+        before = {"taskReview": {"frozen": "same", "additions": []}}
+        after = {"taskReview": {"frozen": "same", "additions": [
+            [cmd, title + cmd, refusal, not refusal]
+            for cmd in spec["changedCommands"] for title, refusal in
+            [("good ", None), ("bad ", "valid_task_deadline")]]}}
+        d.coverage(before, after, spec, cases)
+        for field, value in (("frozen", "altered"), ("additions", []),
+                             ("additions", after["taskReview"]["additions"] * 2)):
+            with self.assertRaises(ValueError):
+                d.coverage(before, {"taskReview": dict(after["taskReview"], **{field: value})}, spec, cases)
+        for i, value in enumerate(["edit_task", "other", "other", False]):
+            changed = copy.deepcopy(after)
+            changed["taskReview"]["additions"][0][i] = value
+            with self.assertRaises(ValueError):
+                d.coverage(before, changed, spec, cases)
+
+    def test_b2_transition_preserves_the_original_declaration_and_freezes_tooling(self):
+        import os
+        import tempfile
+        from contextlib import chdir
+        from unittest.mock import patch
+        from prove_declaration import ordinary, snapshot
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        repo = folder / "repo"
+        repo.mkdir()
+        self.enterContext(chdir(repo))
+        d.git("init", "-q")
+        self.assertEqual(len(d.TASK_TOOLING), 11)
+        for path in d.TASK_TOOLING:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text("old")
+        first = snapshot()
+        Path(d.FIXTURE).write_text("views")
+        base = snapshot()
+        for path in d.TASK_TOOLING:
+            Path(path).write_text("new")
+        child = snapshot()
+        for key, value in dict(TASK_BASE=base, TASK_TREE=d.git("rev-parse", base + "^{tree}"),
+                               VIEWS_CANDIDATE=base, VIEWS_BASE=first,
+                               TASK_BLOBS={d.FIXTURE: (d.git("rev-parse", base + ":" + d.FIXTURE),
+                                                       d.git("rev-parse", child + ":" + d.FIXTURE))}).items():
+            self.enterContext(patch.object(d, key, value))
+        prior = dict(flow="issue", milestone="B2", issue="GRO-279", events=[
+            dict(stage="impact", base=first), dict(stage="specify", mode="declaration"),
+            dict(stage="contract_review", report="3a0ae7d3cd5dba27eea1e98653bd99ac1d89edf894f1e12a0d25a3a9bc8a4112"),
+            dict(stage="build", sha=base), dict(stage="handoff", sha=base)])
+        records = [prior]
+        ordinary(records, child)
+        transition = records[-1]
+        transition.update(issue="GRO-281", milestone="B2", branch="milestone/b2")
+        manifest = d.tooling_manifest(transition)
+        self.assertEqual(manifest["milestone"], "B2")
+        for event in transition["events"][-2:]:
+            event.update(manifest=d.digest(manifest), protectedDiff=manifest["protectedDiff"],
+                         fixtureReview="reviewed " + event["stage"])
+        external = folder / "manifest.json"
+        proof = dict(manifest=manifest, checks=dict.fromkeys(d.TOOLING_CHECKS, 0), authorized=True,
+                     review=transition["events"][-2], playtest=transition["events"][-1])
+        self.enterContext(patch.dict(os.environ, GRO_281_MANIFEST=str(external)))
+        review = self.enterContext(patch.object(d, "reviewed", return_value="views"))
+        execute = self.enterContext(patch.object(d, "executable"))
+        with self.assertRaisesRegex(ValueError, "external"):
+            d.integrated(records, child)
+        for bad in (dict(authorized=False), dict(checks={}), dict(checks=dict.fromkeys(d.TOOLING_CHECKS, False)),
+                    dict(manifest={**manifest, "diff": "bad"}), dict(playtest=proof["review"])):
+            external.write_text(json.dumps({**proof, **bad}))
+            with self.assertRaises(ValueError):
+                d.integrated(records, child)
+        external.write_text(json.dumps(proof))
+        for invalid in ([prior], [transition], records + [transition], [{**prior, "issue": "GRO-1"}, transition]):
+            with self.assertRaises(ValueError):
+                d.integrated(invalid, child)
+        stale = copy.deepcopy(prior)
+        stale["events"][2]["report"] = "stale"
+        with self.assertRaises(ValueError):
+            d.integrated([stale, transition], child)
+        with patch.object(d, "TASK_BLOBS", {d.FIXTURE: ("wrong", "wrong")}), self.assertRaises(ValueError):
+            d.integrated(records, child)
+        execute.assert_not_called()
+        d.integrated(records, child)
+        self.assertIs(review.call_args.args[0], prior)
+        execute.assert_called_once_with([prior], committed=True, expected="views")
+        merge = d.git("commit-tree", "HEAD^{tree}", "-p", base, "-p", child, "-m", "land")
+        d.git("reset", "--hard", merge)
+        d.integrated(records, merge)
+        for path in ("scripts/contract_gate.py", "docs/milestone-dispatch.md", d.FIXTURE):
+            Path(path).write_text("drift")
+            snapshot()
+            Path(path).write_text("new")
+            restored = snapshot()
+            side = d.git("commit-tree", "HEAD^{tree}", "-p", merge, "-p", restored, "-m", "side")
+            for end in (restored, side):
+                d.git("reset", "--hard", end)
+                with self.assertRaises(ValueError):
+                    d.integrated(records, end)
+            d.git("reset", "--hard", merge)
+
+    def test_task_normalization_only_removes_the_reviewed_delta(self):
+        import subprocess
+
+        script = """
+        [guard] = System.argv()
+        System.argv(["guard"])
+        Code.compiler_options(no_warn_undefined: :all)
+        Code.require_file(guard)
+        field = %{name: :due_at, type: :timestamp, optional: true}
+        kind = %{field | name: :due_kind, type: {:enum, [:calendar_day, :instant]}}
+        rule = %{name: :valid_task_deadline, label: "Valid deadline"}
+        unit = %{lifecycle: :active, invariants: []}
+        cmd = %{name: :edit_task, by: [:member, :workflow], fields: [field], rejects: [:active]}
+        event = %{name: :edited, fields: [field], schema_version: 1}
+        row = %{name: :tasks, fields: [field]}
+        prior = %{trigger: %{kind: :command, name: :edit_task, data: %{title: "old"}}}
+        base = %{module: Crm.Contracts.Tasks, units: [unit], commands: [cmd], grants: [:member],
+                 events: [event], read_models: [row], scenarios: [prior], queries: [:tasks]}
+        changed = %{cmd | fields: [field, kind], rejects: [:active, rule.name]}
+        proposal = %{base | units: [%{unit | invariants: [rule]}], commands: [changed],
+                     events: [%{event | fields: [field, kind]}], read_models: [%{row | fields: [field, kind]}]}
+        frozen = DeclarationModel.task_review([base], "before").frozen
+        ^frozen = DeclarationModel.task_review([proposal], "after").frozen
+        for bad <- [
+          %{proposal | grants: []}, %{proposal | queries: []}, %{proposal | scenarios: []},
+          put_in(proposal, [:scenarios, Access.at(0), :trigger, :data, :title], "edited"),
+          put_in(proposal, [:units, Access.at(0), :lifecycle], :deleted),
+          put_in(proposal, [:commands, Access.at(0), :by], [:member]),
+          put_in(proposal, [:commands, Access.at(0), :rejects], [rule.name]),
+          put_in(proposal, [:events, Access.at(0), :schema_version], 2),
+          put_in(proposal, [:events, Access.at(0), :fields], [%{field | type: :string}, kind]),
+          put_in(proposal, [:read_models, Access.at(0), :fields], [field, kind, field])
+        ] do
+          true = DeclarationModel.task_review([bad], "after").frozen != frozen
+        end
+        for key <- [:commands, :events, :read_models],
+            fields <- [[field], [field, kind, kind], [field, %{kind | optional: false}],
+                       [field, %{kind | type: :string}]] do
+          bad = put_in(proposal, [key, Access.at(0), :fields], fields)
+          try do
+            DeclarationModel.task_review([bad], "after")
+            raise "unexpected field accepted"
+          rescue
+            MatchError -> :ok
+          end
+        end
+        """
+        subprocess.run(["mise", "exec", "--", "elixir", "-e", script, "--",
+                        d.ROOT / "declaration_model.exs"], check=True)
+
+    def test_task_replay_requires_both_refusals_and_history(self):
+        import tempfile
+        from unittest.mock import patch
+        from contract_gate import TASK_RULE, task_pairs
+        from prove_declaration import TASK_CASES
+
+        commands = list(TASK_CASES["success"])
+        spec = dict(stage="specify", mode="existing_command", commands=[], changedCommands=commands)
+        record = {"events": [spec, dict(stage="owner"), dict(stage="scenarios", **TASK_CASES)]}
+        compiled = {"scenarios": [["crm.tasks", "task", *row] for row in task_pairs(TASK_CASES)]}
+        complete = [["success", commands, []], ["history", "crm.tasks"], *[[c, TASK_RULE] for c in commands]]
+
+        def run(*args, env):
+            self.assertEqual(json.loads(env["DECLARATION_COMMANDS"]), commands)
+            self.assertEqual(json.loads(env["DECLARATION_REFUSALS"]), dict.fromkeys(commands, [TASK_RULE]))
+            self.assertEqual(env["DECLARATION_TASKS"], "true")
+            Path(env["DECLARATION_RECEIPT"]).write_text("\n".join(map(json.dumps, entries)))
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(d, "mix", run):
+            entries = complete
+            d.check_requests(record, compiled, folder)
+            for i in range(len(complete)):
+                entries = complete[:i] + complete[i + 1:]
+                with self.assertRaisesRegex(ValueError, "missing or duplicate"):
+                    d.check_requests(record, compiled, folder)
+            with self.assertRaisesRegex(ValueError, "task scenario drift"):
+                d.check_requests(record, {"scenarios": compiled["scenarios"][:-1]}, folder)
+
+    def test_existing_package_and_authorization_fail_closed_on_drift(self):
+        from unittest.mock import patch
+
+        spec = dict(mode="existing_command", commands=[])
+        files = {d.TASKS: "tasks", d.LOCK: "lock"}
+        d.check_inventory("HEAD", files, spec)
+        for invalid in [{d.TASKS: "tasks"}, {d.LOCK: "lock"},
+                        *({**files, extra: "edit"} for extra in
+                          (d.API, d.CAPABILITIES, d.FIXTURE, "lib/crm/domain.ex", "lib/crm/contracts/people.ex"))]:
+            with self.assertRaises(ValueError):
+                d.check_inventory("HEAD", invalid, spec)
+
+        models = dict(beforeModel="b" * 64, afterModel="c" * 64)
+        prefix = {"events": [dict(stage="specify", **spec), dict(stage="owner"), dict(stage="scenarios")]}
+        report = d.report_digest(prefix, models)
+        record = {"events": prefix["events"] + [dict(stage="contract_review", report=report, **models)]}
+        d.verify_report(record, models)
+        d.verify_report(record, models["afterModel"])
+        for field in models:
+            changed = {**models, field: "a" * 64}
+            with self.assertRaises(ValueError):
+                d.verify_report(record, changed)
+            with patch.object(d, "declaration", return_value=dict(report=report, **changed)), \
+                    self.assertRaisesRegex(ValueError, "model drift"):
+                d.authorize_patch(record, {"candidate": None})
+        with self.assertRaises(ValueError):
+            d.verify_report(record, models["beforeModel"])
