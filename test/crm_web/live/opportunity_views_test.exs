@@ -27,6 +27,73 @@ defmodule CrmWeb.Live.OpportunityViewsTest do
     assert has_element?(again, "#active-view", "Revision 3")
   end
 
+  test "an unavailable rejoin accepts recovery without rendering the pending editor", %{
+    conn: conn
+  } do
+    anna = signed_in(conn, "anna")
+    {:ok, first, _} = live(anna, "/opportunities")
+    first |> form("#view-form", stages: ["proposal"]) |> render_submit()
+    path = assert_patch(first)
+    draft = %{"editor" => editor(first), "stages" => ["new"], "shared" => "true"}
+    render_submit(first, "save-view", draft)
+
+    event =
+      Crm.Repo.get_by!(EhosContract.Event, stream_version: 2) |> EhosContract.Consumer.decode!()
+
+    Crm.OpportunityViews.reset()
+    {:ok, view, _} = live(anna, path)
+    assert has_element?(view, "#view-unavailable form#view-form[hidden][phx-change=draft-view]")
+    view |> element("#view-form") |> render_change(draft)
+    view |> element("#view-unavailable button") |> render_click()
+    refute has_element?(view, "#view-form input, #view-editor, #active-view")
+    refute render(view) =~ draft["editor"]
+
+    {:ok, denied, _} =
+      live(signed_in(conn, "anna", without(["crm.revise_opportunity_view"])), path)
+
+    denied |> element("#view-form") |> render_change(draft)
+    :ok = Crm.OpportunityViews.opportunity_view_revised(event)
+    denied |> element("#view-unavailable button") |> render_click()
+    refute has_element?(denied, "#view-form, #view-editor")
+    refute render(denied) =~ draft["editor"]
+    view |> element("#view-unavailable button") |> render_click()
+    assert editor(view) == draft["editor"]
+    submit(view)
+    assert has_element?(view, "#active-view", "Revision 2")
+    assert Crm.Repo.aggregate(EhosContract.Event, :count) == 2
+  end
+
+  test "toolbar recovery after the editor keeps its key until navigation", %{conn: conn} do
+    anna = signed_in(conn, "anna")
+    path = "/opportunities?q=Spring&stage=new"
+    {:ok, first, _} = live(anna, path)
+    draft = %{"editor" => editor(first), "stages" => ["proposal"]}
+    {:ok, view, _} = live(anna, path)
+    recover(view, draft)
+    render_change(view, "search", %{"q" => "Spring"})
+    render_change(view, "filter", %{"stage" => "new", "company" => ""})
+    assert editor(view) == draft["editor"]
+    render_change(view, "search", %{"q" => "Studio"})
+    assert assert_patch(view) =~ "q=Studio"
+    render_change(view, "filter", %{"stage" => "meeting"})
+    assert assert_patch(view) =~ "stage=meeting"
+    refute editor(view) == draft["editor"]
+  end
+
+  test "retry cannot restore a draft with a company the member can no longer read", %{conn: conn} do
+    company = given("crm.add_company", %{name: "Orchid Studio"}, :company_id)
+    {:ok, first, _} = live(signed_in(conn, "anna"), "/opportunities")
+    draft = %{"editor" => editor(first), "stages" => ["proposal"], "company" => company}
+    limited = signed_in(conn, "anna", without(["crm.find_company"]))
+    {:ok, view, _} = live(limited, "/opportunities")
+    render_change(view, "draft-view", draft)
+    view |> element("#view-unavailable button") |> render_click()
+    assert has_element?(view, "#view-unavailable")
+    refute has_element?(view, "#view-form input, #view-editor")
+    refute render(view) =~ draft["editor"]
+    refute render(element(view, "#view-unavailable")) =~ company
+  end
+
   test "when the projection disappears after the write, retry resolves the same view", %{
     conn: conn
   } do

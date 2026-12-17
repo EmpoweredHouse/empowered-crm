@@ -128,7 +128,7 @@ defmodule CrmWeb.OpportunityViewPanel do
       assign(socket, view_panel: draft, pending_view: nil)
     else
       :error when panel.status != :unavailable ->
-        socket
+        assign(socket, :pending_view, nil)
 
       _ ->
         assign(socket,
@@ -210,6 +210,8 @@ defmodule CrmWeb.OpportunityViewPanel do
       role="alert"
       class="rounded-lg border border-line-faint p-4"
     >
+      <%!-- LiveView needs a matching form to deliver the old draft during rejoin. --%>
+      <form id="view-form" phx-change="draft-view" hidden></form>
       This view is unavailable. Check your access or try again.
       <button class="btn btn-sm" phx-click="refresh-view">Retry</button>
       <.link patch={~p"/opportunities"} class="btn btn-sm">All opportunities</.link>

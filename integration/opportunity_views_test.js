@@ -14,6 +14,13 @@ async function run(browser) {
   }
   const author = await signedIn(process.env.AUTHOR_SESSION,1440)
   // Drop only the acknowledgement, after the server has processed the command.
+  const outage = process.env.REJOIN === "unavailable"
+  async function projection(status) {
+    const response = await fetch(base+"/projection/"+status, {method:"POST"})
+    assert.equal(response.status,200)
+    return Number(await response.text())
+  }
+  let acceptedRevision
   let dropSave = false
   await author.routeWebSocket("**/live/websocket**", socket => {
     const server = socket.connectToServer()
@@ -26,17 +33,18 @@ async function run(browser) {
       }
       server.send(data)
     })
-    server.onMessage(data => {
+    server.onMessage(async data => {
       const [,ref,,type] = JSON.parse(data)
       if (pending && type === "live_patch") return
       if (pending && type === "phx_reply" && ref === pending) {
+        if (outage) acceptedRevision = await projection("stale")
         socket.close({code:4000})
         return
       }
       socket.send(data)
     })
   })
-  async function loseReply() {
+  async function loseReply(revision) {
     const form = author.locator("#view-form")
     dropSave = true
     await author.evaluate(() => {
@@ -44,6 +52,14 @@ async function run(browser) {
       window.draft = [...new FormData(document.querySelector("#view-form"))]
     })
     await form.locator("button").click()
+    if (outage) {
+      await author.locator(".phx-connected #view-unavailable").waitFor()
+      assert.equal(await author.locator("#view-unavailable :is(input, select)").count(),0)
+      assert.equal(acceptedRevision,revision)
+      await shot(author,"unavailable-"+revision)
+      assert.equal(await projection("running"),revision)
+      await author.locator("#view-unavailable button").click()
+    }
     await author.waitForFunction(() => window.draft &&
       window.liveSocket.socket.conn !== window.oldSocket &&
       document.querySelector(".phx-connected #view-form button:enabled"))
@@ -57,7 +73,7 @@ async function run(browser) {
   assert(!await author.locator('#view-form [name="shared"]').isChecked())
   await author.locator('#view-form [name="shared"]').check()
   await shot(author,"editor")
-  await loseReply()
+  await loseReply(1)
   await author.locator("#view-form button").press("Enter")
   await author.locator("#active-view").waitFor()
   assert.equal(await author.locator("#view-picker a").count(),1)
@@ -73,7 +89,7 @@ async function run(browser) {
   const editor = author.locator("#view-editor")
   if (!await editor.locator("button").isVisible()) await editor.locator("summary").click()
   await editor.locator('[value="new"]').check()
-  await loseReply()
+  await loseReply(2)
   await editor.locator("button").click()
   await author.locator("#active-view").getByText(/Revision 2/).waitFor()
   await viewer.locator("#refresh-view").press("Enter")

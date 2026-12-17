@@ -135,13 +135,13 @@ defmodule CrmWeb.OpportunitiesLive do
   end
 
   def handle_event("search", %{"q" => q}, socket),
-    do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
+    do: patch_filters(socket, Map.put(socket.assigns.params, "q", q))
 
   def handle_event("filter", params, socket) do
     params =
       Map.merge(socket.assigns.params, Map.take(params, ["stage", "company"]))
 
-    {:noreply, push_patch(socket, to: path(params))}
+    patch_filters(socket, params)
   end
 
   def handle_event("toggle_add", _params, socket),
@@ -275,6 +275,15 @@ defmodule CrmWeb.OpportunitiesLive do
         },
         as: :opportunity
       )
+
+  # Replaying unchanged toolbar forms after the editor must not reset its key.
+  defp patch_filters(socket, params) do
+    to = path(params)
+
+    if to == path(socket.assigns.params),
+      do: {:noreply, socket},
+      else: {:noreply, push_patch(socket, to: to)}
+  end
 
   defp path(params) do
     query = params |> Enum.reject(fn {_k, v} -> v in [nil, ""] end) |> URI.encode_query()
