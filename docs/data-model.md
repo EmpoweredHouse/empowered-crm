@@ -195,6 +195,7 @@ translated and why; the contracts in `lib/crm/contracts/` are the model itself, 
 
 ## Directory filters
 
+[Saved opportunity views](phoenix.md#saved-opportunity-views) resolve active deals at read time.
 [DirectoryFilters](../lib/crm/directory_filters.ex) compiles an internal filter into a
 predicate over authorized, string-keyed fixtures. The caller chooses the record kind
 and supplies a trusted catalogue such as `%{company: %{"custom:42" => :boolean}}`.

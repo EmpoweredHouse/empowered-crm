@@ -19,6 +19,18 @@ defmodule Crm.Companies.CompaniesTable do
       columns: &columns/1
     }
 
+  @spec active_ids([String.t()]) :: MapSet.t()
+  def active_ids(ids) do
+    import Ecto.Query
+
+    query =
+      from c in "companies",
+        where: c.company_id in ^ids and c.deleted == false,
+        select: c.company_id
+
+    MapSet.new(ReadModels.repo().all(query, log: false))
+  end
+
   defp columns(row),
     do: %{
       name: row.name,

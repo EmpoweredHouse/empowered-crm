@@ -12,6 +12,16 @@ defmodule Crm.Authorizer do
   @qualifications ["crm.list_company_qualifications" | Crm.Companies.Qualifications.writes()]
   @impl true
   @spec authorize(Actor.t(), Authorizer.Request.t()) :: :ok | {:error, Authorizer.reason()}
+  def authorize(actor, %{contract: Crm.Contracts.OpportunityViews} = r) do
+    if Crm.OpportunityViews.allowed?(actor, r.capability),
+      do: Auth.authorize(actor, r),
+      else:
+        Auth.authorize(
+          %{actor | capabilities: MapSet.delete(actor.capabilities, r.capability)},
+          r
+        )
+  end
+
   def authorize(actor, %{capability: name} = r) when name in @qualifications do
     if Crm.Companies.Qualifications.allowed?(actor, name),
       do: Auth.authorize(actor, r),

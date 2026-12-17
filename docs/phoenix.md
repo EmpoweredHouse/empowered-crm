@@ -739,6 +739,31 @@ interaction and periodically while connected. The [browser regression](../integr
 uses synthetic data and runs alone after building assets with Playwright available
 to Node. Set DIRECTORY_SHOTS to a private directory for desktop and phone captures.
 
+## Saved opportunity views
+
+The [opportunity view contract](../lib/crm/contracts/opportunity_views.ex) stores a
+private definition until its author explicitly shares it. Use compact JSON with an
+optional lowercase UUID in `company_id` before `stages`, for example
+`{"stages":["meeting","proposal"]}`. Stage names are unique and sorted alphabetically.
+Local search and sorting never affect review membership. Only the author replaces
+the filters and sharing together at the expected revision. To stop sharing, save
+the next revision as private.
+
+Every operation requires its unrestricted grant, both opportunity reads and, for
+a company filter, both company reads. Replacement checks the existing and proposed
+filters under the append lock. Reuse a submission key only for the same actor
+and input. A duplicate receipt identifies the original write. Reload the current
+view before using it. A view with an inactive company cannot be used.
+
+The list counts visible, usable definitions before paging (1–100 per page).
+Resolve reads one consistent snapshot, including all current matching active IDs,
+the definition, revision and UTC time. A dated empty set is a valid result.
+A refusal or absent snapshot cannot establish a gap. Review consumers must keep
+their own authorized evidence if they need to explain earlier membership.
+The in-transaction projection keeps only the current definition, sealed under the
+author's key. Rebuild it in event order after the additive migration. Erasure
+removes the author's rows and replay skips erased definitions.
+
 ## Workspace directory views
 
 In Companies and People, **Workspace views** opens the current catalogue. A generated
