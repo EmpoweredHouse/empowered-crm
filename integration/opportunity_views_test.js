@@ -13,6 +13,43 @@ async function run(browser) {
     if (process.env.VIEW_EVIDENCE) await page.screenshot({path:process.env.VIEW_EVIDENCE+"/"+name+".png",fullPage:true})
   }
   const author = await signedIn(process.env.AUTHOR_SESSION,1440)
+  // Drop only the acknowledgement, after the server has processed the command.
+  let dropSave = false
+  await author.routeWebSocket("**/live/websocket**", socket => {
+    const server = socket.connectToServer()
+    let pending
+    socket.onMessage(data => {
+      const [,ref,,,payload] = JSON.parse(data)
+      if (dropSave && payload?.event === "save-view") {
+        pending = ref
+        dropSave = false
+      }
+      server.send(data)
+    })
+    server.onMessage(data => {
+      const [,ref,,type] = JSON.parse(data)
+      if (pending && type === "live_patch") return
+      if (pending && type === "phx_reply" && ref === pending) {
+        socket.close({code:4000})
+        return
+      }
+      socket.send(data)
+    })
+  })
+  async function loseReply() {
+    const form = author.locator("#view-form")
+    dropSave = true
+    await author.evaluate(() => {
+      window.oldSocket = window.liveSocket.socket.conn
+      window.draft = [...new FormData(document.querySelector("#view-form"))]
+    })
+    await form.locator("button").click()
+    await author.waitForFunction(() => window.draft &&
+      window.liveSocket.socket.conn !== window.oldSocket &&
+      document.querySelector(".phx-connected #view-form button:enabled"))
+    assert(await form.evaluate(el => JSON.stringify([...new FormData(el)]) === JSON.stringify(window.draft)))
+    if (!await form.isVisible()) await author.locator("#view-editor summary").click()
+  }
   await author.goto(base+"/opportunities")
   await author.locator(".phx-connected #view-editor summary").press("Enter")
   await author.locator('#view-form [value="proposal"]').press("Space")
@@ -20,8 +57,10 @@ async function run(browser) {
   assert(!await author.locator('#view-form [name="shared"]').isChecked())
   await author.locator('#view-form [name="shared"]').check()
   await shot(author,"editor")
+  await loseReply()
   await author.locator("#view-form button").press("Enter")
   await author.locator("#active-view").waitFor()
+  assert.equal(await author.locator("#view-picker a").count(),1)
   await shot(author,"desktop")
   const viewer = await signedIn(process.env.VIEWER_SESSION,390)
   await viewer.goto(base+"/opportunities")
@@ -34,6 +73,7 @@ async function run(browser) {
   const editor = author.locator("#view-editor")
   if (!await editor.locator("button").isVisible()) await editor.locator("summary").click()
   await editor.locator('[value="new"]').check()
+  await loseReply()
   await editor.locator("button").click()
   await author.locator("#active-view").getByText(/Revision 2/).waitFor()
   await viewer.locator("#refresh-view").press("Enter")

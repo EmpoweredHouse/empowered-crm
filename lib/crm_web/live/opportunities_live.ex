@@ -43,6 +43,7 @@ defmodule CrmWeb.OpportunitiesLive do
   def handle_params(params, _uri, socket) do
     {:noreply,
      socket
+     |> assign(:pending_view, nil)
      |> assign(:trash, params["trash"] == "true")
      |> assign(:q, params["q"] || "")
      |> assign(:stage, Labels.parse(:opportunity_stage, params["stage"]))
@@ -110,12 +111,26 @@ defmodule CrmWeb.OpportunitiesLive do
 
   def handle_event("dismiss-preview", _, socket), do: {:noreply, assign(socket, preview: nil)}
 
-  def handle_event("refresh-view", _, socket), do: {:noreply, load(socket)}
+  def handle_event("refresh-view", _, %{assigns: %{pending_view: nil}} = socket),
+    do: {:noreply, load(socket)}
+
+  def handle_event("refresh-view", _, socket),
+    do: {:noreply, CrmWeb.OpportunityViewPanel.recover(load(socket), socket.assigns.pending_view)}
+
+  def handle_event("draft-view", params, socket),
+    do: {:noreply, CrmWeb.OpportunityViewPanel.recover(socket, params)}
 
   def handle_event("save-view", params, socket) do
     case CrmWeb.OpportunityViewPanel.submit(socket, params) do
-      {:ok, id} -> {:noreply, push_patch(socket, to: path(%{"view" => id}))}
-      {:error, message} -> {:noreply, socket |> load() |> put_flash(:error, message)}
+      {:ok, id} ->
+        {:noreply, push_patch(socket, to: path(%{"view" => id}))}
+
+      {:error, message} ->
+        {:noreply,
+         socket
+         |> load()
+         |> CrmWeb.OpportunityViewPanel.recover(params)
+         |> put_flash(:error, message)}
     end
   end
 

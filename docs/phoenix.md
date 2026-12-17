@@ -755,6 +755,14 @@ filters under the append lock. Reuse a submission key only for the same actor
 and input. A duplicate receipt identifies the original write. Reload the current
 view before using it. A view with an inactive company cannot be used.
 
+On reconnect the open editor restores the draft and encrypted submission key
+for the same member and view, including the original expected revision. Retry
+unchanged after a lost reply. A confirmed save starts a new edit. If another
+edit won, refresh and reconcile before saving. A full reload discards the draft.
+A retired stage makes a saved definition unavailable and removes it from the
+picker. It never counts as an empty result. Recovery cannot silently drop a
+retired stage from a draft.
+
 The list counts visible, usable definitions before paging (1–100 per page).
 Resolve reads one consistent snapshot, including all current matching active IDs,
 the definition, revision and UTC time. A dated empty set is a valid result.

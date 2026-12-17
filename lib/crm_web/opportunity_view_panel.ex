@@ -86,7 +86,9 @@ defmodule CrmWeb.OpportunityViewPanel do
         view: view,
         snapshot: snapshot,
         filters: filters,
+        shared: view && view.shared,
         page: page,
+        editing: false,
         editable: editable and OpportunityViews.allowed?(actor, @resolve),
         companies: Map.new(companies, &{&1.company_id, &1.name}),
         token: Phoenix.Token.encrypt(CrmWeb.Endpoint, @salt, {actor.subject, target, key})
@@ -105,17 +107,62 @@ defmodule CrmWeb.OpportunityViewPanel do
 
   defp page(_), do: 1
 
-  @spec submit(Phoenix.LiveView.Socket.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
-  def submit(socket, p) do
+  @spec recover(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def recover(socket, params) do
+    panel = socket.assigns.view_panel
+
+    with {:ok, _, _, _, stages} <- editor(socket, params),
+         true <- Enum.all?(stages, &Labels.parse(:opportunity_stage, &1)),
+         company = params["company"],
+         true <- company in [nil, ""] or Map.has_key?(panel.companies, company) do
+      filters = %{"stages" => stages, "company_id" => company}
+
+      draft = %{
+        panel
+        | editing: true,
+          token: params["editor"],
+          filters: filters,
+          shared: params["shared"] == "true"
+      }
+
+      assign(socket, view_panel: draft, pending_view: nil)
+    else
+      :error when panel.status != :unavailable ->
+        socket
+
+      _ ->
+        assign(socket,
+          view_panel: %{status: :unavailable},
+          pending_view: Map.take(params, ~w(editor stages company shared))
+        )
+    end
+  end
+
+  defp editor(socket, p) do
     subject = socket.assigns.actor.subject
 
-    with {:ok, %{subject: ^subject} = actor} <- ContractCall.actor(socket),
+    with %{status: :ready, editable: true, view: view} <- socket.assigns.view_panel,
+         {:ok, %{subject: ^subject} = actor} <- ContractCall.actor(socket),
          token when is_binary(token) <- p["editor"],
          {:ok, {^subject, target, key}} <-
            Phoenix.Token.decrypt(socket, @salt, token, max_age: :infinity),
+         true <- same_view?(view, target),
          stages when is_list(stages) <- p["stages"] || [],
          true <- Enum.all?(stages, &is_binary/1),
-         true <- is_nil(p["company"]) or is_binary(p["company"]),
+         true <- is_nil(p["company"]) or is_binary(p["company"]) do
+      {:ok, actor, target, key, stages}
+    else
+      _ -> :error
+    end
+  end
+
+  defp same_view?(nil, nil), do: true
+  defp same_view?(%{opportunity_view_id: id}, {id, _revision}), do: true
+  defp same_view?(_, _), do: false
+
+  @spec submit(Phoenix.LiveView.Socket.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
+  def submit(socket, p) do
+    with {:ok, actor, target, key, stages} <- editor(socket, p),
          json = Definition.encode(stages, p["company"]),
          {name, input} =
            command(target, %{"definition" => json, "shared" => p["shared"] == "true"}),
@@ -131,8 +178,11 @@ defmodule CrmWeb.OpportunityViewPanel do
          {:ok, %{}} <- ContractCall.query(socket, @resolve, %{opportunity_view_id: id}) do
       {:ok, id}
     else
-      {:error, message} when is_binary(message) -> {:error, message}
-      _ -> {:error, "Unable to verify this view. Reload and try again."}
+      {:error, message} when is_binary(message) ->
+        {:error, message}
+
+      _ ->
+        {:error, "Unable to verify this view. Retry unchanged or refresh to discard your draft."}
     end
   end
 
@@ -205,11 +255,11 @@ defmodule CrmWeb.OpportunityViewPanel do
           class="btn btn-sm"
         >Next views</.link>
       </details>
-      <details :if={@panel.editable} id="view-editor" class="mt-2">
+      <details :if={@panel.editable} id="view-editor" open={@panel.editing} class="mt-2">
         <summary class="cursor-pointer font-medium">
           {if @panel.view, do: "Edit view", else: "Save a view"}
         </summary>
-        <form id="view-form" phx-submit="save-view" class="mt-3 grid gap-3">
+        <form id="view-form" phx-change="draft-view" phx-submit="save-view" class="mt-3 grid gap-3">
           <input type="hidden" name="editor" value={@panel.token} />
           <fieldset>
             <legend class="mb-2">Choose one or more stages</legend>
@@ -247,7 +297,7 @@ defmodule CrmWeb.OpportunityViewPanel do
               class="checkbox checkbox-sm"
               name="shared"
               value="true"
-              checked={@panel.view && @panel.view.shared}
+              checked={@panel.shared}
             />Share with workspace
           </label>
           <p class="text-fg-secondary">
