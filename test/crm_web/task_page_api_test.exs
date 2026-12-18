@@ -64,25 +64,108 @@ defmodule CrmWeb.TaskPageApiTest do
     assert %{"total" => 0} = row(query(token, @name, %{q: String.duplicate("ą", 64)}))
   end
 
-  test "every link needs its own grants and an existing target" do
+  test "linking after destruction leaves unrelated views and full counts available" do
+    ben = member("ben")
+    carol = member("carol")
+    mine = create(ben, "crm.create_task", %{title: "Plan", assignee_id: "ben"}, "task_id")
+    trash = create(carol, "crm.create_task", %{title: "Old"}, "task_id")
+    accepted(command(carol, "crm.delete_task", %{task_id: trash}))
+    company = create(carol, "crm.add_company", %{name: "Former"}, "company_id")
+    accepted(command(carol, "crm.delete_company", %{company_id: company}))
+    accepted(command(carol, "crm.destroy_company", %{company_id: company}))
+    other = create(carol, "crm.create_task", %{title: "Follow up"}, "task_id")
+    accepted(command(carol, "crm.link_task", %{task_id: other, company_id: company}))
+    before = Crm.Repo.aggregate(EhosContract.Event, :count)
+
+    for _ <- 1..3 do
+      assert %{
+               "items" => [%{"task_id" => ^mine}],
+               "total" => 1,
+               "mine_count" => 1,
+               "all_count" => 2,
+               "unassigned_count" => 1,
+               "overdue_count" => 0,
+               "done_count" => 0,
+               "due_undated_count" => 1,
+               "status_todo_count" => 1,
+               "restricted_count" => 0
+             } =
+               row(query(ben, @name, %{view: "mine", page_size: 1}))
+    end
+
+    assert %{
+             "items" => [%{"task_id" => ^trash}],
+             "total" => 1,
+             "all_count" => 2,
+             "mine_count" => 0
+           } = row(query(carol, @name, %{in_trash: true}))
+
+    assert %{"total" => 2, "due_undated_count" => 2, "status_todo_count" => 2} =
+             row(query(ben, @name, %{}))
+
+    assert %{
+             "items" => [%{"task_id" => ^other}],
+             "total" => 1,
+             "mine_count" => 0,
+             "all_count" => 1
+           } = page = row(query(ben, @name, %{q: "Follow"}))
+
+    refute Jason.encode!(page) =~ company
+    assert Crm.Repo.aggregate(EhosContract.Event, :count) == before
+  end
+
+  test "every linked type needs direct unrestricted coverage even for absent targets" do
     writer = member("writer")
     id = create(writer, "crm.create_task", %{title: "Follow up", assignee_id: "ben"}, "task_id")
     person = create(writer, "crm.add_person", %{name: %{first_name: "Test"}}, "person_id")
     company = create(writer, "crm.add_company", %{name: "Example"}, "company_id")
     accepted(command(writer, "crm.link_task", %{task_id: id, person_id: person}))
     accepted(command(writer, "crm.link_task", %{task_id: id, company_id: company}))
-    links = ~w(crm.list_people crm.find_person crm.list_companies crm.find_company)
 
-    for grant <- links do
-      assert row(query(credential("ben", @grants ++ (links -- [grant])), @name, %{})) == nil
+    for link <- [%{company_id: "missing"}, %{person_id: "unknown"}, %{opportunity_id: "absent"}] do
+      accepted(command(writer, "crm.link_task", Map.put(link, :task_id, id)))
     end
 
-    token = credential("ben", @grants ++ links)
-    assert %{"mine_count" => 1, "total" => 1} = row(query(token, @name, %{}))
-    accepted(command(writer, "crm.link_task", %{task_id: id, company_id: "missing"}))
+    links = ~w(crm.list_people crm.find_person crm.list_companies crm.find_company
+               crm.list_opportunities crm.find_opportunity)
+    grants = @grants ++ links
+    token = credential("ben", grants)
+    before = Crm.Repo.aggregate(EhosContract.Event, :count)
+
+    for grant <- links do
+      assert row(query(credential("ben", grants -- [grant]), @name, %{})) == nil
+      scoped = credential("ben", grants, %{grant => %{"record_id" => ["absent"]}})
+      assert row(query(scoped, @name, %{})) == nil
+    end
+
+    assert %{"mine_count" => 1, "total" => 1, "items" => [%{"task_id" => ^id}]} =
+             row(query(token, @name, %{}))
+
+    assert Crm.Repo.aggregate(EhosContract.Event, :count) == before
+  end
+
+  test "an incomplete directory withholds counts until replay catches up" do
+    token = member("ben")
+    id = create(token, "crm.create_task", %{title: "Read"}, "task_id")
+    company = create(token, "crm.add_company", %{name: "Example"}, "company_id")
+    accepted(command(token, "crm.link_task", %{task_id: id, company_id: company}))
+    key = "crm.companies:read_model:companies"
+    consumer = EhosContract.Implementations.consumer(key)
+    before = Crm.Repo.aggregate(EhosContract.Event, :count)
+    EhosContract.Subscription.register!(Crm.Repo, [consumer])
     assert row(query(token, @name, %{})) == nil
-    accepted(command(writer, "crm.unlink_task", %{task_id: id, company_id: "missing"}))
+    EhosContract.Subscription.register!(Crm.Repo)
     assert %{"total" => 1} = row(query(token, @name, %{}))
+
+    assert [%{status: "stale"}] =
+             EhosContract.Subscription.register!(Crm.Repo, [%{consumer | version: "changed"}])
+
+    assert row(query(token, @name, %{})) == nil
+    assert :ok = EhosContract.Subscription.rebuild(Crm.Repo, key)
+    assert row(query(token, @name, %{})) == nil
+    assert %{failing: []} = EhosContract.Testing.drain(only: [key])
+    assert %{"total" => 1, "items" => [%{"task_id" => ^id}]} = row(query(token, @name, %{}))
+    assert Crm.Repo.aggregate(EhosContract.Event, :count) == before
   end
 
   test "the endpoint discards raw search text and refuses repeated scalar keys" do

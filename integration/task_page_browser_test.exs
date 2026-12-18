@@ -18,7 +18,11 @@ defmodule CrmWeb.TaskPageBrowserTest do
     })
 
     given("crm.create_task", %{title: "Plan the handoff", assignee_id: "ben"})
-    given("crm.create_task", %{title: "Review next steps", status: :done})
+    company = given("crm.add_company", %{name: "Former"}, :company_id)
+    given("crm.delete_company", %{company_id: company})
+    given("crm.destroy_company", %{company_id: company})
+    other = given("crm.create_task", %{title: "Review next steps", status: :done}, :task_id)
+    given("crm.link_task", %{task_id: other, company_id: company})
     cookie = get(signed_in(conn, "ben"), "/tasks").resp_cookies["_crm_key"].value
 
     {output, status} =

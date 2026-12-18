@@ -53,10 +53,17 @@ defmodule Crm.Tasks.TaskPage do
     names =
       ~w(crm.tasks:read_model:tasks crm.companies:read_model:companies crm.people:read_model:people crm.opportunities:read_model:opportunities)
 
-    unless ReadModels.repo().exists?(
-             from s in EhosContract.SubscriptionRecord,
-               where: s.name in ^names and s.status != "running"
-           ) do
+    # Inline delivery precedes registration in manual mode. Once registered,
+    # require the complete set on the same snapshot as the tasks.
+    states =
+      ReadModels.repo().all(
+        from s in EhosContract.SubscriptionRecord,
+          where: s.name in ^names,
+          select: {s.mode, s.status}
+      )
+
+    if (states == [] and EhosContract.Config.fetch!(:subscriptions) == :manual) or
+         (length(states) == length(names) and Enum.all?(states, &(&1 == {"inline", "running"}))) do
       snapshot(p, subject, window, access)
     end
   end

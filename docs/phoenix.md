@@ -507,9 +507,17 @@ Beyond 1,000 pages the list shows the limit and offers larger pages or narrower
 filters. Invalid input or unverifiable access clears rows and totals. Retry
 refreshes the credential and reads again without repeating a command.
 
-[Link verification](../lib/crm/tasks/page_access.ex) checks every linked record
-against its directory, including trashed records that the find query still
-returns. Missing records or insufficient evidence of access withhold the page.
+[Link verification](../lib/crm/tasks/page_access.ex) requires direct, unrestricted
+list and find permission for every linked type. These grants cover every ID of
+that type. A link can name a destroyed record or an ID that never existed, so
+requiring a matching row would block unrelated tasks indefinitely. Absence
+grants nothing. The page returns no linked content and infers no restriction.
+
+The typed link lists must match the task’s indexed IDs. The task and three
+directory projections must be running inline on the same snapshot. EHOS manual
+mode projects inline before registration. Incomplete registration, stale or
+rebuilding projections and missing or scoped grants withhold rows and counts.
+Retry checks access again without changing the links.
 Assignment alone grants no access. GRO-277 must supply confirmed restriction,
 hiding and restoration decisions here and verify them against real changes
 before restricted access is accepted. Until then only synthetic checks exercise

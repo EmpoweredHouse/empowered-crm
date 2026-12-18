@@ -195,6 +195,7 @@ defmodule CrmWeb.TaskPageTest do
     assert has_element?(view, "#tasks-error")
     refute has_element?(view, "#task-#{id}")
     refute has_element?(view, "#tasks-summary")
+    refute has_element?(view, "#tasks-mine", "My Tasks 1")
     Hammox.expect(CrmWeb.RecordQueryMock, :read, &CrmWeb.RecordQueryImpl.read/3)
     view |> element("#tasks-retry") |> render_click()
     assert has_element?(view, "#task-#{id}")

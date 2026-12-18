@@ -30,19 +30,17 @@ defmodule Crm.Tasks.PageAccess do
         ~w(crm.list_opportunities crm.find_opportunity)
       )
 
+    # Unrestricted list and find cover every ID of that type, including links
+    # accepted after destruction. Check the same ordered IDs as Crm.Links.ids/1.
     dynamic(
       [t],
       fragment(
         """
         CASE WHEN
-          jsonb_array_length(?->'company_ids') + jsonb_array_length(?->'person_ids')
-            + jsonb_array_length(?->'opportunity_ids') = cardinality(?)
-          AND NOT EXISTS (SELECT FROM jsonb_array_elements_text(?->'company_ids') link(id)
-            WHERE NOT ? OR NOT EXISTS (SELECT FROM companies c WHERE c.company_id = link.id))
-          AND NOT EXISTS (SELECT FROM jsonb_array_elements_text(?->'person_ids') link(id)
-            WHERE NOT ? OR NOT EXISTS (SELECT FROM people p WHERE p.person_id = link.id))
-          AND NOT EXISTS (SELECT FROM jsonb_array_elements_text(?->'opportunity_ids') link(id)
-            WHERE NOT ? OR NOT EXISTS (SELECT FROM opportunities o WHERE o.opportunity_id = link.id))
+          (?->'company_ids') || (?->'person_ids') || (?->'opportunity_ids') = to_jsonb(?)
+          AND (?->'company_ids' = '[]'::jsonb OR ?)
+          AND (?->'person_ids' = '[]'::jsonb OR ?)
+          AND (?->'opportunity_ids' = '[]'::jsonb OR ?)
         THEN 'readable' ELSE 'unavailable' END
         """,
         t.data,
