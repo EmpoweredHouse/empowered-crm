@@ -185,6 +185,7 @@ defmodule Crm.Contracts.ApiCapabilitiesTest do
         entry("crm.tasks_of_record", :query, %{record_id: "company-1"}),
         entry("crm.tasks_of_assignee", :query, %{assignee_id: "member-1"}),
         entry("crm.list_tasks", :query, %{}),
+        entry("crm.page_tasks", :query, %{}),
         entry("crm.search_tasks", :query, %{term: "Renewal"}),
         entry("crm.find_task", :query, %{task_id: "task-1"}),
         entry("crm.timeline", :query, %{record_id: "company-1"}),

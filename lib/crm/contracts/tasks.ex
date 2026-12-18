@@ -240,6 +240,94 @@ defmodule Crm.Contracts.Tasks do
     )
   end
 
+  read_model :task_page, "Task page and full counts", projects: [] do
+    field(:as_of, :timestamp, label: "One server instant for all Europe/Warsaw deadline groups")
+    field(:page, :integer)
+    field(:page_size, :integer, label: "Shared limit across readable and restricted items")
+
+    field(:total, :integer,
+      label: "Full selected count. Sum each breakdown separately and add restricted_count to each"
+    )
+
+    field(:items, {:list, :task_page_item}, label: "Readable tasks on this page")
+
+    field(:restricted_items, {:list, :restricted_task_page_item},
+      label:
+        "Show only Restricted task, deadline and authorized Contact owner. No links, task actions or sorting by hidden data"
+    )
+
+    field(:restricted_count, :integer,
+      label:
+        "Full restricted section in the selected view, outside all due groups and status columns"
+    )
+
+    field(:all_count, :integer, label: "All readable active tasks, including completed tasks")
+    field(:mine_count, :integer, label: "Assigned to the viewer, including completed tasks")
+
+    field(:unassigned_count, :integer,
+      label: "Readable tasks with no assignee, including completed tasks"
+    )
+
+    field(:overdue_count, :integer, label: "Unfinished and late")
+    field(:done_count, :integer, label: "Completed readable tasks")
+
+    field(:due_overdue_count, :integer)
+    field(:due_today_count, :integer)
+    field(:due_next_seven_days_count, :integer)
+    field(:due_later_count, :integer)
+    field(:due_undated_count, :integer, label: "No due date")
+    field(:due_done_count, :integer, label: "Done takes precedence over any deadline")
+    field(:status_todo_count, :integer)
+    field(:status_in_progress_count, :integer)
+    field(:status_done_count, :integer)
+  end
+
+  query :page_tasks, "Page tasks with matching list and board counts",
+    reads: :task_page,
+    by: :member,
+    returns: :one,
+    source: "GRO-84 v1",
+    description: """
+    Recheck direct unrestricted page_tasks, list_tasks and find_task grants and access
+    to every linked record on each request. No delegation or admin bypass. Validate inputs
+    before reading. If verification fails, return no page or counts and allow retry.
+    Use one authorized snapshot for rows and totals.
+    Filter by search and status before counting each task once per overlapping tab.
+    Group and sort the selected view before paging. Return full totals even on empty pages.
+    """ do
+    param(:view, {:enum, [:all, :mine, :unassigned, :overdue, :done]},
+      optional: true,
+      label: "Default All. Existing Mine links select the signed-in member's tasks"
+    )
+
+    param(:status, :task_status, optional: true, label: "Readable tasks in this status only")
+
+    param(:q, :string,
+      optional: true,
+      label:
+        "Literal case-insensitive search of readable titles and bodies, up to 128 UTF-8 bytes"
+    )
+
+    param(:sort, {:enum, [:title, :status, :due, :assignee]},
+      optional: true,
+      label: "Default effective deadline, undated last. Break readable ties by task ID"
+    )
+
+    param(:dir, {:enum, [:asc, :desc]}, optional: true, label: "Direction, default ascending")
+    param(:page, :integer, optional: true, label: "Page number from 1 to 1,000, default 1")
+    param(:page_size, :integer, optional: true, label: "Rows per page from 1 to 100, default 25")
+
+    param(:in_trash, :boolean,
+      optional: true,
+      label: "Default false. Trash is separate from active tab counts"
+    )
+
+    constraint(
+      :restricted_assignments,
+      "Only the assignee sees or counts a confirmed restriction in Mine and, when late, Overdue. Exclude it everywhere else and whenever search or status filters apply."
+    )
+  end
+
   query :tasks_of_record, "The tasks of a record, soonest due first",
     reads: :tasks,
     by: :member do
