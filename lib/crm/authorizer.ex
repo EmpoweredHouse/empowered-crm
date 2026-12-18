@@ -124,6 +124,16 @@ defmodule Crm.Authorizer do
       when capability in ["crm.search_people", "crm.page_people"],
       do: search(actor, request, "person_id", "crm.list_people", "crm.find_person")
 
+  def authorize(actor, %{kind: :query, capability: "crm.page_tasks"} = request) do
+    if task_page?(actor),
+      do: search(actor, request, "task_id", "crm.list_tasks", "crm.find_task"),
+      else:
+        Auth.authorize(
+          %{actor | capabilities: MapSet.delete(actor.capabilities, request.capability)},
+          request
+        )
+  end
+
   def authorize(actor, %{kind: :query, capability: "crm.search_tasks"} = request),
     do: search(actor, request, "task_id", "crm.list_tasks", "crm.find_task")
 
@@ -144,6 +154,10 @@ defmodule Crm.Authorizer do
     do: search(actor, request, "opportunity_id", "crm.list_opportunities", "crm.find_opportunity")
 
   def authorize(actor, request), do: Auth.authorize(actor, request)
+
+  @spec task_page?(term()) :: boolean()
+  def task_page?(actor),
+    do: Enum.all?(~w(crm.page_tasks crm.list_tasks crm.find_task), &direct?(actor, &1))
 
   @spec direct?(term(), String.t()) :: boolean()
   def direct?(%Actor{kind: :credential, act: nil, subject: subject} = actor, name)

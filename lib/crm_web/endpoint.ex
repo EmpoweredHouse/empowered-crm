@@ -116,6 +116,16 @@ defmodule CrmWeb.Endpoint do
              action in ~w(crm.save_metric_formula crm.activate_metric_formula crm.define_metric crm.revise_metric crm.activate_manual_metric crm.set_metric_enabled crm.restore_metric_version crm.define_custom_field crm.revise_custom_field crm.archive_custom_field crm.set_account_brief crm.set_account_rating crm.clear_account_rating crm.set_account_tags) ->
         %{conn | query_string: ""}
 
+      {"api", "queries", "crm.page_tasks"} ->
+        parsed = Plug.Conn.fetch_query_params(conn)
+
+        params =
+          if Enum.count(URI.query_decoder(conn.query_string)) == map_size(parsed.query_params),
+            do: parsed.query_params,
+            else: %{"page" => "invalid"}
+
+        %{parsed | query_string: "", query_params: params}
+
       {"api", "queries", "crm.last_contacts"} ->
         protect_contacts(Plug.Conn.fetch_query_params(conn))
 

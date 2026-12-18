@@ -26,6 +26,10 @@ defmodule CrmWeb.Navigation do
     %{links: links, can_create?: can_create?}
   end
 
+  defp destination(actor, %{key: :tasks} = entry) do
+    if Crm.Authorizer.task_page?(actor), do: entry
+  end
+
   defp destination(actor, entry) do
     cond do
       Enum.any?(entry.read, &ContractCall.can?(actor, &1)) ->
@@ -111,7 +115,7 @@ defmodule CrmWeb.Navigation do
         label: "Tasks",
         path: ~p"/tasks",
         icon: "hero-check-circle",
-        read: ["crm.list_tasks"],
+        read: ["crm.page_tasks"],
         create: "crm.create_task",
         views: [CrmWeb.TasksLive, CrmWeb.TaskLive]
       },

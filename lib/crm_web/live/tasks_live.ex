@@ -1,17 +1,26 @@
 defmodule CrmWeb.TasksLive do
-  @moduledoc """
-  Every task, as a table: searched by title, filtered by status and to the signed-in member's
-  own, sorted by a column, and the trash, from where a task is restored. A task is created here,
-  given to its creator, and opened on its own page; it is marked done from the table.
-  """
+  @moduledoc "A member's task views, matching totals, creation and trash recovery."
 
   use CrmWeb, :live_view
 
-  alias Crm.Tasks.Deadline
   alias CrmWeb.{ContractCall, TaskForm}
   alias CrmWeb.Live.{Labels, Records}
 
-  @sorts ~w(title status due assignee)
+  @tabs [
+    {"all", "All Tasks", :all_count},
+    {"mine", "My Tasks", :mine_count},
+    {"unassigned", "Unassigned", :unassigned_count},
+    {"overdue", "Overdue", :overdue_count},
+    {"done", "Done", :done_count}
+  ]
+  @groups [
+    overdue: "Overdue",
+    today: "Today",
+    next_seven_days: "Next seven days",
+    later: "Later",
+    undated: "No due date",
+    done: "Done"
+  ]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -25,65 +34,94 @@ defmodule CrmWeb.TasksLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
+    raw = Map.take(params, ~w(q sort dir trash status mine view page page_size))
+    safe = Map.filter(raw, fn {_, value} -> is_binary(value) end)
+    view = safe["view"] || if(safe["mine"] == "true", do: "mine", else: "all")
+    status = Labels.parse(:task_status, safe["status"])
+    page = number(safe["page"], 1)
+    size = number(safe["page_size"], 25)
+    sort = safe["sort"] || "due"
+    dir = safe["dir"] || "asc"
+    trash = safe["trash"] == "true"
+    q = safe["q"] || ""
+
+    valid =
+      raw == safe and page in 1..1000 and size in 1..100 and
+        view in ~w(all mine unassigned overdue done) and sort in ~w(title status due assignee) and
+        dir in ~w(asc desc) and safe["trash"] in [nil, "true", "false"] and
+        safe["mine"] in [nil, "true", "false"] and (safe["status"] in [nil, ""] or status != nil) and
+        byte_size(q) <= 128 and String.valid?(q) and not String.contains?(q, <<0>>)
+
+    query =
+      if valid,
+        do: %{
+          view: view,
+          q: q,
+          status: status,
+          sort: sort,
+          dir: dir,
+          in_trash: trash,
+          page: page,
+          page_size: size
+        }
+
     {:noreply,
      socket
-     |> assign(:trash, params["trash"] == "true")
-     |> assign(:q, params["q"] || "")
-     |> assign(:status, Labels.parse(:task_status, params["status"]))
-     |> assign(:mine, params["mine"] == "true")
-     |> assign(:sort, if(params["sort"] in @sorts, do: params["sort"], else: "due"))
-     |> assign(:dir, if(params["dir"] == "desc", do: "desc", else: "asc"))
-     |> assign(:params, Map.take(params, ~w(q sort dir trash status mine)))
+     |> assign(
+       trash: trash,
+       view: view,
+       q: q,
+       status: status,
+       sort: sort,
+       dir: dir,
+       params: Map.delete(safe, "page"),
+       query: query,
+       tabs: @tabs,
+       groups: @groups
+     )
      |> load()}
   end
 
+  defp number(nil, default), do: default
+
+  defp number(value, _) when byte_size(value) <= 4 do
+    case Integer.parse(value) do
+      {n, ""} -> n
+      _ -> nil
+    end
+  end
+
+  defp number(_, _), do: nil
+
+  defp load(%{assigns: %{query: nil}} = socket), do: display(socket, nil)
+
   defp load(socket) do
-    %{trash: trash, q: q, sort: sort, dir: dir, status: status, mine: mine, actor: actor} =
-      socket.assigns
+    with {:ok, actor} <- ContractCall.actor(socket),
+         {:ok, page} <-
+           CrmWeb.RecordQuery.current().read(actor, "crm.page_tasks", socket.assigns.query) do
+      display(socket, page)
+    else
+      _ -> display(socket, nil)
+    end
+  end
 
-    rows =
-      socket
-      |> ContractCall.rows("crm.list_tasks", %{in_trash: trash, status: status})
-      |> Enum.filter(&(not mine or &1.assignee_id == actor.subject))
-      |> Records.search(q, &[&1.title, Records.get(&1.body, :markdown)])
-      |> sort_tasks(sort, dir)
-
-    window = Deadline.window(EhosContract.Clock.now())
-
+  defp display(socket, page) do
     socket
-    |> assign(:window, window)
-    |> assign(:count, length(rows))
-    |> stream(:tasks, rows, reset: true)
+    |> assign(result: page, count: page && page.total)
+    |> stream(:tasks, if(page, do: page.items, else: []), reset: true)
   end
 
-  defp sort_tasks(rows, "due", "asc"), do: rows
-
-  defp sort_tasks(rows, "due", "desc") do
-    {dated, undated} = Enum.split_while(rows, & &1.due_at)
-    Enum.reverse(dated, undated)
-  end
-
-  defp sort_tasks(rows, sort, dir), do: Records.sort(rows, key(sort), dir)
-
-  defp key("title"), do: & &1.title
-
-  defp key("status") do
-    statuses = Enum.map(Labels.choices(:task_status), &elem(&1, 0))
-    &Enum.find_index(statuses, fn status -> status == &1.status end)
-  end
-
-  defp key("assignee"), do: & &1.assignee_id
+  defp tab(params, view),
+    do: params |> Map.drop(~w(mine trash)) |> Map.put("view", view) |> path()
 
   @impl true
+  def handle_event("retry", _, socket), do: {:noreply, load(socket)}
+
   def handle_event("search", %{"q" => q}, socket),
     do: {:noreply, push_patch(socket, to: path(Map.put(socket.assigns.params, "q", q)))}
 
   def handle_event("filter", params, socket) do
-    params =
-      socket.assigns.params
-      |> Map.put("status", params["status"])
-      |> Map.put("mine", if(params["mine"] == "true", do: "true"))
-
+    params = Map.merge(socket.assigns.params, Map.take(params, ~w(status page_size)))
     {:noreply, push_patch(socket, to: path(params))}
   end
 
@@ -176,11 +214,26 @@ defmodule CrmWeb.TasksLive do
             <.input
               type="select"
               name="status"
+              aria-label="Task status"
               value={@status && Atom.to_string(@status)}
               options={[{"Every status", ""} | Labels.options(:task_status)]}
               class="select select-sm h-9"
             />
-            <.input type="checkbox" name="mine" value={@mine} label="Mine" />
+            <label class="flex items-center gap-2 text-sm">
+              Per page
+              <select name="page_size" class="select select-sm w-20">
+                <option
+                  :for={
+                    size <-
+                      Enum.uniq([(@query && @query.page_size) || 25, 10, 25, 50, 100]) |> Enum.sort()
+                  }
+                  value={size}
+                  selected={@query && size == @query.page_size}
+                >
+                  {size}
+                </option>
+              </select>
+            </label>
           </.form>
         </.toolbar>
       </:toolbar>
@@ -217,12 +270,38 @@ defmodule CrmWeb.TasksLive do
         </.form>
       </.form_panel>
 
+      <nav aria-label="Task views" class="mb-3 flex flex-wrap gap-1">
+        <.link
+          :for={{key, label, count} <- @tabs}
+          id={"tasks-#{key}"}
+          patch={tab(@params, key)}
+          aria-current={if !@trash and key == @view, do: "page"}
+          class="btn btn-sm btn-ghost aria-[current=page]:bg-surface-3"
+        >
+          {label} {if @result, do: Map.fetch!(@result, count)}
+        </.link>
+      </nav>
+      <div :if={!@result} id="tasks-error" role="alert" class="flex flex-wrap items-center gap-3">
+        {if @query,
+          do: "Tasks and counts are unavailable. Check your access and try again.",
+          else: "Check the filters, search (up to 128 bytes), page (1–1000) and page size (1–100)."}
+        <.button phx-click="retry" id="tasks-retry">Retry</.button>
+        <.link patch={~p"/tasks"} class="underline">Reset filters</.link>
+      </div>
+      <div
+        :if={@result}
+        id="tasks-summary"
+        class="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-fg-secondary"
+      >
+        <span :for={{group, label} <- @groups}>{label} {Map.fetch!(@result, :"due_#{group}_count")}</span>
+        <span :if={@result.restricted_count > 0}>Restricted {@result.restricted_count}</span>
+      </div>
       <.empty :if={@count == 0} id="tasks-empty">
         {if(@trash, do: "The trash is empty.", else: "No tasks match.")}
       </.empty>
 
       <.table
-        :if={@count > 0}
+        :if={@result && @result.items != []}
         id="tasks"
         container_class="-mx-4 first:-mt-4 border-b border-line-faint md:-mx-6 md:first:-mt-6 [&_td]:h-11"
         rows={@streams.tasks}
@@ -234,7 +313,7 @@ defmodule CrmWeb.TasksLive do
             "font-medium",
             task.status == :done && "text-fg-tertiary line-through"
           ]}>
-            {Records.name(task.title, "Untitled task")}
+            <.link navigate={~p"/tasks/#{task.task_id}"}>{Records.name(task.title, "Untitled task")}</.link>
           </span>
         </:col>
         <:col :let={{_id, task}} label="Status" sort="status">
@@ -243,9 +322,9 @@ defmodule CrmWeb.TasksLive do
         <:col :let={{_id, task}} label="Due" sort="due">
           <span
             class="block w-36 whitespace-normal break-words py-2 text-xs tabular-nums md:w-auto"
-            data-deadline={Deadline.classify(task, @window)}
+            data-deadline={task.due_group}
           >
-            {TaskForm.label(task)}
+            {Keyword.fetch!(@groups, task.due_group)} {TaskForm.label(task)}
           </span>
         </:col>
         <:col :let={{_id, task}} label="Assignee" sort="assignee">
@@ -285,6 +364,36 @@ defmodule CrmWeb.TasksLive do
           </.button>
         </:action>
       </.table>
+      <section :if={@result && @result.restricted_items != []} id="restricted-tasks" class="my-4">
+        <h2 class="font-medium">Restricted assignments</h2>
+        <p :for={item <- @result.restricted_items} class="border-b border-line-faint py-3">
+          Restricted task · {if item.due_at, do: TaskForm.label(item), else: "No due date"}
+        </p>
+      </section>
+      <div :if={@result} class="my-4">
+        <p :if={@count > 0 && @result.items == [] && @result.restricted_items == []}>
+          No tasks on this page.
+        </p>
+        <p :if={@count > 1000 * @result.page_size} role="status">
+          Only the first 1,000 pages are available. Choose a larger page size or narrow your filters.
+        </p>
+        <nav aria-label="Task pages" class="flex flex-wrap items-center gap-3 text-sm">
+          <.link :if={@result.page > 1} id="tasks-first" class="underline" patch={path(@params)}>First</.link>
+          <.link
+            :if={@result.page > 1}
+            id="tasks-previous"
+            class="btn btn-sm"
+            patch={path(Map.put(@params, "page", @result.page - 1))}
+          >Previous</.link>
+          Page {@result.page} · {@count} total
+          <.link
+            :if={@result.page < 1000 && @count > @result.page * @result.page_size}
+            id="tasks-next"
+            class="btn btn-sm"
+            patch={path(Map.put(@params, "page", @result.page + 1))}
+          >Next</.link>
+        </nav>
+      </div>
     </Layouts.crm>
     """
   end

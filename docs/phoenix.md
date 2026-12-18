@@ -489,6 +489,36 @@ cannot edit a saved item. If the create grant is lost before its receipt reaches
 the browser, check Tasks or Notes and link the existing item from its page with
 the link grant. A received creation receipt still supports **Retry link** directly.
 
+## Task views and counts
+
+The task list and board share [one page](../lib/crm/tasks/page_tasks.ex).
+Each read requires direct, unrestricted page, list and find grants, including
+when a member follows an old Mine link. Creation has its own grant.
+One repeatable snapshot and one Warsaw window cover every count and item.
+Literal, case-insensitive search of titles and Markdown bodies (128 UTF-8 bytes
+maximum) and status narrow the five overlapping active totals before tab
+selection. Trash is separate. The selected total equals the sum of the six
+deadline groups plus restricted assignments, or the three status counts plus
+restricted assignments. A completed task stays in its assignee’s view.
+
+Deadline groups precede the chosen column order. Task identity breaks ties
+internally. The default is 25 items, up to 100. Empty pages retain totals.
+Beyond 1,000 pages the list shows the limit and offers larger pages or narrower
+filters. Invalid input or unverifiable access clears rows and totals. Retry
+refreshes the credential and reads again without repeating a command.
+
+[Link verification](../lib/crm/tasks/page_access.ex) checks every linked record
+against its directory, including trashed records that the find query still
+returns. Missing records or insufficient evidence of access withhold the page.
+Assignment alone grants no access. GRO-277 must supply confirmed restriction,
+hiding and restoration decisions here and verify them against real changes
+before restricted access is accepted. Until then only synthetic checks exercise
+those outcomes. A confirmed restriction contributes only to the assignee’s
+unfiltered My Tasks and, when unfinished and late, Overdue. Its neutral section
+follows readable rows within the same page limit, ordered by deadline with
+undated entries last. It discloses no task identity, text, status or actions.
+Owner identity and delegation remain gated by GRO-69.
+
 ## Task deadlines
 
 A calendar day stores its date as midnight UTC with `due_kind: calendar_day`.
