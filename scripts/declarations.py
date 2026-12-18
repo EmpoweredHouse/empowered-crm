@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from contract_gate import (CONTRACT_PATHS, PATCH_MODES, TASK_RULE, contract_files, filled, query_inputs,
+from contract_gate import (V2, CONTRACT_PATHS, PATCH_MODES, TASK_RULE, contract_files, filled, query_inputs,
                            require, reviewed_models, run_checks, task_pairs)
 
 ROOT = Path(__file__).resolve().parent
@@ -55,11 +55,47 @@ def paths(files):
 
 def model_digest(model):
     # Query definitions are already bound by facts and compiled module hashes.
-    return digest({key: value for key, value in model.items() if key not in ("queries", "taskReview")})
+    return digest({key: value for key, value in model.items() if key not in ("queries", "taskReview", "aggregateReview")})
 
 
 def existing(spec):
     return spec.get("mode") == "existing_command"
+
+
+def aggregate(spec):
+    return spec.get("mode") == V2
+
+
+def retain_delta(retained, before, after, replacements):
+    scopes = {scope for scope, _, _ in replacements}
+    removed = Counter(old for _, old, _ in replacements)
+    added = Counter(new for _, _, new in replacements)
+    require(len(scopes) == len(removed) == len(added) == len(replacements)
+            and retained <= before and before - after == removed and added <= after - before
+            and all(before[key] == 1 for key in removed) and all(after[key] == 1 for key in added),
+            "unproved or overlapping identity replacement")
+    retained.subtract(retained & removed)
+    retained.update(after - before)
+    require(retained <= after, "lost retained declaration")
+
+
+def replacements(before, after, delta):
+    scope = [delta[k] for k in ("contract", "aggregate", "command")]
+    old, new = (m["aggregateReview"] for m in (before, after))
+    require(old["scope"] == new["scope"] == scope and old["frozen"] == new["frozen"]
+            and old["delta"] == new["delta"], "changed frozen aggregate declarations")
+    changes = []
+    for model in (before, after):
+        rows = [r for r in model["commands"] if r[:3] == scope]
+        require(len(rows) == 1 and sum(r[2] == scope[2] for r in model["commands"]) == 1
+                and scope[2] not in dict(model["queries"]), "ambiguous command")
+        changes.append(digest(rows[0]))
+    result = [["command", old["command"], new["command"]], ["row", *changes]]
+    if delta["state"]:
+        result.append(["unit", old["unit"], new["unit"]])
+    else:
+        require(old["unit"] == new["unit"], "unexpected unit replacement")
+    return result
 
 
 def coverage(before, after, spec, cases):
@@ -183,7 +219,13 @@ def isolated(base, files=None, spec=None, cases=None, previous=None, retained=No
             return json.loads((root / "model.json").read_text())
 
         tasks = spec is not None and existing(spec)
-        before = model("{}", "before") if tasks else model()
+        scoped = spec is not None and aggregate(spec)
+        if scoped:
+            check_inventory(base, files, spec)
+            (root / "delta.json").write_text(json.dumps(spec["delta"]))
+            before = model("aggregate", "before", "delta.json")
+        else:
+            before = model("{}", "before") if tasks else model()
         require(previous is None or model_digest(before) == previous, "compiled declaration base drift")
         run("ehos_contract.schema", "--check")
         if files is None:
@@ -199,12 +241,23 @@ def isolated(base, files=None, spec=None, cases=None, previous=None, retained=No
             *["patch/" + p for p in sources])
         for path in sources:
             (root / "patch" / path).replace(root / path)
-        after = model("{}", "after") if tasks else model(json.dumps(query_inputs(spec)))
+        if scoped:
+            # Remove the entire CRM build so the overlay cannot reuse the base's beams.
+            import shutil
+            shutil.rmtree(root / "_build/dev/lib/crm")
+            after = model("aggregate", "after", "delta.json")
+        else:
+            after = model("{}", "after") if tasks else model(json.dumps(query_inputs(spec)))
         original = (root / LOCK).read_bytes()
         run("ehos_contract.schema")
         require((root / LOCK).read_bytes() == (files[LOCK].encode() if LOCK in files else original),
                 "schema lock differs from the compatible extension of the assessed lock")
         run("ehos_contract.schema", "--check")
+        if scoped:
+            changes = replacements(before, after, spec["delta"])
+            retain_delta(Counter() if retained is None else retained, identities(before), identities(after), changes)
+            return dict(beforeModel=model_digest(before), afterModel=model_digest(after),
+                        difference=digest([before["aggregateReview"], after["aggregateReview"], changes]))
         coverage(before, after, spec, cases)
         if retained is not None:
             require(retained <= identities(after), "changed a reviewed addition")
@@ -224,7 +277,7 @@ def checkpoint(history):
     cases = events[index]
     spec = events[index - 2]
     require(spec["stage"] == "specify" and events[index - 1]["stage"] == "owner"
-            and (spec["commands"] or existing(spec)), "commands need owner approval")
+            and (spec["commands"] or existing(spec) or aggregate(spec)), "commands need owner approval")
     return spec, cases, {**history, "events": events[:index + 1]}
 
 
@@ -266,7 +319,11 @@ def registrations(base, files):
 
 
 def check_inventory(base, files, spec):
-    if existing(spec):
+    if aggregate(spec):
+        path = spec["delta"]["source"]
+        require(files.keys() == {path} and git("ls-tree", base, "--", path).startswith("100644 blob "),
+                "only the existing contract source is allowed")
+    elif existing(spec):
         require(files.keys() == {TASKS, LOCK} and git("ls-tree", base, "--", TASKS),
                 "only the task contract and compatible schema lock are allowed")
     else:
@@ -279,10 +336,10 @@ def package(history, filename):
             and owner["outcome"] == "pass", "approved commands required")
     base = next(e["base"] for e in history["events"] if e["stage"] == "impact")
     clean(base)
-    files = json.loads(Path(filename).read_text())
+    files = json.loads(Path(filename).read_text(), object_pairs_hook=unique_keys)
     paths(files)
     require(CAPABILITIES not in files, "capability cases are generated")
-    if existing(spec):
+    if existing(spec) or aggregate(spec):
         check_inventory(base, files, spec)
     else:
         files[CAPABILITIES] = capabilities(base, spec)
@@ -295,7 +352,7 @@ def package(history, filename):
 def patch(cases):
     key = cases["patch"]
     require(re.fullmatch("[a-f0-9]{64}", key), "invalid patch digest")
-    files = json.loads((CACHE / (key + ".json")).read_text())
+    files = json.loads((CACHE / (key + ".json")).read_text(), object_pairs_hook=unique_keys)
     require(digest(files) == key, "patch digest mismatch")
     paths(files)
     return files
@@ -318,12 +375,15 @@ def declaration(history, retry=None):
     model = isolated(base, files, spec, cases)
     clean(retry or base)
     return {"report": report_digest(prefix, model), "patch": cases["patch"], "sha": base,
-            **(model if existing(spec) else {}),
+            **(model if existing(spec) or aggregate(spec) else {}),
+            **({"proposalDigest": cases["proposalDigest"]} if aggregate(spec) else {}),
             "checks": dict.fromkeys(sorted(CHECK_NAMES), 0)}
 
 
 def compare(base, tree, files):
     require(git("merge-base", base, "HEAD") == base, "unrelated declaration base")
+    if len(files) == 1 and next(iter(files)).startswith("lib/crm/contracts/"):
+        require(not git("diff", "--name-only", base, tree, "--", FIXTURE), "unexpected fixture change")
     files = {**files, **registrations(base, files)}
     changed = git("diff", "--no-renames", "--name-only", base, tree, "--", *PROTECTED).splitlines()
     require(set(changed) == files.keys(), "reviewed declaration paths changed")
@@ -344,6 +404,9 @@ def authorize_patch(history, result):
     require(proof["report"] == review["report"], "declaration report drift")
     if "beforeModel" in proof or "beforeModel" in review:
         require(reviewed_models(proof) == reviewed_models(review), "reviewed model drift")
+    if aggregate(specification(history)):
+        require(proof["difference"] == review["difference"], "stale compiled difference")
+        ticket(history, "checked").unlink(missing_ok=True)
     if retry:
         verify_build(history, retry)
     ticket(history, "authorized").write_text(retry or result["base"])
@@ -404,6 +467,16 @@ def executable(histories, *, committed=False, expected=None):
 
 def check_requests(record, compiled, folder):
     spec, cases, _ = checkpoint(record)
+    if aggregate(spec):
+        delta = spec["delta"]
+        expected = [["history", delta["contract"], delta["command"]]]
+        for example in delta["examples"]:
+            rule = example["rejected"]
+            row = [delta["contract"], delta["aggregate"], delta["command"], example["title"], rule, rule is None]
+            require(compiled["scenarios"].count(row) == 1, "aggregate scenario drift")
+            expected.append(["aggregate", delta["contract"], delta["command"], example["title"], rule])
+        credentialed(folder, [], {}, {}, expected, False, delta)
+        return
     commands = spec["changedCommands"] if existing(spec) else spec["commands"]
     if existing(spec):
         for cmd, title, rule, emits in task_pairs(cases):
@@ -420,11 +493,16 @@ def check_requests(record, compiled, folder):
     if existing(spec):
         expected.append(["history", "crm.tasks"])
     expected.extend([name, rule] for name, rules in refusals.items() for rule in rules)
+    credentialed(folder, commands, queries, refusals, expected, existing(spec))
+
+
+def credentialed(folder, commands, queries, refusals, expected, tasks, delta=None):
     with tempfile.TemporaryDirectory(dir=folder) as attempt:
         receipt = Path(attempt).resolve() / "cases"
         mix(".", "test", "scripts/declaration_api_test.exs", "--warnings-as-errors",
             env=dict(os.environ, DECLARATION_COMMANDS=json.dumps(commands),
-                     DECLARATION_TASKS=json.dumps(existing(spec)),
+                     DECLARATION_TASKS=json.dumps(tasks),
+                     DECLARATION_AGGREGATE=json.dumps(delta),
                      DECLARATION_QUERIES=json.dumps(queries),
                      DECLARATION_REFUSALS=json.dumps(refusals),
                      DECLARATION_RECEIPT=str(receipt)))
@@ -455,7 +533,10 @@ def seal(history, result):
     require(git("rev-parse", "HEAD") == parent and
             ticket(history, "authorized").read_text() == parent, "fresh authorization required")
     tree = staged()
-    compare(result["base"], tree, patch(cases))
+    files = patch(cases)
+    if aggregate(specification(history)):
+        require(not ticket(history, "checked").exists(), "already sealed")
+    compare(result["base"], tree, files)
     executable([history])
     require(staged() == tree and git("rev-parse", "HEAD") == parent, "candidate changed during checks")
     ticket(history, "checked").write_text(tree)
@@ -602,8 +683,20 @@ TASK_TOOLING = dict.fromkeys((
     "scripts/test_declarations.py", "scripts/prove_declaration.py", "docs/milestone-dispatch.md",
     "docs/milestone-dispatch/declarations.md", FIXTURE,
 ), "M")
+AGGREGATE_BASE = "079b5714e765c70c33bf5e1462e02a341335373b"
+AGGREGATE_TREE = "f4360018eaa21948353badc09a84d6bc781d3184"
+AGGREGATE_TOOLING = {path: status for path, status in TASK_TOOLING.items() if path != FIXTURE}
+AGGREGATE_INVENTORY = "96fc6e2f88c5984e3fa39b4ba1e184be164ac769f9d1791ec935e8f3113cbb20"
+# Canonical event lists through playtest. Final handoff cards name the later integrated tree.
+PRIOR_B2 = {
+    "GRO-236": "33bec4d14afb34958407f746b0cebf009e5bf4d03ba20a7d040603f87d513c15",
+    "GRO-279": "a0bf4b01b6448b3dd60d01e410aeaa0e3fb92c14d333a18f899a1178d32d3303",
+    "GRO-281": "476ff80ec83678a0fc231784db47410ed158aeaba76a6d1924754311a3087c6f",
+    "GRO-80": "b46c1e17b9fc9d9aabdf768739f54f39a0695391fc98defe443f0327224ed03a",
+    "GRO-84": "48d3a029a40cd3e2aa27550cfa5013150ae25e75a8cfa74ab5d08a51d0a74e80",
+}
 DEPENDENCY_ISSUES = {"GRO-274", "GRO-275"}
-TOOLING_ISSUES = {"GRO-251", "GRO-268", "GRO-281"} | DEPENDENCY_ISSUES
+TOOLING_ISSUES = {"GRO-251", "GRO-268", "GRO-281", "GRO-282"} | DEPENDENCY_ISSUES
 
 
 def tooling_changes(parent, candidate, inventory=TOOLING):
@@ -629,8 +722,9 @@ def tooling_manifest(record):
         "GRO-274": (DEPENDENCY_BASE, DEPENDENCY),
         "GRO-275": (POSTGREX_BASE, POSTGREX),
         "GRO-281": (TASK_BASE, TASK_TOOLING),
+        "GRO-282": (AGGREGATE_BASE, AGGREGATE_TOOLING),
     }.get(issue, (None, None))
-    milestone = "B2" if issue == "GRO-281" else "B1"
+    milestone = "B2" if issue in ("GRO-281", "GRO-282") else "B1"
     require(issue in TOOLING_ISSUES and record["milestone"] == milestone
             and base == expected
             and record["events"][1]["changes"] == [], "wrong tooling assessment")
@@ -640,10 +734,11 @@ def tooling_manifest(record):
                 and sum(event["stage"] == "build" for event in record["events"]) == 1,
                 "wrong signed tooling base or build history")
     pins = {}
-    if issue in DEPENDENCY_ISSUES or issue == "GRO-281":
+    if issue in DEPENDENCY_ISSUES or issue in ("GRO-281", "GRO-282"):
         tree, pins = {"GRO-274": (DEPENDENCY_TREE, DEPENDENCY_BLOBS),
                       "GRO-275": (POSTGREX_TREE, POSTGREX_BLOBS),
-                      "GRO-281": (TASK_TREE, TASK_BLOBS)}[issue]
+                      "GRO-281": (TASK_TREE, TASK_BLOBS),
+                      "GRO-282": (AGGREGATE_TREE, {})}[issue]
         stages = [event["stage"] for event in record["events"]]
         expected_stages = ["prepare", "impact", "build", "review", "playtest"]
         require(record["flow"] == "issue" and git("rev-parse", base + "^{tree}") == tree
@@ -666,6 +761,9 @@ def tooling_manifest(record):
     require(ancestry and parent == record["events"][-1]["sha"], "wrong tooling candidate")
     changes = tooling_changes(base, parent, inventory)
     require(changes.keys() == inventory.keys(), "incomplete tooling transition")
+    if issue == "GRO-282":
+        require(digest({p: row[2] for p, row in changes.items()}) == AGGREGATE_INVENTORY,
+                "unexpected assessed tooling blobs")
     for path, blobs in pins.items():
         require(tuple(changes[path][2:4]) == blobs, f"wrong transition blobs for {path}")
     diff = subprocess.check_output(["git", "diff", "--binary", "--full-index", "--no-renames",
@@ -682,7 +780,7 @@ def verify_tooling(record):
     path = Path(os.environ.get(key, ""))
     require(path.is_absolute() and path.is_file() and not path.resolve().is_relative_to(Path.cwd()),
             "missing external tooling manifest")
-    proof = json.loads(path.read_text())
+    proof = json.loads(path.read_text(), object_pairs_hook=unique_keys)
     require(proof["authorized"] is True and proof["manifest"] == manifest
             and proof["checks"].keys() == checks
             and all(type(v) is int and v == 0 for v in proof["checks"].values()),
@@ -690,6 +788,13 @@ def verify_tooling(record):
     events = record["events"]
     index = max(i for i, e in enumerate(events) if e["stage"] == "build")
     sessions = {e["session"] for e in events[:index + 1] if "session" in e}
+    if record["issue"] == "GRO-282":
+        require(len(events) >= index + 3, "missing independent tooling check")
+        impact = events[index + 1].get("impactLog", {})
+        red = impact.get("redSession")
+        require(impact.get("risk") == "broad" and impact.get("sha") == manifest["candidate"]
+                and filled(red) and red not in sessions, "missing independent transition challenge")
+        sessions.add(red)
     for offset, stage in enumerate(("review", "playtest"), 1):
         require(index + offset < len(events), "missing independent tooling check")
         event = events[index + offset]
@@ -744,7 +849,11 @@ def report_digest(prefix, model):
 def verify_report(record, model):
     review = next(e for e in reversed(record["events"]) if e["stage"] == "contract_review")
     spec, _, prefix = checkpoint(record)
-    if existing(spec):
+    if aggregate(spec):
+        expected = dict(reviewed_models(review), difference=review["difference"])
+        require(model == expected or model == expected["afterModel"], "compiled aggregate differs from review")
+        model = expected
+    elif existing(spec):
         expected = reviewed_models(review)
         require(model == expected or model == expected["afterModel"],
                 "compiled task model differs from review")
@@ -769,7 +878,7 @@ def reviewed(record, previous, retained, *, historical=None):
     require(parent == candidate, "unreviewed integration candidate")
     model = isolated(cases["sha"], files, spec, cases, previous, retained, historical=historical)
     verify_report(record, model)
-    return model["afterModel"] if existing(spec) else model
+    return model["afterModel"] if existing(spec) or aggregate(spec) else model
 
 
 def frozen_paths(start, end, paths):
@@ -825,7 +934,7 @@ def replay_revisions(ordered, revisions, first, head, repair, update):
     return pending
 
 
-def task_transition(record, patches, head):
+def task_transition(record, patches, head, successor=None):
     views = [r for r in patches if r["issue"] == "GRO-279"]
     require(len(views) == 1 and views[0]["milestone"] == "B2"
             and assessment(views[0]) == VIEWS_BASE and views[0]["events"][-1]["sha"] == VIEWS_CANDIDATE
@@ -836,15 +945,31 @@ def task_transition(record, patches, head):
     dependency_integration(child, head)
     paths = TASK_TOOLING.keys() - {FIXTURE}
     frozen_paths(VIEWS_BASE, TASK_BASE, paths)
-    frozen_paths(child, head, paths)
+    frozen_paths(child, AGGREGATE_BASE if successor else head, paths)
     # Subsequent declaration builds may extend the fixture. Even a reverted edit
     # must have an approved build, including on branches merged into this head.
-    allowed = {e["sha"] for r in patches if r not in views for e in r["events"] if e["stage"] == "build"}
+    allowed = {e["sha"] for r in patches if r not in views and not aggregate(specification(r)) for e in r["events"] if e["stage"] == "build"}
     for row in git("rev-list", "--parents", child + ".." + head).splitlines():
         sha, *parents = row.split()
         if sha not in allowed:
             require(any(not git("diff", "--name-only", parent, sha, "--", FIXTURE) for parent in parents),
                     "unreviewed fixture edit")
+
+
+def aggregate_transition(records, transition, head):
+    candidate = transition["events"][-1]["sha"]
+    dependency_integration(candidate, head)
+    frozen_paths(candidate, head, AGGREGATE_TOOLING)
+    for issue, expected in PRIOR_B2.items():
+        matches = [r for r in records if r["issue"] == issue]
+        require(len(matches) == 1 and matches[0]["milestone"] == "B2", "missing prior B2 history")
+        events = matches[0]["events"]
+        prefix = events[:-1] if events[-1]["stage"] == "handoff" else events
+        require(digest(prefix) == expected, "stale prior B2 history")
+    for record in records:
+        if aggregate(specification(record)):
+            require(git("merge-base", candidate, assessment(record)) == candidate,
+                    "declaration predates tooling transition")
 
 
 def integrated(records, head):
@@ -857,6 +982,11 @@ def integrated(records, head):
                     and record["events"][-1]["stage"] != "decision",
                     "expected tooling transition after declarations")
             tooling[issue] = record
+    successor = tooling.get("GRO-282")
+    if any(aggregate(specification(r)) and r["milestone"] == "B2" for r in patches):
+        require(successor, "missing aggregate tooling transition")
+    if successor:
+        require("GRO-281" in tooling, "missing prior tooling transition")
     if any(existing(specification(r)) for r in patches):
         require("GRO-281" in tooling, "missing existing command tooling transition")
     if "GRO-268" in tooling:
@@ -884,7 +1014,9 @@ def integrated(records, head):
         require(git("merge-base", candidate, head) == candidate, "unrelated implementation candidate")
         revision = normal_revision(record)
         if record["issue"] == "GRO-281":
-            task_transition(record, patches, head)
+            task_transition(record, patches, head, successor)
+        elif record["issue"] == "GRO-282":
+            aggregate_transition(records, record, head)
         elif record["issue"] == "GRO-251":
             frozen_paths(candidate, SIGNED_BASE if "GRO-268" in tooling else head, TOOLING)
         elif record["issue"] == "GRO-268":
@@ -911,3 +1043,9 @@ def integrated(records, head):
             previous = isolated(revision, retained=retained, historical=historical)
     executable(patches, committed=True, expected=previous)
     clean(head)
+
+
+def unique_keys(items):
+    result = dict(items)
+    require(len(result) == len(items), "duplicate JSON key")
+    return result

@@ -104,7 +104,7 @@ def next_stage(spec, run):
     flow = run["flow"]
     if flow == "issue":
         require(re.fullmatch(r"GRO-[1-9][0-9]*", run["issue"]), "invalid Growth issue")
-    gate = ContractGate()
+    gate = ContractGate(run.get("issue"), code)
     stages = spec["flows"][flow]
     stage = "prepare"
     candidate = None
@@ -245,7 +245,7 @@ def main():
         spec = load()
         result = {"valid": True}
         if args.command in ("next", "authorize", "package", "declare", "apply", "seal"):
-            history = json.load(sys.stdin)
+            history = json.load(sys.stdin, object_pairs_hook=declarations.unique_keys)
             if args.command in ("next", "authorize"):
                 result = replay(spec, history, release=args.command == "authorize")
             else:

@@ -136,8 +136,146 @@ defmodule DeclarationModel do
     File.write!(destination, Jason.encode!(review(result, models, phase)))
   end
 
+  defp review(result, models, {phase, delta}),
+    do: Map.put(result, :aggregateReview, aggregate_review(models, phase, delta))
+
   defp review(result, _, nil), do: result
   defp review(result, models, phase), do: Map.put(result, :taskReview, task_review(models, phase))
+
+  @spec aggregate_review([map()], String.t(), map()) :: map()
+  def aggregate_review(models, phase, delta) when phase in ["before", "after"] do
+    {targets, others} = Enum.split_with(models, &(Map.get(&1, :id) == delta["contract"]))
+    [model] = targets
+    :contract = model.kind
+    true = "lib/" <> Macro.underscore(model.module) <> ".ex" == delta["source"]
+    unit = unique(model.units, delta["aggregate"])
+    :aggregate = unit.kind
+    [_] = unit.identity
+    cmd = unique(model.commands, delta["command"])
+    true = cmd.unit == unit.name and :member in cmd.by
+    [event] = cmd.emits
+    true = unique(model.events, to_string(event)).unit == unit.name
+
+    normalized = normalize(model, cmd, unit, delta, phase)
+    stable = Map.drop(normalized, [:version, :digests, :text_digest, :text_digests])
+
+    %{
+      frozen: digest({stable, Enum.sort(others)}),
+      command: digest({model.module, :commands, cmd}),
+      unit: digest({model.module, :units, declaration(:units, unit)}),
+      scope: [model.id, unit.name, cmd.name],
+      delta: digest(delta)
+    }
+  end
+
+  defp unique(items, name) do
+    [item] = Enum.filter(items, &(to_string(&1.name) == name))
+    item
+  end
+
+  defp normalize(model, cmd, unit, delta, phase) do
+    added = phase == "after"
+    fields = original(cmd.fields, delta["fields"], added, &optional_field/2)
+    state = original(unit.state.fields, delta["state"], added, &optional_field/2)
+
+    rules =
+      original(unit.invariants, delta["rules"], added, fn name, label ->
+        %{name: name, label: label, source: nil}
+      end)
+
+    rejects = Enum.filter(cmd.rejects, &Map.has_key?(delta["rules"], to_string(&1)))
+
+    true =
+      Enum.sort(Enum.map(rejects, &to_string/1)) ==
+        if(added, do: Enum.sort(Map.keys(delta["rules"])), else: [])
+
+    scenarios =
+      Enum.reduce(delta["examples"], model.scenarios, fn example, remaining ->
+        {found, rest} = Enum.split_with(remaining, &(&1.description == example["title"]))
+
+        if added do
+          [scenario] = found
+          true = scenario.trigger.name == cmd.name and map_size(scenario.trigger) == 3
+          true = scenario.target == %{name: unit.name, kind: :aggregate}
+          true = scenario.trigger.kind == :command
+
+          true =
+            scenario.actor == nil and scenario.sets == [] and scenario.issues == [] and
+              scenario.cancels == [] and scenario.ended == false and map_size(scenario) == 11
+
+          true = typed(scenario.trigger.data) === example["input"]
+
+          true =
+            steps(scenario.given) === example["given"] and
+              steps(scenario.expect) === example["expect"]
+
+          true = Jason.decode!(Jason.encode!(scenario.rejected)) == example["rejected"]
+          true = scenario.expect == [] or hd(scenario.expect).event in cmd.emits
+        else
+          [] = found
+        end
+
+        rest
+      end)
+
+    prior = %{cmd | fields: fields, rejects: cmd.rejects -- rejects}
+    aggregate = %{unit | state: %{unit.state | fields: state}, invariants: rules}
+
+    %{
+      model
+      | scenarios: scenarios,
+        commands: replace(model.commands, cmd, prior),
+        units: replace(model.units, unit, aggregate)
+    }
+  end
+
+  defp replace(items, old, new),
+    do: Enum.map(items, fn item -> if item == old, do: new, else: item end)
+
+  defp original(items, additions, added, expected) do
+    Enum.reduce(additions, items, fn {key, value}, remaining ->
+      {found, rest} = Enum.split_with(remaining, &(to_string(&1.name) == key))
+
+      if added do
+        [item] = found
+        true = item == expected.(item.name, value)
+      else
+        [] = found
+      end
+
+      rest
+    end)
+  end
+
+  defp optional_field(name, type) do
+    %{
+      name: name,
+      type: String.to_existing_atom(type),
+      default: nil,
+      optional: true,
+      label: nil,
+      subject: nil,
+      personal: nil
+    }
+  end
+
+  defp steps(list) do
+    for step <- list do
+      true = map_size(step) == 2
+      %{"event" => to_string(step.event), "data" => typed(step.data)}
+    end
+  end
+
+  defp typed(value) when is_map(value) do
+    Map.new(value, fn {k, v} when is_atom(k) -> {to_string(k), typed(v)} end)
+  end
+
+  defp typed(value) when is_list(value), do: Enum.map(value, &typed/1)
+
+  defp typed(value) when is_atom(value) and value not in [nil, true, false],
+    do: %{"$atom" => to_string(value)}
+
+  defp typed(value), do: value
 
   # Remove only the reviewed additions. The remainder includes grants, lifecycle,
   # existing field order, rejection rules and the complete original scenarios.
@@ -263,6 +401,9 @@ case System.argv() do
 
   ["export", inputs, phase] ->
     DeclarationModel.export("model.json", true, Jason.decode!(inputs), phase)
+
+  ["export", "aggregate", phase, file] ->
+    DeclarationModel.export("model.json", true, %{}, {phase, Jason.decode!(File.read!(file))})
 
   ["candidate", file] ->
     DeclarationModel.export(file, false)

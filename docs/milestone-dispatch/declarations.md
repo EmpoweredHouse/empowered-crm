@@ -3,7 +3,7 @@
 [GRO-248 v1](https://linear.app/empoweredhouse/issue/GRO-248/validate-new-command-declarations-before-executable-scenario-checks#comment-2cd14878-8d52-4121-8628-8ce11a1b64c9)
 is an opt-in checkpoint under [milestone dispatch](../milestone-dispatch.md).
 Keep the same claim, impact, replay, independent review, playtest, retry and acceptance rules.
-Use it for new handlers or the approved task exception below. A changed proposal needs new approval.
+Use it for new handlers and supported existing commands. A changed proposal needs new approval.
 Use the worker's pinned mise, locked dependencies and test partition throughout. Run the
 factory from the checkout root with the current issue history on stdin at every step.
 Check `mise exec -- elixir -v` against `.tool-versions`. If a system Erlang wins on PATH,
@@ -71,6 +71,51 @@ Authorization recomputes them. Preserve the approved history and both receipts.
 The protected API checker supplies both task examples. It verifies noon and missing-time
 refusals, retries with the same key and one append, replays v1 payloads without the field
 in memory and compares the rebuilt rows. Every scenario must pass on the real candidate.
+
+## Review an existing aggregate command
+
+Use `existing_command_v2` for one existing member command, one aggregate with a
+single identity, and one emitted event per proposal. The process owner approves the
+exact change and historical fold, including rules alone. A broader change needs a
+separate assessment. B2 requires the independently verified transition below.
+
+1. Record impact `invariant` and also `command_fields` when adding inputs. In
+   `specify` set `mode`, `commands: []`, the distinct `invariants`, a positive integer
+   `revision`, the proposal comment `reference`, `proposal`, `replay` and `delta`.
+   Use `pass`. Start from the data shape in `example_history` in
+   `scripts/prove_declaration.py`. Never reuse its synthetic references.
+2. Name the exact contract ID, source, aggregate and command. Map new field and
+   state names to atom type names in `fields` and `state`. Both groups permit only
+   optional fields with no defaults, suppliers or other options. Map every new
+   rejection name to its invariant label in `rules`. Include one success and one
+   refusal per rule in `examples`, each with a unique title, ordered given events,
+   input, expected events, rejection or null and runtime data. Encode an atom in
+   scenario data as `{"$atom":"value"}`. Keep the prior scenarios intact.
+3. Give each runtime case its own ordered setup commands, request and companion
+   read grants. Use `{"$identity":"record_id"}` for the first event's identity
+   and `{"$event":0}` for the first event ID. The success names the event, full
+   stored payload and a changed request with a distinguishable effect. Include
+   historical event data and expected state covering all new fields in `history`.
+   The protected checker resolves real handlers, credentials and event IDs.
+   It verifies 401, each missing grant, named 422, the exact append and retries.
+   A changed same-key request can return the original duplicate receipt. Confirm
+   only the original intent by comparing the recorded effect.
+4. Compute `proposalDigest` with `contract_gate.proposal_digest` over the full
+   specification event and issue, milestone and assessed SHA. Verify the CRM
+   owner's identity, exact proposal and stored-event agreement in Linear. Record
+   the digest at owner, scenarios, validation and review. Use full same-issue
+   Linear comment links ending in the complete comment UUID for the proposal
+   and distinct human decision. The factory checks bindings. It cannot authenticate
+   a human decision from a URL.
+5. Package only that existing contract file. Use `contract_gate.mappings(delta)`
+   for the exact success and rejection titles. Run `declare` and independently
+   review the patch, compiled changes and all inputs. Carry `difference`, both
+   model digests, patch, SHA and report into review. Any drift requires fresh
+   evidence. Authorize, apply, implement, stage and seal as below. Keep the fixture
+   unchanged. A retry requires authorization on its submitted parent.
+6. Replay all packages in order. Only the exact prior command fact, command row
+   and affected unit fact may be replaced. All other retained identities survive.
+   Ordinary changes and later extensions must preserve the reviewed additions.
 
 ## Build and integrate
 
@@ -383,12 +428,29 @@ or as an unchanged base-first merge. Tooling stays frozen across intervening com
 including merged and reverted edits. Later reviewed declarations may extend the fixture.
 Recover missing proof from the lead before integration. Keep B1 evidence separate.
 
+### Second B2 transition
+
+Keep `GRO_281_MANIFEST` and supply a separate external `GRO_282_MANIFEST` in
+the same format. Start at `079b5714e765c70c33bf5e1462e02a341335373b`.
+The lead independently checks the [ten modified files](https://linear.app/empoweredhouse/issue/GRO-282#comment-2a4ef577-f2d6-4e7b-ae31-a813b785ed39),
+regular modes, old and new blobs, single direct child, trees, binary diff and
+protected digest against trusted pre-change authorization and submitted-build
+`next`. Use the same five integer-zero checks. Verify the named independent
+reviewer, broad impact challenger and playtester on that SHA in Linear.
+Keep the manifest outside the checkout. The candidate cannot attest to itself.
+
+Retain the original five B2 histories through playtest and both declaration packages.
+Freeze tooling before and after the child across all reachable commits. Keep
+the dependency lock unchanged and preserve the original fixture rule. Recover
+missing evidence from the lead before adoption. Reassess dependent proposals
+only after successful cumulative replay and integrated verification.
+
 ## Decisions
 
 ScenarioCase needs real handlers. An existing aggregate must implement every callback,
 and old task handlers accept invalid deadlines. Compile literal declarations in isolation
-with all sibling contracts, base configuration and original lock. Only the task exception
-can change existing commands. Every executable check remains mandatory on the candidate.
+with all sibling contracts, base configuration and original lock. The original deadline proof starts from the
+pre-deadline archive. The versioned path checks a separate frozen remainder. Every executable check remains mandatory on the candidate.
 
 Run `python3 -B scripts/prove_declaration.py` after ordinary base checks. Its disposable
 archives exercise task declarations and sealing, successive additions, administrator

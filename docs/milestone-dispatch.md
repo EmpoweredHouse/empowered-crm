@@ -181,8 +181,8 @@ is unknown and their approval is required.
 3. **owner** — Record the same `proposal`, named process `owner` and `human` decision link.
    Use `pass` only for explicit approval. Use `revise` to respecify or `stop` for no-go.
    The [declaration workflow](milestone-dispatch/declarations.md) replaces the contract-only
-   commit for new handlers and the approved GRO-80 task refusals after independent GRO-281
-   verification and integration. All other changes follow the ordinary steps below.
+   commit for new handlers, the historical deadline exception and supported existing
+   aggregate commands after verified tooling integration. Other changes follow the steps below.
 4. **scenarios** — The architect changes the declaration and its scenarios before any
    implementation. Record the approved `proposal`, author `session` and contract-only commit
    `sha`. Map every new command to a passing scenario in `success` and every new invariant to

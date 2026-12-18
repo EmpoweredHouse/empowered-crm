@@ -870,10 +870,355 @@ def task_probe_handlers():
     d.mix(".", "format", handler, table)
 
 
+def example_history(base, kind):
+    """Only for synthetic disposable repositories. References do not represent approvals."""
+    from contract_gate import V2, proposal_digest
+
+    task = kind == "tasks"
+    follow = kind == "revision"
+    unit = "task" if task else "note"
+    issue = {"tasks": "GRO-90", "notes": "GRO-901", "revision": "GRO-902"}[kind]
+    key = unit + "_id"
+    identity = {key: {"$identity": key}}
+    command = "change_task_status" if task else "edit_note"
+    event = "status_changed" if task else "edited"
+    marker = "status_event_id" if task else "revision_id" if follow else "edit_event_id"
+    field = "expected_" + marker
+    stale = "current_task_status" if task else "current_revision" if follow else "current_edit"
+    rules = {stale: "The expected event is current"}
+    state = {marker: "id"}
+    if task:
+        rules["reopen_to_prior_status"] = "Reopen to the prior open status"
+        state["last_open_status"] = "task_status"
+
+    def step(event, **data):
+        return dict(event=event, data=data)
+
+    def call(command, **params):
+        return dict(command=command, input=params)
+
+    def atom(value):
+        return {"$atom": value}
+
+    if task:
+        given = [step("created", status=atom("in_progress")), step(event, status=atom("done"))]
+        setup = [call("create_task", status="in_progress", assignee_id="ben",
+                      due_at="2026-12-18T00:00:00Z", due_kind="calendar_day"),
+                 call("link_task", **identity, opportunity_id="renewal"),
+                 call(command, **identity, status="done")]
+        params, changed = dict(status="in_progress"), dict(status="todo")
+        scenario = dict(status=atom("in_progress"))
+        history = dict(events=[step("created", status="in_progress"), step(event, status="done"),
+                               step(event, status="todo"), step(event, status="done")],
+                       state=dict(progress="done", last_open_status="todo", status_event_id={"$event": 3}))
+    else:
+        given = [step("created", title="First"), step(event, title="Second")]
+        setup = [call("create_note", title="First"), call(command, **identity, title="Second")]
+        params, changed = dict(title="Third", body=dict(markdown="Body", tiptap=None)), dict(title="Fourth")
+        scenario = dict(title="Third")
+        history = dict(events=given, state={marker: {"$event": 1}})
+    request = {**identity, **params, field: {"$event": len(setup)-1}}
+    examples = [dict(title="Verified " + marker, given=given, input=scenario,
+                     expect=[step(event, **scenario)], rejected=None,
+                     runtime=dict(setup=setup, input=request, reads=[], event=event,
+                                  payload={**identity, **params}, changed={**request, **changed}))]
+    stale_setup = setup
+    if task:
+        stale_setup = setup + [call(command, **identity, status="in_progress"),
+                               call(command, **identity, status="done")]
+    examples.append(dict(title="Refuse " + stale, given=given, input={**scenario, field: "old"},
+                         expect=[], rejected=stale, runtime=dict(setup=stale_setup, reads=[],
+                         input={**request, field: {"$event": 2 if task else 0}})))
+    if task:
+        examples.append(dict(title="Refuse wrong reopen", given=given, input=dict(status=atom("todo")),
+                             expect=[], rejected="reopen_to_prior_status",
+                             runtime=dict(setup=setup, reads=[], input={**identity, **changed})))
+    delta = dict(contract="crm." + unit + "s", source=f"lib/crm/contracts/{unit}s.ex", aggregate=unit,
+                 command=command, fields={field: "id"}, state=state, rules=rules, examples=examples, history=history)
+    ref = f"https://linear.app/empoweredhouse/issue/{issue}#comment-00000000-0000-4000-8000-00000000000"
+    spec = dict(stage="specify", outcome="pass", proposal="Disposable " + marker, mode=V2,
+                replay="Fold prior events in order without revalidation", commands=[], invariants=list(rules),
+                revision=1, reference=ref+"1", delta=delta)
+    owner = dict(stage="owner", outcome="pass", owner="Karol Wojtaszek", human=ref+"2",
+                 proposal=spec["proposal"], proposalDigest=proposal_digest(spec, issue, "B1", base))
+    return dict(flow="issue", milestone="B1", branch="milestone/b1", issue=issue, events=[
+        dict(stage="prepare", outcome="pass", claims=["synthetic"], blockers=[], brief="Disposable only"),
+        dict(stage="impact", outcome="change", changes=["command_fields", "invariant"], base=base,
+             assessment="synthetic fixture"), spec, owner])
+
+
+def example_source(source, delta):
+    def literal(value):
+        if isinstance(value, dict):
+            if "$atom" in value:
+                return ":" + value["$atom"]
+            return "%{" + ", ".join(k + ": " + literal(v) for k, v in value.items()) + "}"
+        return json.dumps(value)
+
+    def fields(group):
+        return "".join(f"      field(:{k}, :{v}, optional: true)\n" for k, v in delta[group].items())
+
+    source = source.replace("    state do\n", "    state do\n" + fields("state"), 1)
+    start = source.index("    command :" + delta["command"] + ",")
+    end = source.index("    end", start)
+    cmd = source[start:end]
+    prior = cmd.split("rejects: ", 1)[1].split(",\n", 1)[0]
+    rules = ", ".join(":" + k for k in delta["rules"])
+    cmd = cmd.replace("rejects: " + prior, "rejects: [" + prior.strip("[]") + ", " + rules + "]", 1)
+    invariants = "".join(f'    invariant(:{k}, "{v}")\n' for k, v in delta["rules"].items())
+    source = (source[:start] + invariants + cmd + fields("fields") + source[end:]).rsplit("end", 1)[0]
+    for example in delta["examples"]:
+        source += f'  scenario "{example["title"]}" do\n'
+        for step in example["given"]:
+            source += f'    given(:{step["event"]}, {literal(step["data"])})\n'
+        source += f'    command(:{delta["command"]}, {literal(example["input"])})\n'
+        for step in example["expect"]:
+            source += f'    expect(:{step["event"]}, {literal(step["data"])})\n'
+        if example["rejected"]:
+            source += f'    rejected(:{example["rejected"]})\n'
+        source += "  end\n"
+    return source + "end\n"
+
+
+def task_compatibility():
+    path = Path("_build/task_compatibility_test.exs")
+    path.write_text('''
+defmodule DisposableTaskCompatibilityTest do
+  use CrmWeb.ApiCase
+  import Ecto.Query
+  alias Crm.Tasks.Deadline
+  alias EhosContract.Event
+
+  test "reopen retains Friday, Ben and the renewal across reconnect and refusal" do
+    token = member("anna")
+    friday = "2026-12-18T00:00:00Z"
+
+    id =
+      create(
+        token,
+        "crm.create_task",
+        %{assignee_id: "ben", status: "in_progress", due_kind: "calendar_day", due_at: friday},
+        "task_id"
+      )
+
+    accepted(
+      command(
+        token,
+        "crm.link_task",
+        %{task_id: id, opportunity_id: "renewal"},
+        Ecto.UUID.generate()
+      )
+    )
+
+    before = detail(token, id)
+    accepted(move(token, id, "done"))
+    completed = detail(token, id)
+    assert completed["status"] == "done"
+    history = events()
+    assert length(history) == 3
+    assert List.last(history).actor == "actor:anna"
+    assert detail(member("anna"), id) == completed
+
+    assert json_response(move(token, id, "todo"), 422) == %{
+             "rejected" => "reopen_to_prior_status"
+           }
+
+    assert detail(token, id) == completed
+    assert events() == history
+    accepted(move(token, id, "in_progress"))
+    reopened = detail(token, id)
+    assert Map.delete(reopened, "changed_at") == Map.delete(before, "changed_at")
+    assert reopened["assignee_id"] == "ben"
+    assert reopened["opportunity_ids"] == ["renewal"]
+    assert reopened["due_kind"] == "calendar_day"
+    assert [^reopened] = rows(query(token, "crm.list_tasks", %{status: "in_progress"}))
+    assert {:ok, at, _} = DateTime.from_iso8601(reopened["due_at"])
+    assert DateTime.compare(at, ~U[2026-12-18 00:00:00Z]) == :eq
+
+    assert Deadline.classify(
+             %{due_kind: :calendar_day, due_at: at, status: :in_progress},
+             Deadline.window(~U[2026-12-19 10:00:00Z])
+           ) == :overdue
+
+    assert Enum.drop(events(), -1) == history
+    assert List.last(events()).actor == "actor:anna"
+  end
+
+  test "created done falls back to to do for callers without a marker" do
+    token = member("anna")
+    id = create(token, "crm.create_task", %{status: "done"}, "task_id")
+
+    assert json_response(move(token, id, "in_progress"), 422) == %{
+             "rejected" => "reopen_to_prior_status"
+           }
+
+    assert length(events()) == 1
+    accepted(move(token, id, "todo"))
+    assert detail(token, id)["status"] == "todo"
+    assert length(events()) == 2
+  end
+
+  defp detail(token, id), do: row(query(token, "crm.find_task", %{task_id: id}))
+  defp events, do: Crm.Repo.all(from(e in Event, order_by: e.position))
+
+  defp move(token, id, status),
+    do:
+      command(
+        token,
+        "crm.change_task_status",
+        %{task_id: id, status: status},
+        Ecto.UUID.generate()
+      )
+end
+''')
+    d.mix(".", "test", path, "--warnings-as-errors")
+    print("Verified Saturday reopen, actor, assignment, deadline, link, reconnect and fallback", flush=True)
+
+
+def example_handler(kind, delta):
+    unit, cmd = delta["aggregate"], delta["command"]
+    handler = Path(f"lib/crm/{unit}s/{unit}.ex")
+    source = handler.read_text()
+    marker = next(iter(delta["state"]))
+    stale = next(iter(delta["rules"]))
+    guard = f"""  def {cmd}(%{{expected_{marker}: expected}}, %{{{marker}: current}})
+      when not is_nil(expected) and current != expected,
+      do: reject(:{stale})
+
+"""
+    if kind == "tasks":
+        guard += """  def change_task_status(%{status: status}, %{progress: :done, last_open_status: prior})
+      when status != :done and
+        ((is_nil(prior) and status != :todo) or (not is_nil(prior) and status != prior)),
+      do: reject(:reopen_to_prior_status)
+
+"""
+        start = source.index("  def evolve(state, %Created")
+        end = source.index("  def evolve(state, %Linked")
+        source = source[:start] + """  def evolve(state, %{__struct__: type, status: status, __meta__: meta})
+      when type in [Created, StatusChanged] do
+    prior = if status == :done, do: state.last_open_status, else: status
+    %{state | progress: status, last_open_status: prior, status_event_id: meta.id}
+  end
+""" + source[end:]
+    elif kind == "notes":
+        source = source.replace("  def evolve(state, %Linked", """  def evolve(state, %{__struct__: type, __meta__: meta}) when type in [Created, Edited],
+    do: %{state | edit_event_id: meta.id}
+
+  def evolve(state, %Linked""")
+    else:
+        source = source.replace("edit_event_id: meta.id", "edit_event_id: meta.id, revision_id: meta.id")
+    signature = "  def " + cmd + "("
+    handler.write_text(source.replace(signature, guard + signature, 1))
+    d.mix(".", "format", handler)
+
+
+def example_repo(root):
+    archive = subprocess.check_output(["git", "archive", "HEAD"])
+    subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
+    for name in ("declaration_api_test.exs", "declaration_model.exs"):
+        (root / "scripts" / name).write_bytes((d.ROOT / name).read_bytes())
+    for environment in ("dev", "test"):
+        d.link_dependencies(root, environment)
+    (root / "deps").symlink_to(Path(os.getenv("MIX_DEPS_PATH", "deps")).resolve())
+
+
+def prove_aggregate(root, kinds):
+    from contract_gate import mappings
+    example_repo(root)
+    with chdir(root):
+        d.git("init", "-q")
+        with Path(".git/info/exclude").open("a") as exclude:
+            exclude.write("\n/deps\n")
+        base = snapshot()
+        records = []
+        for kind in kinds:
+            record = example_history(base, kind)
+            events = record["events"]
+            spec, owner = events[-2:]
+            delta = spec["delta"]
+            path = Path(delta["source"])
+            path.write_text(example_source(path.read_text(), delta))
+            d.mix(".", "format", path)
+            package = Path("_build/aggregate-files.json")
+            package.write_text(json.dumps({str(path): path.read_text()}))
+            result = subprocess.run(["mise", "exec", "--", "mix", "test",
+                                     f"test/crm/contracts/{path.stem}_test.exs"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            failures = [e["title"] for e in delta["examples"] if e["rejected"]]
+            d.require(result.returncode and all("test scenario: " + title in result.stdout for title in failures),
+                      "old handlers should fail " + str(failures) + result.stdout[-1800:])
+            print("Verified old handler failures:", kind, failures, flush=True)
+            d.git("restore", "--", str(path))
+
+            def cli(action, *args, refused=None):
+                result = subprocess.run([sys.executable, "-B", d.ROOT / "factory.py", action, *args],
+                                        input=json.dumps(record), text=True, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE if refused else None)
+                if refused:
+                    d.require(result.returncode and refused in result.stderr, "expected " + refused)
+                    print("Refused:", refused, flush=True)
+                    return
+                result.check_returncode()
+                return json.loads(result.stdout)
+
+            def add(stage, outcome="pass", **data):
+                events.append(dict(stage=stage, outcome=outcome, **data))
+
+            package = cli("package", "--files", package)
+            add("scenarios", session="author", proposal=spec["proposal"], sha=base,
+                patch=package["patch"], proposalDigest=owner["proposalDigest"], **mappings(delta))
+            proof = cli("declare")
+            add("validate", **proof)
+            proof.pop("checks")
+            add("contract_review", session="reviewer", proposal=spec["proposal"], findings="synthetic",
+                impactLog=fixture_impact(base, "contract_review"), **proof)
+            owner["proposalDigest"] = "0"*64
+            cli("authorize", refused="stale proposal")
+            owner["proposalDigest"] = proof["proposalDigest"]
+            d.require(cli("authorize")["authorized"], "missing authorization")
+            cli("apply")
+            example_handler(kind, delta)
+            if kind == "tasks":
+                task_compatibility()
+            d.git("add", "-A")
+            fixture = Path(d.FIXTURE)
+            fixture.write_text(fixture.read_text() + "\n")
+            d.git("add", d.FIXTURE)
+            cli("seal", refused="unexpected fixture change")
+            d.git("restore", "--staged", "--worktree", "--", d.FIXTURE)
+            tree = cli("seal")["checkedTree"]
+            d.require(tree == d.git("write-tree"), "wrong checked tree")
+            cli("seal", refused="already sealed")
+            candidate = snapshot()
+            add("build", session="builder", tests="synthetic", sha=candidate, contractBase=base)
+            d.require(cli("next")["stage"] == "review", "missing committed verification")
+            if kind != "revision":
+                # Exercise a separate rejected review branch without presenting it as final approval.
+                add("review", "fail", session="challenge", findings="synthetic retry", sha=candidate,
+                    impactLog=fixture_impact(candidate, "retry"))
+                cli("seal", refused="authorized")
+                d.require(cli("authorize")["candidate"] == candidate, "missing fresh retry authorization")
+                events.pop()
+            add("review", session="review", findings="synthetic", sha=candidate,
+                fixtureReview="synthetic", impactLog=fixture_impact(candidate, "review"))
+            add("playtest", session="tester", results="synthetic", sha=candidate)
+            records.append(record)
+            base = candidate
+            print("Verified staged and committed aggregate:", kind, flush=True)
+        replay(records, base)
+        print("Verified cumulative aggregate replay:", kinds, flush=True)
+
+
 def prove_tasks(root):
     from contract_gate import TASK_PROPOSAL, TASK_RULE
 
-    archive = subprocess.check_output(["git", "archive", "HEAD"])
+    base = "7484fd6b46037129a81e2a35f2d0635ec1c3793c"
+    for suffix, pin in {"^{tree}": "1ba52760466aca421b1149dbb6ca52774a2a7043",
+                        ":" + d.TASKS: "f49d091dac563929f4d0b1000c611ddca1250505",
+                        ":" + d.LOCK: "0aa627c23040d0353e40ce85c9cccf1a40e0b9fd"}.items():
+        d.require(d.git("rev-parse", base + suffix) == pin, "wrong historical deadline archive")
+    archive = subprocess.check_output(["git", "archive", base])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     for name in ("scripts/declaration_api_test.exs", d.FIXTURE):
         (root / name).write_bytes(Path(name).read_bytes())
@@ -933,6 +1278,9 @@ def prove_tasks(root):
 
 if __name__ == "__main__":
     d.CACHE.mkdir(parents=True, exist_ok=True)
+    for kinds in (["tasks"], ["notes", "revision"]):
+        with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
+            prove_aggregate(Path(folder), kinds)
     with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
         prove_tasks(Path(folder))
     with tempfile.TemporaryDirectory(dir=d.CACHE.resolve()) as folder:
