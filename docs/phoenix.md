@@ -532,6 +532,9 @@ Owner identity and delegation remain gated by GRO-69.
 A task title or a clickable list cell opens `?preview=<id>` and focuses Close.
 If the member moves focus while the preview loads, the chosen control keeps
 focus, even when the list replaces its rows or the member returns to the title.
+The workspace preserves the Move menu’s open or closed state. If focus is lost,
+it restores the same enabled destination on the same task, then falls back to
+Move or the task title if permissions or status changed. Recovery sends no move.
 Close keeps the filters, order and page, returning focus to the title, a
 surviving row or search.
 Changing the search, filters, sort, page, view or layout clears the preview.

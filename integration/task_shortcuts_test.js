@@ -30,12 +30,13 @@ async function previewFocus(browser, width, failures) {
     }
   }
 
-  let pending
+  let pending, moves = 0
   await page.routeWebSocket("**/live/websocket**", socket => {
     const server = socket.connectToServer()
     let ref
     socket.onMessage(message => {
-      const [, n, , kind] = JSON.parse(message)
+      const [, n, , kind, payload] = JSON.parse(message)
+      if (kind === "event" && payload.event === "move_task") moves++
       if (kind === "live_patch" && pending) ref = n
       server.send(message)
     })
@@ -48,17 +49,25 @@ async function previewFocus(browser, width, failures) {
     })
   })
 
+  const delayPreview = async second => {
+    pending = Promise.withResolvers()
+    await second.click()
+    const timeout = setTimeout(() => pending.reject(Error("Preview reply missing")), 4000)
+    const release = await pending.promise
+    clearTimeout(timeout)
+    return release
+  }
+
   for (const layout of ["list", "board"]) {
     for (const choice of ["click", "Tab", "Shift+Tab", "return", "third", "search"]) {
       await visit(layout)
       const second = at(titles).nth(1)
-      pending = choice === "click" ? null : Promise.withResolvers()
-      await second.click()
       let expected = at("#preview-close")
-      if (pending) {
-        const timeout = setTimeout(() => pending.reject(Error("Preview reply missing")), 4000)
-        const release = await pending.promise
-        clearTimeout(timeout)
+      if (choice === "click") {
+        pending = null
+        await second.click()
+      } else {
+        const release = await delayPreview(second)
         if (choice === "search") {
           expected = at("#tasks-toolbar-search input")
           await expected.focus()
@@ -80,6 +89,41 @@ async function previewFocus(browser, width, failures) {
         release()
       }
       await checkFocus(expected, layout + " " + choice)
+    }
+
+    for (const [choice, keys] of Object.entries({
+      summary: [], progress: ["Tab"], complete: ["Tab", "Tab"], pointer: ["Tab"],
+      reverse: ["Tab", "Tab", "Shift+Tab"], dismiss: ["Tab", "Escape"], newer: ["Tab"],
+      detachedFocus: ["Tab", "Tab"]
+    })) {
+      await visit(layout)
+      const second = at(titles).nth(1)
+      const id = (await second.getAttribute("id")).slice("open-task-".length)
+      const menu = at("#moves-" + id)
+      const summary = menu.locator("summary")
+      const release = await delayPreview(second)
+      if (choice === "pointer") await summary.click()
+      else {
+        await page.keyboard.press("Tab")
+        await page.keyboard.press("Enter")
+      }
+      for (const key of keys) await page.keyboard.press(key)
+      const search = at("#tasks-toolbar-search input")
+      if (choice === "newer") await search.focus()
+      const complete = at("#complete-" + id)
+      const expected = {
+        summary, dismiss: summary, newer: search, complete, detachedFocus: complete
+      }[choice] || at("#move-" + id + "-in_progress")
+      const scenario = layout + " menu " + choice
+      assert.ok(await expected.evaluate(el => el === document.activeElement), scenario)
+      const open = choice !== "dismiss"
+      assert.equal(await menu.evaluate(el => el.open), open)
+      // Exercise recovery even when the browser drops focus before the patch.
+      if (choice === "detachedFocus") await expected.blur()
+      release()
+      await checkFocus(expected, scenario)
+      if (await menu.evaluate(el => el.open) !== open) failures.push(width + " " + scenario + " toggle")
+      assert.equal(moves, 0)
     }
   }
   await page.close()

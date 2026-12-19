@@ -560,7 +560,7 @@ defmodule CrmWeb.TasksLive do
               const link = focus.closest("article, tr")?.querySelector("a[id^=open-task-]")
               this.index = this.links().indexOf(link)
               this.title = link?.id
-              this.summary = focus.matches("[data-task-actions] summary")
+              this.menuId = focus.closest("[data-task-actions]")?.id
             }
             this.track()
             window.addEventListener("phx:page-loading-start", this.startPatch)
@@ -600,9 +600,12 @@ defmodule CrmWeb.TasksLive do
               target = control || pager || fallback
             } else if (this.index >= 0) {
               const same = document.getElementById(this.title)
-              const summary = this.summary && same?.closest("article, tr").querySelector("[data-task-actions] summary")
+              const menu = this.menuId && same?.closest("article, tr").querySelector("[data-task-actions]")
+              const summary = menu && menu.id === this.menuId && menu.querySelector("summary")
+              const destination = summary && menu.open && menu.contains(control) &&
+                control.matches('button[phx-click="move_task"]:enabled') && control
               const next = links[Math.min(this.index, links.length - 1)]
-              target = summary || same || next || fallback
+              target = destination || summary || same || next || fallback
             } else if (!selected && previous) {
               const opener = links.find(a => a.id === "open-task-" + previous)
               const next = links[Math.min(this.position, links.length - 1)]
