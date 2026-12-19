@@ -157,3 +157,59 @@ Verify the entry in Linear and link it from the issue before recording the trans
 The CLI checks structure and revisions locally. The lead checks the diagram, risk, actual
 sessions and evidence. Recover older entries from verified evidence or pause that issue.
 Link the log in the final handoff and highlight unresolved risks for human acceptance.
+
+## Delivery observations
+
+The lead records each finished run in the milestone integration checkout, using the
+exact T3 run ID from the handoff. Record the business result separately from the runtime
+status. Use the same ID on resume. This is observational and never advances a gate.
+Keep the existing independent reviews, playtests and mandatory delivery timing.
+
+```sh
+scripts/milestone-review B3 record <<'JSON'
+{"runId":"<actual T3 run ID>","issue":"GRO-123","stage":"review","attempt":1,"outcome":"fail"}
+JSON
+scripts/milestone-review B3
+scripts/milestone-review B3 export
+```
+
+Replace the example code and issue. Each row represents one run. Count attempts per
+issue and stage from 1, including a retry after a provider failure. Preserve the same
+attempt number for multiple turns within one attempt. Use the stage names in
+[scripts/milestone_review.py](../../../scripts/milestone_review.py). Record shared planning,
+lead, integration, PR and CI work once with a null issue. Include completed lead turns
+since the last handoff, excluding unrelated work and the retrospective itself.
+Use `pass`, `fail`, `blocked`, `cancelled` or `unknown`. Reserve `limit` for confirmed
+provider quota exhaustion. A completed review can have a failing verdict.
+`retryRuns` counts all runs on later attempts. `repeatBuildAttempts` counts distinct
+later build attempts per issue, including interruptions. Confirm actual corrections
+against revisions. Separate review and challenge failures can concern the same defect.
+Keep findings, revision and verification in the existing impact log.
+
+The optional local T3 adapter reads only the named run's timing, model selection,
+turn model and aggregate usage fields from SQLite in read-only mode. On another host
+or incompatible schema, add the following fields to the input using verified runtime
+metadata. Use `tokens: null` for missing counters. With known totals, supply
+`"tokens":{"fresh":3,"cached":7,"output":2}` for ten input tokens including seven cache
+reads and two output tokens. Count cache creation in fresh input and reasoning within
+output once. Do not use a context-window snapshot or first-response counters as totals.
+
+```json
+{"startedAt":"2026-12-19T10:00:00Z","completedAt":"2026-12-19T10:05:00Z",
+ "status":"completed","model":"gpt-6.3-astra","effort":"medium","tokens":null}
+```
+
+The local ledger lives in gitignored `.plans/milestone-review/CODE/`. The lead includes
+the returned sanitized observation in the existing completion evidence, freezing that
+payload for identical retries. No extra tracker calls per observation. Attach the
+sanitized export to the coordination evidence before removing the checkout. Recover a
+lost ledger by replaying the exported rows individually with `record` in the matching
+checkout. Duplicate IDs with different data require reconciliation. On missing metadata
+or any measurement failure, report the gap and continue the normal workflow. Never
+copy raw prompts, credentials, conversation logs or customer content.
+
+Run [`$milestone-review CODE`](../milestone-review/SKILL.md) for a
+retrospective. The script reports the observed interval, which can be shorter than
+dispatch to handoff. Missing runs cannot be detected from the ledger alone. Compare
+against the approved list and handoffs. Token volume and quota stops are distinct.
+The goal is lower limit consumption while protecting delivery time and quality.

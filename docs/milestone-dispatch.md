@@ -219,8 +219,8 @@ The validator cannot authenticate those references or infer business intent from
 | Assignment | Default model |
 | --- | --- |
 | Decompose ambiguous requirements, reason about contracts, replay or cross-module design | Astra 6.3 High (`gpt-6.3-astra`, `reasoningEffort: high`) |
-| Implement a bounded change, reproduce a defect, write tests or exercise a UI | Astra 6.3 (`gpt-6.3-astra`) |
-| Independently test and review the candidate | Opus 5.5 (`claude-opus-5-5`) for Astra work, Astra 6.3 for Opus work, in a fresh read-only session |
+| Implement a bounded change, reproduce a defect, write tests or exercise a UI | Astra 6.3 Medium (`gpt-6.3-astra`, `reasoningEffort: medium`) |
+| Independently test and review the candidate | Astra 6.3 Medium in a fresh read-only session for each review, broad challenge and playtest |
 
 Check T3 capabilities before launch. Select a provider that advertises the requested model
 and effort. Set `target.providerInstanceId` to that provider’s ID on each cross-provider
@@ -228,8 +228,8 @@ delegation, including review. The lead can do decomposition and design
 directly only when already running Astra 6.3 High. Otherwise delegate that analysis before
 publishing the brief, using `target.model` set to `gpt-6.3-astra` and `target.options` set to
 `{"reasoningEffort":"high"}`. Record the model and effort in the planning claim and brief.
-If the chosen model or required effort is unavailable, record
-the blocker and request a routing decision. Never silently substitute a model.
+On Astra exhaustion or unavailability pause only affected work until Astra returns.
+Opus requires Karol’s separate explicit approval for that assignment in Linear. Never auto-switch.
 Serialize changes to shared contracts, migrations, routes and layouts.
 Keep test databases and ports separate or serialize conflicting checks. Integrate in dependency
 order and give dependent agents the integrated commit. Workers return their own commits,
@@ -268,8 +268,8 @@ A solo agent acts as lead. Link the issue in T3 with `link_issue` as well.
 
 Generate HTML and update the [Review & Impact Log](../.agents/skills/dispatch-milestone/commands.md#review--impact-log) after every contract and code review, including failures.
 The milestone dispatch event lists unique Growth IDs in `issues`. Each build, review
-and playtest event identifies its T3 run in `session`. Use a fresh, read-only Opus
-session for review and another for playtesting. Test the same SHA, including permission,
+and playtest event identifies its T3 run in `session`. Use a fresh, read-only
+session following the routing table for review and another for playtesting. Test the same SHA, including permission,
 failure and retry paths. For a nonvisual change exercise the API or applicable checks.
 On failure return specific reproduction steps and rerun both checks on the fix. At the
 third failed review or playtest in total, stop. A human can authorize a fresh round
@@ -377,6 +377,7 @@ and stays unknown if any cost is missing or no trial passed. Compare like batche
 proposing a routing change. Two UI examples alone cannot establish a general winner.
 
 ## Delivery timing
+Record [delivery observations](../.agents/skills/dispatch-milestone/commands.md#delivery-observations) per run for `$milestone-review CODE`.
 
 At handoff run `python3 -B scripts/milestone.py metrics` with JSON on stdin. Set `start`
 and `end` to timezone-qualified dispatch and handoff timestamps. Supply `runs` from all
