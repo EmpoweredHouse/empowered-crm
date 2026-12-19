@@ -3,10 +3,10 @@ defmodule CrmWeb.FollowUpPanel do
   use CrmWeb, :html
   import Phoenix.LiveView, only: [push_event: 3]
   alias CrmWeb.{ContractCall, FollowUp, RecordSubmission, TaskForm}
-  alias CrmWeb.Live.Labels
+  alias CrmWeb.Live.{Labels, Records}
 
   @spec preview(EhosContract.Actor.t(), String.t(), map() | nil) :: map() | nil
-  def preview(actor, id, %{id: id, follow_up: %{} = panel}),
+  def preview(%{subject: subject} = actor, id, %{id: id, follow_up: %{subject: subject} = panel}),
     do: refresh(actor, panel, panel.message)
 
   def preview(actor, id, _), do: open(actor, id)
@@ -19,6 +19,8 @@ defmodule CrmWeb.FollowUpPanel do
 
       %{
         target: target,
+        subject: actor.subject,
+        draft: %{},
         operation: "follow-up:#{scope}:#{id}",
         submission: RecordSubmission.open(actor, :follow_up, target, token),
         tasks: FollowUp.tasks(actor, id),
@@ -63,10 +65,20 @@ defmodule CrmWeb.FollowUpPanel do
     result =
       RecordSubmission.submit(socket.assigns.session, :follow_up, panel.target, token, input)
 
-    finish(socket, actor, preview, panel, result)
+    finish(socket, actor, preview, %{panel | draft: draft(input)}, result)
   end
 
   defp run(socket, _, _, _, _, _), do: socket
+
+  defp draft(:retry), do: %{}
+
+  defp draft(params) do
+    for key <- ~w(title assignee due),
+        value = params[key],
+        is_binary(value),
+        into: %{},
+        do: {key, value}
+  end
 
   defp finish(socket, actor, preview, panel, {:ok, receipt}) do
     message = if receipt.duplicate, do: "Earlier follow-up confirmed.", else: "Follow-up linked."
@@ -80,7 +92,7 @@ defmodule CrmWeb.FollowUpPanel do
   defp finish(socket, actor, preview, panel, {:error, {:unlinked, pending, message}}) do
     socket
     |> remember(panel, pending.token)
-    |> put_panel(preview, refresh(actor, %{panel | submission: pending}, message))
+    |> put_panel(preview, refresh(actor, %{panel | submission: pending, draft: %{}}, message))
   end
 
   defp finish(socket, actor, preview, panel, {:error, :removed}) do
@@ -165,12 +177,23 @@ defmodule CrmWeb.FollowUpPanel do
                 <label class="min-w-0 grow">Task<input
                   name="title"
                   class="input block w-full"
-                  required
+                  value={@panel.draft["title"]}
                 /></label>
                 <label>Assignee<select name="assignee" class="select block" required>
-                  <option value="">Choose assignee</option><option value="me">Me</option>
+                  <option value="">Choose assignee</option><option
+                    value="me"
+                    selected={@panel.draft["assignee"] == "me"}
+                  >
+                    Me
+                  </option>
                 </select></label>
-                <label>Deadline<input name="due" class="input block" type="date" required /></label>
+                <label>Deadline<input
+                  name="due"
+                  class="input block"
+                  type="date"
+                  value={@panel.draft["due"]}
+                  required
+                /></label>
                 <button class="btn btn-primary" type="submit">{if @panel.submission.recovered?,
                   do: "Retry submission",
                   else: "Add follow-up"}</button>
@@ -189,7 +212,10 @@ defmodule CrmWeb.FollowUpPanel do
               id={"follow-up-#{task.task_id}"}
               class="flex flex-wrap gap-3 py-2 break-all"
             >
-              <.link navigate={~p"/tasks/#{task.task_id}"} class="underline">{task.title}</.link>
+              <.link navigate={~p"/tasks/#{task.task_id}"} class="underline">{Records.name(
+                task.title,
+                "Untitled task"
+              )}</.link>
               <span>{Labels.status(task.status)}</span>
               <span>{task.assignee_id || "Unassigned"}</span>
               <span>{if task.due_at, do: TaskForm.label(task), else: "No deadline"}</span>

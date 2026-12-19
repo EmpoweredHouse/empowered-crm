@@ -3,7 +3,14 @@ Hammox.defmock(CrmWeb.FollowUpEvidenceMock, for: Crm.Tasks.Eligibility.Evidence)
 defmodule CrmWeb.FollowUpTest do
   use CrmWeb.LiveCase
 
-  alias CrmWeb.{ContractCall, FollowUpEvidenceMock, RecordCommandMock, RecordSubmission}
+  alias CrmWeb.{
+    ContractCall,
+    FollowUpEvidenceMock,
+    FollowUpPanel,
+    RecordCommandMock,
+    RecordSubmission
+  }
+
   @source {"pilot", FollowUpEvidenceMock}
   @fields %{"title" => "Confirm terms", "assignee" => "me", "due" => "2026-12-25"}
   @named %{@fields | "assignee" => "member-ben"}
@@ -45,6 +52,21 @@ defmodule CrmWeb.FollowUpTest do
     assert has_element?(view, "#follow-up-#{task.task_id}", "2026-12-25")
     assert has_element?(view, "#follow-up-#{task.task_id}", "member-tim")
     refute has_element?(view, "#preview-#{c.expansion}")
+  end
+
+  test "only the same member on the same deal keeps a refused draft", c do
+    {:ok, tim} = ContractCall.actor(c.member)
+    {:ok, ben} = ContractCall.actor(signed_in(c.conn, "member-ben"))
+    panel = FollowUpPanel.preview(tim, c.renewal, nil)
+    preview = %{id: c.renewal, follow_up: %{panel | draft: @fields}}
+
+    assert FollowUpPanel.preview(tim, c.renewal, preview).draft == @fields
+
+    for {actor, id} <- [{tim, c.expansion}, {ben, c.renewal}] do
+      fresh = FollowUpPanel.preview(actor, id, preview)
+      assert fresh.draft == %{}
+      refute fresh.submission.token == panel.submission.token
+    end
   end
 
   test "missing fields, stale forms, other purposes and arbitrary recipients cannot create", c do

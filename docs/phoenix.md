@@ -628,6 +628,21 @@ just its edge visible. The [signed-in browser check](../integration/opportunitie
 covers touch scrolling, keyboard focus and the accessible Actions heading with
 built assets and Playwright Chromium. Set `DIRECTORY_SHOTS` for synthetic captures.
 
+## Opportunity follow-ups
+
+The preview identifies the deal by name and ID. It shows tasks whose opportunity IDs include
+that deal, even without calculation access. Reopen it to see current status, assignee and
+deadline without waiting for the timeline. A task without a title opens through **Untitled task**.
+
+Choose **Me** and a deadline. If creation is refused, correct the fields in the open preview.
+It keeps the draft and submission keys for that member and deal until success or dismissal.
+The tab stores only an encrypted submission token for recovery, never the draft text.
+
+After a lost reply, reopen the same deal in the same tab and retry with the original details.
+Reconnecting issues no command. Once creation is confirmed, **Retry link only** checks the
+current assignee and access to existing and intended links, then uses the original task and
+link key. A retry leaves a deliberately removed link alone.
+
 ## Creating an opportunity
 
 The table and board bind each new form to its editor and a fresh submission key.

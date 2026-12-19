@@ -22,6 +22,14 @@ defmodule CrmWeb.FollowUpBrowserTest do
     other = deal.("Expansion")
     member = signed_in(conn)
 
+    Hammox.stub(CrmWeb.RecordCommandMock, :command, fn
+      _, "crm.create_task", %{title: "Refuse " <> _}, _ ->
+        {:error, "Creation refused."}
+
+      actor, name, input, key ->
+        CrmWeb.ContractCall.command(actor, name, input, key)
+    end)
+
     {output, code} =
       System.cmd("node", ["integration/follow_up_test.js", to_string(port), renewal, other],
         env: [{"MEMBER_SESSION", get(member, "/companies").resp_cookies["_crm_key"].value}],
@@ -29,7 +37,8 @@ defmodule CrmWeb.FollowUpBrowserTest do
       )
 
     assert code == 0, output
-    assert [_, _] = rows = CrmWeb.ContractCall.rows(member, "crm.list_tasks")
+    assert [_, _, _, _] = rows = CrmWeb.ContractCall.rows(member, "crm.list_tasks")
+    assert Enum.count(rows, &is_nil(&1.title)) == 2
     assert Enum.all?(rows, &(&1.opportunity_ids == [renewal]))
   end
 end
