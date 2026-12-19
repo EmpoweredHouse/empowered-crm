@@ -213,7 +213,7 @@ defmodule CrmWeb.FollowUpPanel do
               class="flex flex-wrap gap-3 py-2 break-all"
             >
               <.link navigate={~p"/tasks/#{task.task_id}"} class="underline">{Records.name(
-                task.title,
+                Records.blank(task.title),
                 "Untitled task"
               )}</.link>
               <span>{Labels.status(task.status)}</span>
