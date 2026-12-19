@@ -7,7 +7,7 @@ defmodule CrmWeb.TaskLive do
 
   use CrmWeb, :live_view
 
-  alias CrmWeb.{ContractCall, TaskForm}
+  alias CrmWeb.{ContractCall, TaskAssignment, TaskForm}
   alias CrmWeb.Live.{Labels, LinkTargets, Records, RecordTabs}
 
   @impl true
@@ -21,6 +21,8 @@ defmodule CrmWeb.TaskLive do
       task ->
         {:ok,
          socket
+         |> assign(:assignment_id, Ecto.UUID.generate())
+         |> reset_assignment()
          |> assign(:page_title, Records.name(task.title, "Task"))
          |> LinkTargets.assign_targets()
          |> CrmWeb.Live.Files.mount(:task_id, id)}
@@ -102,15 +104,31 @@ defmodule CrmWeb.TaskLive do
       else: {:noreply, push_navigate(updated, to: ~p"/tasks")}
   end
 
-  def handle_event("assign", %{"to" => to}, socket) do
-    assignee = if to == "me", do: socket.assigns.actor.subject
+  def handle_event("recover_assignment", params, socket) do
+    token = params["submission"]
 
-    command(
-      socket,
-      "crm.assign_task",
-      %{task_id: socket.assigns.task_id, assignee_id: assignee},
-      "Assignee changed"
-    )
+    case TaskAssignment.recover(socket.assigns.actor, socket.assigns.task_id, token) do
+      nil ->
+        {:noreply, assign(socket, :pending_assignment, %{choice: nil})}
+
+      %{choice: choice} ->
+        {:noreply, assign(socket, :pending_assignment, %{choice: choice, token: token})}
+    end
+  end
+
+  def handle_event("dismiss_assignment", _, socket), do: {:noreply, reset_assignment(socket)}
+
+  def handle_event("assign", params, socket) do
+    socket =
+      socket
+      |> clear_flash()
+      |> reset_assignment()
+      |> push_event("assignment-result", %{submission: params["submission"]})
+
+    case TaskAssignment.submit(socket, socket.assigns.task_id, params) do
+      {:ok, message} -> {:noreply, socket |> put_flash(:info, message) |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
   end
 
   def handle_event("link", %{"record" => record}, socket),
@@ -156,6 +174,16 @@ defmodule CrmWeb.TaskLive do
       {:ok, _receipt} -> {:noreply, socket |> put_flash(:info, done) |> load()}
       {:error, message} -> {:noreply, socket |> put_flash(:error, message) |> load()}
     end
+  end
+
+  defp reset_assignment(socket) do
+    %{actor: actor, task_id: id} = socket.assigns
+
+    assign(socket,
+      pending_assignment: nil,
+      assign_me: TaskAssignment.token(actor, id, "me"),
+      assign_none: TaskAssignment.token(actor, id, "nobody")
+    )
   end
 
   defp edit_form(socket, task),
@@ -240,31 +268,116 @@ defmodule CrmWeb.TaskLive do
               <span id="task-assignee" class="eh-record text-fg-secondary">
                 {@task.assignee_id || "Nobody"}
               </span>
-              <span
+              <div
                 :if={!@deleted && ContractCall.can?(@actor, "crm.assign_task")}
+                id={"task-assignment-#{@assignment_id}"}
+                data-task={@task_id}
+                data-member={@actor.subject}
+                phx-hook=".Assignment"
                 class="mt-1 flex flex-wrap gap-1"
               >
-                <button
-                  :if={@task.assignee_id != @actor.subject}
-                  id="assign-me"
-                  type="button"
-                  phx-click="assign"
-                  phx-value-to="me"
-                  class="btn btn-ghost btn-xs"
-                >
-                  Give it to me
-                </button>
-                <button
-                  :if={@task.assignee_id}
-                  id="assign-none"
-                  type="button"
-                  phx-click="assign"
-                  phx-value-to="nobody"
-                  class="btn btn-ghost btn-xs"
-                >
-                  Take it back
-                </button>
-              </span>
+                <%= if @pending_assignment do %>
+                  <span role="status">
+                    {if @pending_assignment.choice,
+                      do: "No reply received. Retry may change the current assignee.",
+                      else: "This assignment can no longer be retried. Check the current assignee."}
+                  </span>
+                  <button
+                    :if={@pending_assignment.choice}
+                    type="button"
+                    id="retry-assignment"
+                    class="btn btn-ghost btn-xs"
+                    phx-click="assign"
+                    phx-value-to={@pending_assignment.choice}
+                    phx-value-submission={@pending_assignment.token}
+                  >
+                    {if @pending_assignment.choice == "me",
+                      do: "Retry assigning to me",
+                      else: "Retry clearing assignee"}
+                  </button>
+                  <button
+                    type="button"
+                    id="dismiss-assignment"
+                    class="btn btn-ghost btn-xs"
+                    phx-click="dismiss_assignment"
+                  >Dismiss</button>
+                <% else %>
+                  <button
+                    :if={@task.assignee_id != @actor.subject}
+                    id="assign-me"
+                    type="button"
+                    phx-click="assign"
+                    phx-value-to="me"
+                    phx-value-submission={@assign_me}
+                    class="btn btn-ghost btn-xs"
+                  >
+                    Give it to me
+                  </button>
+                  <button
+                    :if={@task.assignee_id}
+                    id="assign-none"
+                    type="button"
+                    phx-click="assign"
+                    phx-value-to="nobody"
+                    phx-value-submission={@assign_none}
+                    class="btn btn-ghost btn-xs"
+                  >
+                    Take it back
+                  </button>
+                <% end %>
+              </div>
+              <script :type={Phoenix.LiveView.ColocatedHook} name=".Assignment">
+                export default {
+                  mounted() {
+                    // A new hook mounts on every join, even if the previous recovery never replied.
+                    const {task, member} = this.el.dataset
+                    const key = "crm:assignment:" + JSON.stringify([task, member])
+                    let storage
+                    try {
+                      storage = sessionStorage
+                    } catch {
+                      this.el.textContent = "Enable tab storage to change the assignee."
+                      return
+                    }
+                    const pending = () => storage.getItem(key)
+                    this.handleEvent("assignment-result", ({submission}) => {
+                      if (submission !== pending()) return
+                      storage.removeItem(key)
+                      this.el.inert = false
+                    })
+                    this.el.addEventListener("click", event => {
+                      const button = event.target.closest("button")
+                      if (!button) return
+                      const token = button.getAttribute("phx-value-submission")
+                      const unresolved = pending()
+                      if (this.el.inert || event.detail > 1 || (unresolved && token && token !== unresolved)) {
+                        event.stopPropagation()
+                        return
+                      }
+                      if (token) {
+                        try {
+                          storage.setItem(key, token)
+                          this.el.inert = true
+                        } catch {
+                          event.stopPropagation()
+                          this.el.textContent = "Enable tab storage to change the assignee."
+                        }
+                      } else if (button.id === "dismiss-assignment") {
+                        storage.removeItem(key)
+                      }
+                    })
+                    const submission = pending()
+                    if (submission) {
+                      this.el.inert = true
+                      this.el.style.visibility = "hidden"
+                      this.pushEvent("recover_assignment", {submission}, () => {
+                        this.el.style.visibility = ""
+                        this.el.inert = false
+                      })
+                    }
+                  }
+                }
+              </script>
             </:field>
           </.fields>
           <LinkTargets.linked
