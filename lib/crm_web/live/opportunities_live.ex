@@ -7,7 +7,7 @@ defmodule CrmWeb.OpportunitiesLive do
 
   use CrmWeb, :live_view
 
-  alias CrmWeb.ContractCall
+  alias CrmWeb.{ContractCall, FollowUp, FollowUpPanel}
   alias CrmWeb.Live.{Labels, Records}
 
   @editor_salt "opportunity form editor"
@@ -69,15 +69,29 @@ defmodule CrmWeb.OpportunitiesLive do
       |> Records.search(q, &[&1.name, socket.assigns.companies[&1.company_id]])
       |> Records.sort(key(sort, socket.assigns.companies), dir)
 
+    calculations =
+      not trash and CrmWeb.ExplanationPanel.opportunity_preview?(socket.assigns.actor)
+
     previews =
-      if not trash and CrmWeb.ExplanationPanel.opportunity_preview?(socket.assigns.actor),
+      if not trash and (calculations or FollowUp.visible?(socket.assigns.actor)),
         do: MapSet.new(rows, & &1.opportunity_id),
         else: MapSet.new()
 
     socket
-    |> assign(view_panel: panel, count: length(rows), previews: previews, preview: nil)
+    |> assign(
+      view_panel: panel,
+      count: length(rows),
+      previews: previews,
+      calculations: calculations,
+      preview: nil
+    )
     |> stream(:opportunities, rows, reset: true)
   end
+
+  defp preview_label(false, _), do: "follow-up"
+
+  defp preview_label(true, actor),
+    do: if(FollowUp.visible?(actor), do: "calculations and follow-up", else: "calculations")
 
   defp key("name", _), do: & &1.name
   defp key("amount", _), do: &Records.get(&1.amount, :amount_micros)
@@ -98,16 +112,26 @@ defmodule CrmWeb.OpportunitiesLive do
     preview =
       with true <- MapSet.member?(a.previews, id),
            {:ok, actor} when actor == a.actor <- ContractCall.actor(socket),
-           true <- CrmWeb.ExplanationPanel.opportunity_preview?(actor),
+           calculations = CrmWeb.ExplanationPanel.opportunity_preview?(actor),
+           true <- calculations or FollowUp.visible?(actor),
            %{deleted_at: nil} = row <-
              ContractCall.row(actor, "crm.find_opportunity", %{opportunity_id: id}) do
-        %{id: id, name: Records.name(row.name, "Unnamed opportunity")}
+        %{
+          id: id,
+          name: Records.name(row.name, "Unnamed opportunity"),
+          calculations: calculations,
+          follow_up: FollowUpPanel.preview(actor, id, a.preview)
+        }
       else
         _ -> nil
       end
 
     {:noreply, assign(socket, preview: preview)}
   end
+
+  def handle_event(event, params, socket)
+      when event in ~w(create-follow-up retry-follow-up recover-follow-up),
+      do: {:noreply, FollowUpPanel.handle(event, params, socket)}
 
   def handle_event("dismiss-preview", _, socket), do: {:noreply, assign(socket, preview: nil)}
 
@@ -428,7 +452,9 @@ defmodule CrmWeb.OpportunitiesLive do
 
       <aside
         :if={@preview}
-        aria-label="Opportunity calculation preview"
+        aria-label={
+          if @preview.calculations, do: "Opportunity calculation preview", else: "Opportunity preview"
+        }
         phx-remove={JS.focus(to: "#preview-#{@preview.id}")}
         class="min-w-0 rounded-lg border p-3"
       >
@@ -449,6 +475,7 @@ defmodule CrmWeb.OpportunitiesLive do
           >Close preview</button>
         </div>
         <.live_component
+          :if={@preview.calculations}
           module={CrmWeb.ExplanationPanel}
           id="opportunity-preview"
           preview={true}
@@ -456,6 +483,12 @@ defmodule CrmWeb.OpportunitiesLive do
           subject={@actor.subject}
           record={{:opportunity, @preview.id}}
           scope={:detail}
+        />
+        <FollowUpPanel.panel
+          :if={@preview.follow_up}
+          panel={@preview.follow_up}
+          name={@preview.name}
+          actor={@actor}
         />
       </aside>
 
@@ -496,8 +529,8 @@ defmodule CrmWeb.OpportunitiesLive do
             phx-hook=".PreviewFocus"
             phx-click="preview"
             phx-value-id={o.opportunity_id}
-            aria-label={"Preview calculations for #{Records.name(o.name, "Unnamed opportunity")}"}
-          >Preview calculations</button>
+            aria-label={"Preview #{preview_label(@calculations, @actor)} for #{Records.name(o.name, "Unnamed opportunity")}"}
+          >Preview {preview_label(@calculations, @actor)}</button>
           <.button
             :if={@trash && ContractCall.can?(@actor, "crm.restore_opportunity")}
             id={"restore-#{o.opportunity_id}"}
