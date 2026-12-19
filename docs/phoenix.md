@@ -529,8 +529,11 @@ Owner identity and delegation remain gated by GRO-69.
 
 ## Task preview and quick entry
 
-A task title opens `?preview=<id>` on the current list or board. Close keeps the
-filters, order and page, returning focus to the title, a surviving row or search.
+A task title or a clickable list cell opens `?preview=<id>` and focuses Close.
+If the member moves focus while the preview loads, the chosen control keeps
+focus, even when the list replaces its rows or the member returns to the title.
+Close keeps the filters, order and page, returning focus to the title, a
+surviving row or search.
 Changing the search, filters, sort, page, view or layout clears the preview.
 Focus stays on the control that triggered navigation when it remains available.
 [TaskPreview](../lib/crm_web/task_preview.ex) reads the page and the selected

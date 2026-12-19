@@ -548,8 +548,13 @@ defmodule CrmWeb.TasksLive do
             this.position = this.links().findIndex(a => a.id === "open-task-" + this.selected)
             if (this.selected && document.activeElement === document.body) this.el.querySelector("#preview-close")?.focus()
             this.adding = this.el.dataset.adding === "true"
+            this.startPatch = ({detail}) => {
+              if (detail.kind === "patch") this.pendingPreview = new URL(detail.to, location.href).searchParams.get("preview")
+            }
             // Stream reset removes list rows before beforeUpdate runs.
             this.track = () => {
+              // Even returning to the opener is a new choice after activation.
+              this.pendingPreview = null
               const focus = document.activeElement
               this.focusedId = focus.id
               const link = focus.closest("article, tr")?.querySelector("a[id^=open-task-]")
@@ -558,9 +563,11 @@ defmodule CrmWeb.TasksLive do
               this.summary = focus.matches("[data-task-actions] summary")
             }
             this.track()
+            window.addEventListener("phx:page-loading-start", this.startPatch)
             document.addEventListener("focusin", this.track)
           },
           destroyed() {
+            window.removeEventListener("phx:page-loading-start", this.startPatch)
             document.removeEventListener("focusin", this.track)
           },
           updated() {
@@ -573,13 +580,10 @@ defmodule CrmWeb.TasksLive do
             this.adding = this.el.dataset.adding === "true"
             if (selected && selected !== previous) {
               this.position = links.findIndex(a => a.id === "open-task-" + selected)
-              const laterTitle = this.title && this.title !== "open-task-" + selected
-              if (focus === document.body && laterTitle) {
-                document.getElementById(this.title)?.focus()
-              } else if (focus === document.body || focus.id === "open-task-" + selected) {
+              if (this.pendingPreview === selected) {
                 this.el.querySelector("#preview-close")?.focus()
+                return
               }
-              return
             }
             if (focus.id === "add-task" && opening) {
               document.getElementById("task_title")?.focus()

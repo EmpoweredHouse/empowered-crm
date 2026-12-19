@@ -4,6 +4,87 @@ const base = "http://localhost:" + process.argv[2]
 const path = "/tasks?sort=title&dir=asc&status=todo"
 const titles = "a[id^=open-task-]"
 
+async function previewFocus(browser, width, failures) {
+  const page = await browser.newPage({viewport: {width, height: 844}, hasTouch: width === 390})
+  page.setDefaultTimeout(4000)
+  await page.context().addCookies([{name: "_crm_key", value: process.env.MEMBER, url: base}])
+  const at = sel => page.locator(sel)
+  const visit = async layout => {
+    await page.goto(base + path + "&layout=" + layout)
+    await at(".phx-connected #task-workspace").waitFor()
+  }
+  const checkFocus = async (control, scenario) => {
+    await at("#preview-close").waitFor()
+    if (!await control.evaluate(el => el === document.activeElement)) {
+      const tag = await page.evaluate(() => document.activeElement.tagName)
+      failures.push(width + " " + scenario + " focused " + tag)
+    }
+  }
+
+  for (const [index, column] of ["Status", "Due", "Assignee"].entries()) {
+    for (const navigate of [false, true]) {
+      await visit("list")
+      if (navigate) await page.keyboard.press("j")
+      await at("#tasks tr").filter({has: at(titles)}).nth(1).locator("td").nth(index + 1).click()
+      await checkFocus(at("#preview-close"), column + (navigate ? " after J" : ""))
+    }
+  }
+
+  let pending
+  await page.routeWebSocket("**/live/websocket**", socket => {
+    const server = socket.connectToServer()
+    let ref
+    socket.onMessage(message => {
+      const [, n, , kind] = JSON.parse(message)
+      if (kind === "live_patch" && pending) ref = n
+      server.send(message)
+    })
+    server.onMessage(message => {
+      const [, n, , kind] = JSON.parse(message)
+      if (ref && n === ref && kind === "phx_reply") {
+        ref = null
+        pending.resolve(() => socket.send(message))
+      } else socket.send(message)
+    })
+  })
+
+  for (const layout of ["list", "board"]) {
+    for (const choice of ["click", "Tab", "Shift+Tab", "return", "third", "search"]) {
+      await visit(layout)
+      const second = at(titles).nth(1)
+      pending = choice === "click" ? null : Promise.withResolvers()
+      await second.click()
+      let expected = at("#preview-close")
+      if (pending) {
+        const timeout = setTimeout(() => pending.reject(Error("Preview reply missing")), 4000)
+        const release = await pending.promise
+        clearTimeout(timeout)
+        if (choice === "search") {
+          expected = at("#tasks-toolbar-search input")
+          await expected.focus()
+        } else {
+          await page.keyboard.press(choice === "Shift+Tab" ? "Shift+Tab" : "Tab")
+          expected = at("[data-task-actions] summary").nth(choice === "Shift+Tab" ? 0 : 1)
+          if (choice === "return" || choice === "third") {
+            await page.keyboard.press(choice === "return" ? "Shift+Tab" : "Tab")
+            expected = choice === "return" ? second : at(titles).nth(2)
+          }
+        }
+        assert.ok(await expected.evaluate(el => el === document.activeElement), layout + " before " + choice)
+        // Resolve the same task after the stream reset, even if its position changes.
+        if (choice !== "search") {
+          const selector = await expected.evaluate(el =>
+            el.matches("summary") ? "#" + el.parentElement.id + " summary" : "#" + el.id)
+          expected = at(selector)
+        }
+        release()
+      }
+      await checkFocus(expected, layout + " " + choice)
+    }
+  }
+  await page.close()
+}
+
 async function check(browser, width, role) {
   const page = await browser.newPage({viewport: {width, height: 844}, hasTouch: width === 390})
   page.setDefaultTimeout(4000)
@@ -167,6 +248,9 @@ async function check(browser, width, role) {
 
 chromium.launch().then(async browser => {
   try {
+    const failures = []
+    for (const width of [1280, 390]) await previewFocus(browser, width, failures)
+    assert.deepEqual(failures, [])
     for (const width of [1280, 390]) {
       for (const role of ["MEMBER", "READER"]) await check(browser, width, role)
     }
