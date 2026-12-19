@@ -13,9 +13,9 @@ defmodule Crm.Tasks.TasksOfRecord do
     ReadModels.rows(
       TasksTable.table(),
       from(r in "tasks",
-        where: not r.deleted and fragment("? = ANY(?)", ^id, r.record_ids),
-        order_by: [asc_nulls_last: r.due_at, asc: r.task_id]
-      ),
+        where: not r.deleted and fragment("? = ANY(?)", ^id, r.record_ids)
+      )
+      |> TasksTable.soonest(),
       Row
     )
   end

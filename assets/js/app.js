@@ -24,6 +24,7 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/crm"
 import {hooks as designHooks} from "phoenix-colocated/ehos_design"
+import {TaskMove, TaskBoard} from "./task_move"
 import DirectoryFocus from "./directory_focus"
 import Directory from "./directory"
 import Palette from "./palette"
@@ -57,7 +58,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
       active_submission: el.querySelector("[data-record-submission]")?.dataset.recordSubmission,
     }),
   }),
-  hooks: {...colocatedHooks, ...designHooks, ShortcutHelp, Palette, Directory, DirectoryFocus},
+  hooks: {...colocatedHooks, ...designHooks, ShortcutHelp, Palette, Directory, DirectoryFocus, TaskMove, TaskBoard},
 })
 
 // Show progress bar on live navigation and form submits

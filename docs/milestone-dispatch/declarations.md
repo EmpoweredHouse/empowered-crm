@@ -1,9 +1,9 @@
-# New commands needing handlers
+# Reviewed command declarations
 
 [GRO-248 v1](https://linear.app/empoweredhouse/issue/GRO-248/validate-new-command-declarations-before-executable-scenario-checks#comment-2cd14878-8d52-4121-8628-8ce11a1b64c9)
 is an opt-in checkpoint under [milestone dispatch](../milestone-dispatch.md).
 Keep the same claim, impact, replay, independent review, playtest, retry and acceptance rules.
-A new handler is the only reason to use it. A changed proposal starts a fresh approval.
+Use it for new handlers and supported existing commands. A changed proposal needs new approval.
 Use the worker's pinned mise, locked dependencies and test partition throughout. Run the
 factory from the checkout root with the current issue history on stdin at every step.
 Check `mise exec -- elixir -v` against `.tool-versions`. If a system Erlang wins on PATH,
@@ -44,27 +44,84 @@ export `MISE_ACTIVATE_AGGRESSIVE=1` and check again.
    the actual decision and identities in Linear. Local hashes alone cannot establish human approval. Reports
    from the earlier model format need fresh validation and review.
 
-For example, the query portion of a mixed proposal can be
+Use simple synthetic IDs, integer strings or enum names. Compilation checks the names,
+kinds, required keys and decoded types. The generated inventory preserves assessed entries
+and helpers byte for byte. Query indexes leave historical model hashes unchanged.
 
-```json
-{
-  "queries": ["find_company_main_contact"],
-  "queryInputs": {"find_company_main_contact": {"company_id": "company-1"}}
-}
-```
+## Existing task commands
 
-Use simple synthetic text values such as IDs, integer strings or enum names.
-The isolated compiler checks the new names and kinds, required keys and decoded types.
-The generated inventory preserves the assessed entries and helpers byte for byte.
-The compiled facts already bind query definitions, so the extra input index does
-not change historical model hashes. Keep command scenarios in `success` and
-invariant scenarios in `rejected`.
+After [GRO-281](https://linear.app/empoweredhouse/issue/GRO-281) integration, reassess
+[GRO-80 v1](https://linear.app/empoweredhouse/issue/GRO-80#comment-aef53180-309a-4056-8b93-a188628b92a6)
+on that clean revision. Use the [owner decision](https://linear.app/empoweredhouse/issue/GRO-80#comment-fb274e8b-3986-47ba-8c8b-6bc3beee323e)
+and exact proposal reference. Record impact changes `command_fields`, `invariant`, `event`
+and `read_model`. In `specify` use `mode: existing_command`, `commands: []`,
+`changedCommands: ["create_task","edit_task"]` and `invariants: ["valid_task_deadline"]`.
+Package only the tasks contract and compatible schema lock. No registration changes apply.
+
+Add optional `due_kind` with enum values `calendar_day`, `instant` on both commands,
+their created and edited events and the tasks row. Add the named invariant and both
+refusals. Map each command to a distinct new success title in `success` and to
+`{"valid_task_deadline":"its refusal title"}` in `rejected`. Each success expects
+the submitted kind and timestamp. Use a typed inconsistent deadline for each refusal.
+The normalized compiled model must otherwise match exactly, including actors, grants,
+lifecycle, other fields and prior scenarios. Copy `beforeModel` and `afterModel` from
+`declare` to both validation and independent contract review with the patch and report.
+Authorization recomputes them. Preserve the approved history and both receipts.
+
+The protected API checker supplies both task examples. It verifies noon and missing-time
+refusals, retries with the same key and one append, replays v1 payloads without the field
+in memory and compares the rebuilt rows. Every scenario must pass on the real candidate.
+
+## Review an existing aggregate command
+
+Use `existing_command_v2` for one existing member command, one aggregate with a
+single identity, and one emitted event per proposal. The process owner approves the
+exact change and historical fold, including rules alone. A broader change needs a
+separate assessment. B2 requires the independently verified transition below.
+
+1. Record impact `invariant` and also `command_fields` when adding inputs. In
+   `specify` set `mode`, `commands: []`, the distinct `invariants`, a positive integer
+   `revision`, the proposal comment `reference`, `proposal`, `replay` and `delta`.
+   Use `pass`. Start from the data shape in `example_history` in
+   `scripts/prove_declaration.py`. Never reuse its synthetic references.
+2. Name the exact contract ID, source, aggregate and command. Map new field and
+   state names to atom type names in `fields` and `state`. Both groups permit only
+   optional fields with no defaults, suppliers or other options. Map every new
+   rejection name to its invariant label in `rules`. Include one success and one
+   refusal per rule in `examples`, each with a unique title, ordered given events,
+   input, expected events, rejection or null and runtime data. Encode an atom in
+   scenario data as `{"$atom":"value"}`. Keep the prior scenarios intact.
+3. Give each runtime case its own ordered setup commands, request and companion
+   read grants. Use `{"$identity":"record_id"}` for the first event's identity
+   and `{"$event":0}` for the first event ID. The success names the event, full
+   stored payload and a changed request with a distinguishable effect. Include
+   historical event data and expected state covering all new fields in `history`.
+   The protected checker resolves real handlers, credentials and event IDs.
+   It verifies 401, each missing grant, named 422, the exact append and retries.
+   A changed same-key request can return the original duplicate receipt. Confirm
+   only the original intent by comparing the recorded effect.
+4. Compute `proposalDigest` with `contract_gate.proposal_digest` over the full
+   specification event and issue, milestone and assessed SHA. Verify the CRM
+   owner's identity, exact proposal and stored-event agreement in Linear. Record
+   the digest at owner, scenarios, validation and review. Use full same-issue
+   Linear comment links ending in the complete comment UUID for the proposal
+   and distinct human decision. The factory checks bindings. It cannot authenticate
+   a human decision from a URL.
+5. Package only that existing contract file. Use `contract_gate.mappings(delta)`
+   for the exact success and rejection titles. Run `declare` and independently
+   review the patch, compiled changes and all inputs. Carry `difference`, both
+   model digests, patch, SHA and report into review. Any drift requires fresh
+   evidence. Authorize, apply, implement, stage and seal as below. Keep the fixture
+   unchanged. A retry requires authorization on its submitted parent.
+6. Replay all packages in order. Only the exact prior command fact, command row
+   and affected unit fact may be replaced. All other retained identities survive.
+   Ordinary changes and later extensions must preserve the reviewed additions.
 
 ## Build and integrate
 
 Run `python3 -B scripts/factory.py authorize` on the clean base. Only after a successful
 authorization run `python3 -B scripts/factory.py apply` with the same history. Implement the
-handlers, normal tests and `Crm.DeclarationFixtures` in `test/support/declaration_fixtures.ex`. Its
+handlers and normal tests. New commands use `Crm.DeclarationFixtures` in `test/support/declaration_fixtures.ex`. Its
 `requests(command_name, member_token)` receives a string and returns
 `%{success: params, rejection: invalid_params}` for that command using synthetic data.
 The supplied token has only capabilities granted to `crm.member` by the compiled contracts.
@@ -90,28 +147,13 @@ named refusal and the entire successful command and query test. A partial run fa
 For every new query, `requests/2` returns the valid input and all expected rows.
 Use the IDs returned by authenticated setup. A single row can use
 `%{success: params, expected: %{"company_id" => id, "name" => "Example"}}`.
-For a member query that also needs both directory reads, a fixture can return
-
-```elixir
-%{
-  success: %{company_id: company_id},
-  read_grants: ~w(crm.list_companies crm.find_company crm.list_people crm.find_person),
-  expected: [
-    %{"person_id" => first_id, "name" => first_name},
-    %{"person_id" => second_id, "name" => second_name}
-  ]
-}
-```
-
-Include every additional required member read in `read_grants`. Omit it for a standalone
-query. The checker uses the compiled member grants for success and removes the action
-and each listed grant in turn, requiring 403 each time. It checks 401 without a credential
-and 403 with no grants. For administrator-only commands and queries it requires ordinary member denial and
-uses exactly the action plus the listed reads. Include the same prerequisites on separate
-refusal fixtures. Omitting any one grant must give 403 without writing. An empty list
-checks the action alone. Only distinct compiled query capabilities with the member role
-and no scope qualify. The action itself, unknown names and write grants fail. Each missing required key must give a 422 naming that
-key. Valid input must give 200. Every query request leaves the event count unchanged.
+For many rows use a list in `expected`. Include all required companion reads in
+`read_grants` on success and refusal fixtures, or omit it for the action alone.
+Only distinct compiled unscoped member queries other than the action qualify.
+The checker requires 401 without credentials and 403 with no grants or with the
+action or any listed read missing. Administrator-only requests must deny ordinary
+members and succeed with exactly the action and listed reads. Each missing required
+key gives a 422 naming that key. Queries return 200 on success and never append.
 
 Use one or more distinct expected rows with the same nonempty set of string keys.
 Include identity and business values. The checker compares those fields across the
@@ -133,27 +175,20 @@ general-purpose `ApiCase.member/1` helper grants every capability, so it cannot 
 ordinary-member denial. Check again for unexpected additions including publications,
 promises or changes to their deadlines.
 
-Stage the complete change and run `python3 -B scripts/factory.py seal` **before committing**.
-It runs precommit, all four ordinary contract checks and the credentialed tests. Restage and
-repeat if formatting changes the tree. Commit exactly that tree as one child of the
-authorized parent. The factory checks local receipts against the exact history, parent and
-tree. These writable receipts sequence local steps only. They cannot authenticate a
-reviewer or prove when checks ran. Verify the actual logs and authorizations independently.
-Keep the worker and its ignored receipts through review and playtest. On retry run
-`authorize` at the last candidate with the updated history, keep the patch in place, fix
-the implementation and seal again. Use the assessed base as `contractBase` throughout.
+Stage everything and run `python3 -B scripts/factory.py seal` **before committing**.
+It runs precommit, all four ordinary checks and the credentialed tests. Restage and
+repeat after formatting changes. Commit exactly that tree as one child of the authorized
+parent. For retries authorize at the last candidate with updated history, keep the patch,
+fix the implementation and seal again. Keep the assessed base as `contractBase`.
 
-Run `next` at the clean candidate before review and after playtest, before integration.
-Run both in the original worker checkout. Each uses the issue history through the event
-before the latest build to locate `_build/declarations/<history-digest>.authorized` and
-`.checked`. Keep both files for each attempt, the exact JSON history, the patch and the
-check logs until handoff. A fresh checkout of the same commit lacks these receipts.
-If the worker is lost, recover the original evidence or rerun authorization and sealing
-on the authorized parent and submit a freshly checked build. Never synthesize receipts.
-Milestone handoff replays complete records in the integration checkout with the transferred
-patches and preserved Git ancestry. It does not consume worker receipts.
-Both worker transitions rerun executable checks. The mutating precommit alias runs in a disposable
-archive and any tracked formatting or lock change fails verification.
+Run `next` at the clean candidate before review and again after playtest in the original
+worker. Both rerun executable checks, including precommit in a disposable archive where
+any tracked change fails. Keep each attempt's exact JSON history, patch, logs and
+`_build/declarations/<history-digest>.authorized` and `.checked` through handoff. The
+digest covers the history before that build. Receipts bind local steps to parent and
+tree. Verify people, approvals and logs independently. If lost, recover the evidence or
+reauthorize and seal a fresh build on the authorized parent. Never synthesize receipts.
+Milestone replay uses complete histories, transferred patches and preserved Git ancestry.
 
 ### Ordinary work after a declaration
 
@@ -379,22 +414,45 @@ interval and keep their archived lock. Check both versions in the sources and
 compiled application files. Keep sources and dev builds private to each root.
 Rebuild a stale, missing, linked or shared tree from its own pin.
 
+## Verify the B2 tooling transition
+
+Use the [GRO-251 procedure](#verify-the-b1-tooling-transition) with `GRO_281_MANIFEST`,
+milestone B2, the five original zero exits and fresh independent review and playtest.
+The lead runs the trusted pre-change factory on the assessed parent and candidate. One
+direct child of `0b65d4a5ca98a8fefe74507bc831dc8282c7b3e8` modifies exactly the eleven
+[assessed files](https://linear.app/empoweredhouse/issue/GRO-281#comment-61312015-0d34-4293-94e3-17b92081fc38).
+Check the two string-key JSON corrections in the fixture with seed 73126 in both atom
+load orders. Preserve the original GRO-279 package and all builds through `5f5ef69`.
+Replay them with the external proof and every subsequent declaration. Land directly
+or as an unchanged base-first merge. Tooling stays frozen across intervening commits,
+including merged and reverted edits. Later reviewed declarations may extend the fixture.
+Recover missing proof from the lead before integration. Keep B1 evidence separate.
+
+### Second B2 transition
+
+Keep `GRO_281_MANIFEST` and supply a separate external `GRO_282_MANIFEST` in
+the same format. Start at `079b5714e765c70c33bf5e1462e02a341335373b`.
+The lead independently checks the [ten modified files](https://linear.app/empoweredhouse/issue/GRO-282#comment-2a4ef577-f2d6-4e7b-ae31-a813b785ed39),
+regular modes, old and new blobs, single direct child, trees, binary diff and
+protected digest against trusted pre-change authorization and submitted-build
+`next`. Use the same five integer-zero checks. Verify the named independent
+reviewer, broad impact challenger and playtester on that SHA in Linear.
+Keep the manifest outside the checkout. The candidate cannot attest to itself.
+
+Retain the original five B2 histories through playtest and both declaration packages.
+Freeze tooling before and after the child across all reachable commits. Keep
+the dependency lock unchanged and preserve the original fixture rule. Recover
+missing evidence from the lead before adoption. Reassess dependent proposals
+only after successful cumulative replay and integrated verification.
+
 ## Decisions
 
-The locked compiler requires an existing aggregate to implement each callback. ScenarioCase
-needs a running implementation even for a new unit. A declaration-only commit cannot pass
-both. The isolated project compiles the domain and all sibling contracts with the base
-configuration and the original schema lock. Only literal CRM declaration syntax is accepted.
-Changed existing command or invariant definitions, domain invariant changes and unrecognized
-syntax stop this route. Never add a placeholder handler or waive an executable check.
-After the ordinary base checks, run `python3 -B scripts/prove_declaration.py` to reproduce
-the failures and exercise isolated validation, schema refusal and real handler/API checks
-in disposable source archives. The proof checks two successive additions to the same
-aggregate and inventory, a new administrator-only contract, required and parameterless
-queries in a mixed declaration, combined company and person access, and ordinary query revisions
-between and after declarations. It submits complete synthetic histories to
-`factory.py next` through milestone handoff, including a normal registration, signed-in
-pages and unrelated work. Missing reviews, unreviewed route and helper edits, wrong
-credentials, missing inventory entries, broken queries and compiled drift exercise refusal paths.
-Its synthetic records exercise integration locally and provide no live approval.
-Expected refusals appear in the log. Require exit zero.
+ScenarioCase needs real handlers. An existing aggregate must implement every callback,
+and old task handlers accept invalid deadlines. Compile literal declarations in isolation
+with all sibling contracts, base configuration and original lock. The original deadline proof starts from the
+pre-deadline archive. The versioned path checks a separate frozen remainder. Every executable check remains mandatory on the candidate.
+
+Run `python3 -B scripts/prove_declaration.py` after ordinary base checks. Its disposable
+archives exercise task declarations and sealing, successive additions, administrator
+and member access, queries, schema refusal and ordinary changes through milestone replay.
+Expected refusals appear in the log. Require exit zero. Synthetic histories grant no approval.

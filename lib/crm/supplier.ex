@@ -20,6 +20,18 @@ defmodule Crm.Supplier do
                       do: String.to_atom("#{op}_#{kind}_custom_value")
   @qualifications Crm.Companies.Qualifications.commands()
   @impl true
+  def supply(actor, %{name: name, given: c})
+      when name in [:save_opportunity_view, :revise_opportunity_view] do
+    :ok = EhosContract.Store.lock(ReadModels.repo())
+    facts = %{definition_available: Crm.OpportunityViews.available?(actor, c)}
+
+    {:ok,
+     if(name == :save_opportunity_view,
+       do: Map.put(facts, :author_id, actor.subject),
+       else: facts
+     )}
+  end
+
   def supply(_, %{name: name, given: c}) when name in @qualifications do
     :ok = EhosContract.Store.lock(ReadModels.repo())
     {:ok, Crm.Companies.Qualifications.facts(name, c)}

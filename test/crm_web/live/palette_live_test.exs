@@ -34,9 +34,18 @@ defmodule CrmWeb.PaletteLiveTest do
     conn: conn
   } do
     {:ok, view, _} =
-      live(signed_in(conn, "creator", ["crm.add_company", "crm.list_tasks"]), "/tasks")
+      live(
+        signed_in(conn, "creator", [
+          "crm.add_company",
+          "crm.page_tasks",
+          "crm.list_tasks",
+          "crm.find_task"
+        ]),
+        "/tasks"
+      )
 
     render_hook(view, "palette:open", %{"revision" => 1})
+    assert has_element?(view, "#palette-go-tasks")
     assert has_element?(view, "#search-options", "New company")
     refute has_element?(view, "#search-options", "Companies")
     refute has_element?(view, "#search-options", "New task")

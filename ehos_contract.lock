@@ -1020,6 +1020,24 @@
         stage: [type: {:enum, [:customer, :meeting, :new, :proposal, :screening]}]
       ]
     },
+    "crm.opportunity_views.opportunity_view_revised" => %{
+      1 => [
+        author_id: [type: :id, subject: :workspace_member],
+        definition: [type: :string, personal: :author_id],
+        opportunity_view_id: [type: :id],
+        revision: [type: :integer],
+        shared: [type: :boolean]
+      ]
+    },
+    "crm.opportunity_views.opportunity_view_saved" => %{
+      1 => [
+        author_id: [type: :id, subject: :workspace_member],
+        definition: [type: :string, personal: :author_id],
+        opportunity_view_id: [type: :id],
+        revision: [type: :integer],
+        shared: [type: :boolean]
+      ]
+    },
     "crm.organization_metrics.definition_created" => %{
       1 => [
         active_version: [type: :integer, optional: true],
@@ -1428,6 +1446,7 @@
           optional: true
         ],
         due_at: [type: :timestamp, optional: true],
+        due_kind: [type: {:enum, [:calendar_day, :instant]}, optional: true],
         status: [type: {:enum, [:done, :in_progress, :todo]}],
         task_id: [type: :id],
         title: [type: :string, optional: true]
@@ -1452,6 +1471,7 @@
           optional: true
         ],
         due_at: [type: :timestamp, optional: true],
+        due_kind: [type: {:enum, [:calendar_day, :instant]}, optional: true],
         task_id: [type: :id],
         title: [type: :string, optional: true]
       ]

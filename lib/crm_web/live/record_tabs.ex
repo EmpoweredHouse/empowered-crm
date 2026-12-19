@@ -180,14 +180,8 @@ defmodule CrmWeb.Live.RecordTabs do
       when event in ~w(add_task change_task retry_task_link add_note change_note retry_note_link),
       do: {:halt, socket}
 
-  def handle_event("complete_task", %{"id" => id, "status" => status}, socket) do
-    {:halt,
-     socket
-     |> result(
-       ContractCall.command(socket, "crm.change_task_status", %{task_id: id, status: status})
-     )
-     |> load()}
-  end
+  def handle_event("move_task", params, socket),
+    do: {:halt, socket |> CrmWeb.TaskMove.perform(params) |> load()}
 
   def handle_event("unlink", %{"what" => what, "id" => id}, socket) when what in ~w(note task) do
     field = "#{what}_id"
@@ -583,25 +577,17 @@ defmodule CrmWeb.Live.RecordTabs do
         </div>
       </.form>
     </.submission>
+    <CrmWeb.TaskMove.recovery />
     <.empty :if={@rows == []} id="tasks-empty">No tasks yet.</.empty>
     <.panel :if={@rows != []}>
       <ul id="record-tasks">
         <li
           :for={task <- @rows}
           id={"record-task-#{task.task_id}"}
-          class="flex items-center gap-3 border-b border-line-faint px-4 py-3 last:border-b-0"
+          class="flex flex-wrap items-center gap-3 border-b border-line-faint px-4 py-3 last:border-b-0"
         >
-          <input
-            :if={ContractCall.can?(@actor, "crm.change_task_status")}
-            id={"complete-task-#{task.task_id}"}
-            type="checkbox"
-            class="checkbox checkbox-sm"
-            aria-label={"Done: #{Records.name(task.title, "Untitled task")}"}
-            checked={task.status == :done}
-            phx-click="complete_task"
-            phx-value-id={task.task_id}
-            phx-value-status={if(task.status == :done, do: "todo", else: "done")}
-          />
+          <CrmWeb.TaskMove.actions task={task} actor={@actor} scope={Map.get(task, :move_scope)} />
+          <.chip>{CrmWeb.Live.Labels.status(task.status)}</.chip>
           <.link
             navigate={~p"/tasks/#{task.task_id}"}
             class={[
@@ -612,7 +598,8 @@ defmodule CrmWeb.Live.RecordTabs do
             {Records.name(task.title, "Untitled task")}
           </.link>
           <.member id={task.assignee_id} />
-          <span class="text-[12px] tabular-nums text-fg-tertiary">{Records.day(task.due_at)}</span>
+          <span :if={Map.get(task, :due_group) == :overdue} class="text-xs text-error">Overdue</span>
+          <span class="text-[12px] tabular-nums text-fg-tertiary">{CrmWeb.TaskForm.label(task)}</span>
         </li>
       </ul>
     </.panel>

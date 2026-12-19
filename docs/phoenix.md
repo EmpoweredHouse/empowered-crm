@@ -489,6 +489,190 @@ cannot edit a saved item. If the create grant is lost before its receipt reaches
 the browser, check Tasks or Notes and link the existing item from its page with
 the link grant. A received creation receipt still supports **Retry link** directly.
 
+## Task views and counts
+
+The task list and board share [one page](../lib/crm/tasks/page_tasks.ex).
+Each read requires direct, unrestricted page, list and find grants, including
+when a member follows an old Mine link. Creation has its own grant.
+One repeatable snapshot and one Warsaw window cover every count and item.
+Literal, case-insensitive search of titles and Markdown bodies (128 UTF-8 bytes
+maximum) and status narrow the five overlapping active totals before tab
+selection. Trash is separate. The selected total equals the sum of the six
+deadline groups plus restricted assignments, or the three status counts plus
+restricted assignments. A completed task stays in its assignee’s view.
+
+Deadline groups precede the chosen column order. Task identity breaks ties
+internally. The default is 25 items, up to 100. Empty pages retain totals.
+Beyond 1,000 pages the list shows the limit and offers larger pages or narrower
+filters. Invalid input or unverifiable access clears rows and totals. Retry
+refreshes the credential and reads again without repeating a command.
+
+[Link verification](../lib/crm/tasks/page_access.ex) requires direct, unrestricted
+list and find permission for every linked type. These grants cover every ID of
+that type. A link can name a destroyed record or an ID that never existed, so
+requiring a matching row would block unrelated tasks indefinitely. Absence
+grants nothing. The page returns no linked content and infers no restriction.
+
+The typed link lists must match the task’s indexed IDs. The task and three
+directory projections must be running inline on the same snapshot. EHOS manual
+mode projects inline before registration. Incomplete registration, stale or
+rebuilding projections and missing or scoped grants withhold rows and counts.
+Retry checks access again without changing the links.
+Assignment alone grants no access. GRO-277 must supply confirmed restriction,
+hiding and restoration decisions here and verify them against real changes
+before restricted access is accepted. Until then only synthetic checks exercise
+those outcomes. A confirmed restriction contributes only to the assignee’s
+unfiltered My Tasks and, when unfinished and late, Overdue. Its neutral section
+follows readable rows within the same page limit, ordered by deadline with
+undated entries last. It discloses no task identity, text, status or actions.
+Owner identity and delegation remain gated by GRO-69.
+
+## Task preview and quick entry
+
+A task title or a clickable list cell opens `?preview=<id>` and focuses Close.
+If the member moves focus while the preview loads, the chosen control keeps
+focus, even when the list replaces its rows or the member returns to the title.
+The workspace preserves the Move menu’s open or closed state. If focus is lost,
+it restores the same enabled destination on the same task, then falls back to
+Move or the task title if permissions or status changed. Recovery sends no move.
+Close keeps the filters, order and page, returning focus to the title, a
+surviving row or search.
+Changing the search, filters, sort, page, view or layout clears the preview.
+Focus stays on the control that triggered navigation when it remains available.
+[TaskPreview](../lib/crm_web/task_preview.ex) reads the page and the selected
+active task on one snapshot with refreshed credentials. The selection can fall
+outside the filter. A failed page check withholds the preview even when the task
+lookup would succeed. Anonymous restricted entries cannot authorize a preview.
+Only rows and cards on the current page supply move controls.
+
+On the [task workspace](../integration/task_shortcuts_test.js), J and K move
+between readable titles in rendered order without crossing a page boundary.
+Enter activates the focused control. X uses the focused row or card’s Complete
+or Reopen button. B switches layouts with the same filters and page. N opens
+quick entry or refocuses its draft. The browser’s character shortcut preference
+applies to these letters. Fields, composition and dialogs keep their own keys.
+
+Escape closes an open move menu first. Outside fields it cancels quick entry
+or closes the preview. If a pager link disappears, focus moves to a surviving
+page control. A removed task yields focus to the title at its position, then
+the previous title, then search or Retry. A later focus choice takes priority.
+
+Each distinct typed link gets one lookup. Missing or deleted targets have no
+link or identifier in the panel. Unavailable history is distinct from an empty
+timeline. The full page opens from the panel header.
+
+Quick entry defaults to **Me**. Choose **Unassigned** to clear the assignee.
+A title alone is enough. An open draft retains its choice and encrypted
+submission key through refusal and reconnect. A non-text field blocks creation.
+The form keeps the previous value for that field and the other valid edits.
+An explicit retry checks the
+original creation, including the assignee. The [Chromium regression](../integration/task_preview_browser_test.exs)
+drops accepted replies and checks both identical and changed retries.
+
+## Moving a task
+
+The list and board share filters, order and pagination. A column's number covers all
+matching pages. Its cards are the matching subset of this page. Use **Move** on a
+card, row, detail page or record tab. Dragging a card invokes the same destination
+button. A refusal reloads the current view, including changes by another member.
+
+[TaskMove](../lib/crm_web/task_move.ex) binds the signed-in member, surface, task,
+destination, original status event and retry key in an encrypted submission.
+[StatusHistory](../lib/crm/tasks/status_history.ex) verifies readable streams in a
+batch on the read snapshot. PostgreSQL checks stream order and returns at most
+two events per task, the current status marker and the last open status.
+Missing or inconsistent evidence hides moves. Creation
+and each status change advance the marker. Editing a deadline or changing links
+leaves it alone. A stale move fails even after a return to the displayed status.
+
+The tab retains an unconfirmed submission for an explicit retry. Reconnecting
+recovers a draft without sending a status command. Retry checks the original
+event, even if a colleague has since moved the task. Dismissing an uncertain
+submission cannot undo it. Check the current task before making another move.
+After a day the submission expires.
+
+### Decisions
+
+Reopening uses the last recorded open status. Only a task created Done with no
+open history falls back to To Do. Earlier transitions replay as recorded.
+The current assignee, links and deadline survive, including changes made while
+Done. An expired deadline immediately counts as overdue again. EHOS records the
+member acting independently of assignment.
+
+API and workflow callers may omit `expected_status_event_id` and retain their
+previous concurrency behavior. Public reads and HTTP receipts expose no marker.
+Every caller must use the correct reopening destination. Before release, inventory
+active saved workflow versions with fixed open destinations and notify their owners.
+A fixed To Do step after completion from In Progress fails with
+`reopen_to_prior_status` without appending an event. Ship the controls and decider
+together and drain old nodes before relying on enforcement. Older handlers can
+accept a stale request.
+
+## Task deadlines
+
+A calendar day stores its date as midnight UTC with `due_kind: calendar_day`.
+The task becomes overdue at the next Europe/Warsaw midnight, including weekends
+and 23- or 25-hour days. An `instant` becomes overdue strictly after its timestamp.
+An untagged timestamp stays an instant. Midnight UTC alone cannot prove that the
+author meant a date, so the UI flags that ambiguity and preserves the original
+value. No history is rewritten. The [classifier](../lib/crm/tasks/deadline.ex)
+uses one Warsaw calendar snapshot per list. Done takes precedence, undated
+tasks never expire and the next seven days run from tomorrow through day seven.
+Lists sort by the effective boundary, then task ID, with undated tasks last.
+
+The raw `edit_task` command replaces the editable fields. Omission decodes as
+null. Resend both `due_at` and `due_kind` unchanged on a title edit, including
+fractional seconds and any absent kind. Send both null to clear. Workflow edits
+that omit both fields carry forward the stored pair under the append lock.
+If the task row is missing or the projection is rebuilding, the step fails before
+writing. Retry after the projection catches up.
+
+The task form sends title and body through the EHOS form decoder. The page supplies
+the task identity, assignment and deadline as command data. A single deadline input
+sets both the timestamp and its kind. Only the form knows whether the member
+entered a date or midnight as an exact instant.
+Forms accept dates, and the task editor also accepts ISO timestamps with a
+required offset, for example `2026-12-18T14:30:00+01:00`. Exact times display
+in UTC. A blank deadline clears both fields. Retry an unconfirmed submission
+with its original key and fields. Task form tokens expire after one day.
+After expiry, check Tasks for the original before opening a fresh form.
+
+If the task cannot be read after an edit or assignment, the detail page
+returns to the list with the command result. It does not repeat the write.
+
+When a reply is lost, [TaskForm](../lib/crm_web/task_form.ex) compares the retry
+with the original creation or edit event. Another member may have changed the
+task since then. Equivalent offsets and fractional precision describe the same
+instant, but a calendar day differs from an instant at midnight. A changed
+retry leaves the earlier submission intact. Review a retained edit draft and
+press Save again to submit a new edit. For a creation, open the original task
+if it is active and readable. On a record, **Retry link** confirms only the
+original link with its own key and the saved task ID. It cannot apply edits
+or create another task.
+
+## Opportunities table
+
+On a phone, the table scrolls horizontally within the page. Keyboard focus brings
+the whole **Preview calculations** button into view because the browser can leave
+just its edge visible. The [signed-in browser check](../integration/opportunities_browser_test.exs)
+covers touch scrolling, keyboard focus and the accessible Actions heading with
+built assets and Playwright Chromium. Set `DIRECTORY_SHOTS` for synthetic captures.
+
+## Opportunity follow-ups
+
+The preview identifies the deal by name and ID. It shows tasks whose opportunity IDs include
+that deal, even without calculation access. Reopen it to see current status, assignee and
+deadline without waiting for the timeline. A task without a title opens through **Untitled task**.
+
+Choose **Me** and a deadline. If creation is refused, correct the fields in the open preview.
+It keeps the draft and submission keys for that member and deal until success or dismissal.
+The tab stores only an encrypted submission token for recovery, never the draft text.
+
+After a lost reply, reopen the same deal in the same tab and retry with the original details.
+Reconnecting issues no command. Once creation is confirmed, **Retry link only** checks the
+current assignee and access to existing and intended links, then uses the original task and
+link key. A retry leaves a deliberately removed link alone.
+
 ## Creating an opportunity
 
 The table and board bind each new form to its editor and a fresh submission key.
@@ -738,6 +922,55 @@ covers save, restore, permission loss, cancellation and deletion.
 interaction and periodically while connected. The [browser regression](../integration/directory_browser_test.exs)
 uses synthetic data and runs alone after building assets with Playwright available
 to Node. Set DIRECTORY_SHOTS to a private directory for desktop and phone captures.
+
+## Saved opportunity views
+
+The [opportunity view contract](../lib/crm/contracts/opportunity_views.ex) stores a
+private definition until its author explicitly shares it. Use compact JSON with an
+optional lowercase UUID in `company_id` before `stages`, for example
+`{"stages":["meeting","proposal"]}`. Stage names are unique and sorted alphabetically.
+Local search and sorting never affect review membership. Only the author replaces
+the filters and sharing together at the expected revision. To stop sharing, save
+the next revision as private. EHOS decodes the sharing checkbox as a boolean.
+The page supplies the canonical definition, view identity and expected revision.
+
+The picker requires both list and resolve access. Without them, the ordinary
+deal table remains usable. If an authorized company filter requires an unavailable
+company projection, the API returns 503 and the picker offers a retry.
+The availability check and the list query share one snapshot. A rebuild
+that starts during the request affects the next read.
+
+Every operation requires its unrestricted grant, both opportunity reads and, for
+a company filter, both company reads. Replacement checks the existing and proposed
+filters under the append lock. Reuse a submission key only for the same actor
+and input. A duplicate receipt identifies the original write. Reload the current
+view before using it. A view with an inactive company cannot be used.
+
+On reconnect the open editor restores the draft and encrypted submission key
+for the same member and view, including the original expected revision. If the
+projection is unavailable, the matching form receives the draft. It keeps one
+hidden, authenticated and encrypted field so LiveView can resend the same draft
+through further disconnects. The field includes the original editor token and
+bounded filter and sharing choices. It cannot be combined with raw edits or
+submitted as a command. Retry only reads. Both Retry and a successful reconnect
+check the current member, URL target, edit rights and company before restoring
+the editor.
+Replaying unchanged search or filter controls preserves the draft. After a
+lost reply, submit the unchanged draft to confirm the original write.
+A confirmed save starts a new edit. If another edit won, refresh and reconcile
+before saving. A full reload discards the draft.
+A retired stage makes a saved definition unavailable and removes it from the
+picker. It never counts as an empty result. Recovery cannot silently drop a
+retired stage from a draft.
+
+The list counts visible, usable definitions before paging (1–100 per page).
+Resolve reads one consistent snapshot, including all current matching active IDs,
+the definition, revision and UTC time. A dated empty set is a valid result.
+A refusal or absent snapshot cannot establish a gap. Review consumers must keep
+their own authorized evidence if they need to explain earlier membership.
+The in-transaction projection keeps only the current definition, sealed under the
+author's key. Rebuild it in event order after the additive migration. Erasure
+removes the author's rows and replay skips erased definitions.
 
 ## Workspace directory views
 

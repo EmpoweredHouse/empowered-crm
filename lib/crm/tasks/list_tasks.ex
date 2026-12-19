@@ -16,9 +16,9 @@ defmodule Crm.Tasks.ListTasks do
 
     query =
       from(r in "tasks",
-        where: r.deleted == ^deleted,
-        order_by: [asc_nulls_last: r.due_at, asc: r.task_id]
+        where: r.deleted == ^deleted
       )
+      |> TasksTable.soonest()
 
     query = if status, do: where(query, [r], r.status == ^Atom.to_string(status)), else: query
     ReadModels.rows(TasksTable.table(), query, Row)

@@ -15,19 +15,58 @@ defmodule Crm.Workflows.Calls do
   @spec command(String.t(), map(), String.t()) :: {:ok, map()} | {:error, String.t()}
   def command(capability, input, key) do
     with true <- capability in Steps.allowed().command || {:error, "not_allowed"},
-         {contract, declaration, :command} <- Steps.find(capability),
-         model = Model.fetch(contract),
-         {:ok, decoded} <- decode(model, declaration.fields, input) do
-      repo = Crm.ReadModels.repo()
-
-      {:ok, result} =
-        repo.transaction(fn ->
-          :ok = EhosContract.Store.lock(repo)
-          dispatch(contract, model, declaration, decoded, key)
-        end)
-
-      result
+         {contract, declaration, :command} <- Steps.find(capability) do
+      execute(contract, Model.fetch(contract), declaration, input, key)
     end
+  end
+
+  # Only a partial task edit needs the current row before decoding. Omission
+  # and explicit null become identical once decoded.
+  defp execute(
+         contract,
+         model,
+         %{name: :edit_task} = declaration,
+         %{"task_id" => id} = input,
+         key
+       )
+       when is_binary(id) and not is_map_key(input, "due_at") and
+              not is_map_key(input, "due_kind") do
+    locked(fn ->
+      with true <- tasks_current?() || {:error, "unavailable"},
+           %{} = row <-
+             Crm.ReadModels.get(Crm.Tasks.TasksTable.table(), id) || {:error, "unavailable"},
+           deadline = plain(Map.take(row, [:due_at, :due_kind])),
+           {:ok, decoded} <- decode(model, declaration.fields, Map.merge(input, deadline)) do
+        dispatch(contract, model, declaration, decoded, key)
+      end
+    end)
+  end
+
+  defp execute(contract, model, declaration, input, key) do
+    with {:ok, decoded} <- decode(model, declaration.fields, input) do
+      locked(fn -> dispatch(contract, model, declaration, decoded, key) end)
+    end
+  end
+
+  # Reset takes the same append lock. During replay even a present row can be stale.
+  defp tasks_current? do
+    case Crm.ReadModels.repo().get(EhosContract.SubscriptionRecord, "crm.tasks:read_model:tasks") do
+      %{mode: "inline", status: "running"} -> true
+      nil -> EhosContract.Config.fetch!(:subscriptions) == :manual
+      _ -> false
+    end
+  end
+
+  defp locked(fun) do
+    repo = Crm.ReadModels.repo()
+
+    {:ok, result} =
+      repo.transaction(fn ->
+        :ok = EhosContract.Store.lock(repo)
+        fun.()
+      end)
+
+    result
   end
 
   # What the host supplies is asked under the engine's append lock, in the transaction of the
@@ -39,7 +78,10 @@ defmodule Crm.Workflows.Calls do
 
       case EhosContract.dispatch(contract, struct, actor: @actor, idempotency_key: key) do
         {:ok, receipt} ->
-          {:ok, Map.new(receipt.identity, fn {k, v} -> {Atom.to_string(k), v} end)}
+          if declaration.name != :change_task_status or
+               Crm.Tasks.StatusHistory.matches?(receipt, plain(decoded)),
+             do: {:ok, Map.new(receipt.identity, fn {k, v} -> {Atom.to_string(k), v} end)},
+             else: {:error, "changed_submission"}
 
         {:error, %EhosContract.Rejection{invariant: rule}} ->
           {:error, Atom.to_string(rule)}

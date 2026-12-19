@@ -35,7 +35,39 @@ defmodule CrmWeb.RecordTaskLiveTest do
     assert [^task] = ContractCall.rows(context.member, "crm.list_tasks")
     assert has_element?(recovered, "#record-task-#{task.task_id}", "Confirm renewal")
     refute has_element?(recovered, "#task-unconfirmed")
-    assert_push_event recovered, "record-submission", %{previous: ^token, pending: nil}
+    assert has_element?(recovered, "#task-unlinked", "Later changes were not saved")
+    refute has_element?(recovered, "#add-task")
+    recovered |> element("#retry-task-link") |> render_click()
+    assert [^task] = ContractCall.rows(context.member, "crm.list_tasks")
+  end
+
+  test "a changed retry after link refusal recovers only the original link", context do
+    view = tasks(context.member, context.path)
+    token = submission(view)
+    mock_refusal()
+    submit(view, token)
+    assert_received {:link, params, key}
+    recovered = reconnect(context.member, context.path, token)
+    Hammox.expect(RecordCommandMock, :command, &ContractCall.command/4)
+    mock_retry(params, key)
+
+    recovered
+    |> form("#add-task", task: %{due: "2026-12-19", title: "Confirm renewal"})
+    |> render_submit()
+
+    assert has_element?(recovered, "#task-unlinked", "Later changes were not saved")
+    refute has_element?(recovered, "#add-task")
+    assert_push_event recovered, "record-submission", %{previous: ^token, pending: pending}
+    assert [%{company_ids: []}] = ContractCall.rows(context.member, "crm.list_tasks")
+
+    reconnect(context.member, context.path, pending)
+    |> element("#retry-task-link")
+    |> render_click()
+
+    assert [task] = ContractCall.rows(context.member, "crm.list_tasks")
+    assert task.task_id == params["task_id"]
+    assert task.company_ids == [context.record.id]
+    assert is_nil(task.due_at)
   end
 
   test "lost creation reply and revoked create grant offer manual recovery", context do

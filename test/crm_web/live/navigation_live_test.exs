@@ -61,11 +61,29 @@ defmodule CrmWeb.NavigationLiveTest do
           {~p"/opportunities/board", "opportunities", "opportunity"},
           {~p"/tasks", "tasks", "task"}
         ] do
-      {:ok, view, _} = live(signed_in(conn, "reader", ["crm.list_#{section}"]), path)
+      grants =
+        if section == "tasks",
+          do: ~w(crm.page_tasks crm.list_tasks crm.find_task),
+          else: ["crm.list_#{section}"]
+
+      {:ok, view, _} = live(signed_in(conn, "reader", grants), path)
       assert has_element?(view, "#nav-#{section}")
       refute has_element?(view, "#add-#{kind}")
       render_hook(view, "toggle_add", %{})
       refute has_element?(view, "##{kind}-form")
+    end
+  end
+
+  test "task navigation requires each page grant while creation stays independent", %{conn: conn} do
+    grants = ~w(crm.page_tasks crm.list_tasks crm.find_task)
+
+    for missing <- grants do
+      {:ok, view, _} =
+        live(signed_in(conn, "creator", ["crm.create_task" | grants -- [missing]]), "/tasks")
+
+      refute has_element?(view, "#nav-tasks")
+      assert has_element?(view, "#tasks-error")
+      assert has_element?(view, "#add-task")
     end
   end
 

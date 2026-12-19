@@ -17,6 +17,7 @@ defmodule CrmWeb.RecordQueryImpl do
   alias Crm.Attachments.Visibility
   alias Crm.Calendar.MeetingsOfRecord
   alias Crm.Communication
+  alias Crm.Tasks.{Deadline, StatusHistory}
   alias CrmWeb.ContractCall
 
   @impl true
@@ -44,7 +45,40 @@ defmodule CrmWeb.RecordQueryImpl do
     end)
   end
 
+  def read(actor, name, params)
+      when name in ~w(crm.page_tasks crm.tasks_of_record crm.find_task) do
+    Crm.ReadModels.consistent(fn ->
+      with {:ok, result} <- ContractCall.query_result(actor, name, params) do
+        {:ok, prepare(result, actor, params)}
+      end
+    end)
+  rescue
+    _ in [Postgrex.Error, DBConnection.ConnectionError] -> {:error, :unavailable}
+  catch
+    :exit, _ -> {:error, :unavailable}
+  end
+
   def read(actor, name, params), do: ContractCall.query_result(actor, name, params)
+
+  # Page items already use the query's clock. Detail and record tabs need one
+  # equivalent window for all their rows, including a task just reopened.
+  defp prepare(nil, _, _), do: nil
+
+  defp prepare(%{items: rows} = page, actor, _),
+    do: %{page | items: StatusHistory.decorate(rows, actor)}
+
+  defp prepare(rows, actor, %{record_id: id}), do: task_rows(rows, actor, {:record, id})
+  defp prepare(row, actor, _), do: hd(task_rows([row], actor, :detail))
+
+  defp task_rows(rows, actor, scope) do
+    window = Deadline.window(EhosContract.Clock.now())
+
+    rows
+    |> StatusHistory.decorate(actor)
+    |> Enum.map(fn row ->
+      Map.merge(row, %{move_scope: scope, due_group: Deadline.classify(row, window)})
+    end)
+  end
 
   # A cached button is no authority to open, retry or act on a meeting panel.
   defp panel_title(actor, {:calendar_event_id, id}, parent) do

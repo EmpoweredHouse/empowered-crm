@@ -1,3 +1,4 @@
+Hammox.defmock(Crm.Tasks.Eligibility.EvidenceMock, for: Crm.Tasks.Eligibility.Evidence)
 Hammox.defmock(Crm.Explanations.RuntimeMock, for: Crm.Explanations.Runtime)
 Hammox.defmock(CrmWeb.RecordCommandMock, for: CrmWeb.RecordCommand)
 Hammox.defmock(CrmWeb.RecordQueryMock, for: CrmWeb.RecordQuery)

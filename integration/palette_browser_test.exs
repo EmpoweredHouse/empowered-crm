@@ -29,7 +29,16 @@ defmodule CrmWeb.PaletteBrowserTest do
     end)
 
     full = cookie(signed_in(conn))
-    limited = cookie(signed_in(conn, "limited", ["crm.add_company", "crm.list_tasks"]))
+
+    limited =
+      cookie(
+        signed_in(conn, "limited", [
+          "crm.add_company",
+          "crm.page_tasks",
+          "crm.list_tasks",
+          "crm.find_task"
+        ])
+      )
 
     {output, code} =
       System.cmd("node", ["integration/palette_test.js", to_string(port), id],

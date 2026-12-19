@@ -29,6 +29,8 @@ defmodule Crm.Contracts.Tasks do
       field(:deletion_event_id, :id, optional: true)
       field(:deleted_at, :timestamp, optional: true)
       field(:progress, :task_status, optional: true)
+      field(:status_event_id, :id, optional: true)
+      field(:last_open_status, :task_status, optional: true)
       field(:links, {:list, :string}, default: [])
     end
 
@@ -42,13 +44,30 @@ defmodule Crm.Contracts.Tasks do
     invariant(:linked_once, "A task is linked to a record once")
     invariant(:only_a_linked_record, "A task is unlinked only from a record it is linked to")
 
+    invariant(
+      :valid_task_deadline,
+      "A deadline kind requires a timestamp and a calendar day uses exactly midnight UTC"
+    )
+
+    invariant(
+      :reopen_to_prior_status,
+      "Reopen to the last open status, or To Do if the task was created Done and has never been open"
+    )
+
+    invariant(
+      :current_task_status,
+      "The task status has changed. Review the current status and try again."
+    )
+
     command :create_task, "Create a task",
       by: [:member, :workflow],
       creates: true,
-      emits: :created do
+      emits: :created,
+      rejects: :valid_task_deadline do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
+      field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
       field(:status, :task_status, optional: true, label: "To do, unless given")
       field(:assignee_id, {:id, :workspace_member}, optional: true)
     end
@@ -56,21 +75,28 @@ defmodule Crm.Contracts.Tasks do
     command :edit_task, "Change a task",
       by: [:member, :workflow],
       emits: :edited,
-      rejects: :only_an_active_task,
+      rejects: [:only_an_active_task, :valid_task_deadline],
       from: :active,
       or_rejects: :only_an_active_task do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
+      field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
     end
 
     command :change_task_status, "Move a task to to do, in progress or done",
       by: [:member, :workflow],
       emits: :status_changed,
-      rejects: [:only_an_active_task, :another_status],
+      rejects: [
+        :only_an_active_task,
+        :another_status,
+        :reopen_to_prior_status,
+        :current_task_status
+      ],
       from: :active,
       or_rejects: :only_an_active_task do
       field(:status, :task_status)
+      field(:expected_status_event_id, :id, optional: true)
       constraint(:another_status, "A task moves to a status it is not in")
     end
 
@@ -136,6 +162,7 @@ defmodule Crm.Contracts.Tasks do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
+      field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
       field(:status, :task_status)
       field(:assignee_id, {:id, :workspace_member}, optional: true)
     end
@@ -144,6 +171,7 @@ defmodule Crm.Contracts.Tasks do
       field(:title, :string, optional: true)
       field(:body, :rich_text, optional: true)
       field(:due_at, :timestamp, optional: true)
+      field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
     end
 
     event :status_changed, "Task moved to a status" do
@@ -193,6 +221,7 @@ defmodule Crm.Contracts.Tasks do
     field(:title, :string, optional: true)
     field(:body, :rich_text, optional: true)
     field(:due_at, :timestamp, optional: true)
+    field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
     field(:status, :task_status)
     field(:assignee_id, {:id, :workspace_member}, optional: true)
     field(:company_ids, {:list, :id}, label: "The companies it is linked to")
@@ -226,6 +255,94 @@ defmodule Crm.Contracts.Tasks do
     param(:page, :integer,
       optional: true,
       label: "Page number, starting at 1 and defaulting to 1"
+    )
+  end
+
+  read_model :task_page, "Task page and full counts", projects: [] do
+    field(:as_of, :timestamp, label: "One server instant for all Europe/Warsaw deadline groups")
+    field(:page, :integer)
+    field(:page_size, :integer, label: "Shared limit across readable and restricted items")
+
+    field(:total, :integer,
+      label: "Full selected count. Sum each breakdown separately and add restricted_count to each"
+    )
+
+    field(:items, {:list, :task_page_item}, label: "Readable tasks on this page")
+
+    field(:restricted_items, {:list, :restricted_task_page_item},
+      label:
+        "Show only Restricted task, deadline and authorized Contact owner. No links, task actions or sorting by hidden data"
+    )
+
+    field(:restricted_count, :integer,
+      label:
+        "Full restricted section in the selected view, outside all due groups and status columns"
+    )
+
+    field(:all_count, :integer, label: "All readable active tasks, including completed tasks")
+    field(:mine_count, :integer, label: "Assigned to the viewer, including completed tasks")
+
+    field(:unassigned_count, :integer,
+      label: "Readable tasks with no assignee, including completed tasks"
+    )
+
+    field(:overdue_count, :integer, label: "Unfinished and late")
+    field(:done_count, :integer, label: "Completed readable tasks")
+
+    field(:due_overdue_count, :integer)
+    field(:due_today_count, :integer)
+    field(:due_next_seven_days_count, :integer)
+    field(:due_later_count, :integer)
+    field(:due_undated_count, :integer, label: "No due date")
+    field(:due_done_count, :integer, label: "Done takes precedence over any deadline")
+    field(:status_todo_count, :integer)
+    field(:status_in_progress_count, :integer)
+    field(:status_done_count, :integer)
+  end
+
+  query :page_tasks, "Page tasks with matching list and board counts",
+    reads: :task_page,
+    by: :member,
+    returns: :one,
+    source: "GRO-84 v1",
+    description: """
+    Recheck direct unrestricted page_tasks, list_tasks and find_task grants and access
+    to every linked record on each request. No delegation or admin bypass. Validate inputs
+    before reading. If verification fails, return no page or counts and allow retry.
+    Use one authorized snapshot for rows and totals.
+    Filter by search and status before counting each task once per overlapping tab.
+    Group and sort the selected view before paging. Return full totals even on empty pages.
+    """ do
+    param(:view, {:enum, [:all, :mine, :unassigned, :overdue, :done]},
+      optional: true,
+      label: "Default All. Existing Mine links select the signed-in member's tasks"
+    )
+
+    param(:status, :task_status, optional: true, label: "Readable tasks in this status only")
+
+    param(:q, :string,
+      optional: true,
+      label:
+        "Literal case-insensitive search of readable titles and bodies, up to 128 UTF-8 bytes"
+    )
+
+    param(:sort, {:enum, [:title, :status, :due, :assignee]},
+      optional: true,
+      label: "Default effective deadline, undated last. Break readable ties by task ID"
+    )
+
+    param(:dir, {:enum, [:asc, :desc]}, optional: true, label: "Direction, default ascending")
+    param(:page, :integer, optional: true, label: "Page number from 1 to 1,000, default 1")
+    param(:page_size, :integer, optional: true, label: "Rows per page from 1 to 100, default 25")
+
+    param(:in_trash, :boolean,
+      optional: true,
+      label: "Default false. Trash is separate from active tab counts"
+    )
+
+    constraint(
+      :restricted_assignments,
+      "Only the assignee sees or counts a confirmed restriction in Mine and, when late, Overdue. Exclude it everywhere else and whenever search or status filters apply."
     )
   end
 
@@ -274,6 +391,32 @@ defmodule Crm.Contracts.Tasks do
     expect(:edited, %{due_at: "2026-11-02T09:00:00Z"})
   end
 
+  scenario "a member creates a task due on Friday as a calendar day" do
+    actor(:member)
+    command(:create_task, %{due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day})
+    expect(:created, %{due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day})
+  end
+
+  scenario "a member cannot create a task with noon UTC as a calendar day" do
+    actor(:member)
+    command(:create_task, %{due_at: "2026-12-18T12:00:00Z", due_kind: :calendar_day})
+    rejected(:valid_task_deadline)
+  end
+
+  scenario "a member changes Friday's deadline to exactly 14:30 in Warsaw" do
+    actor(:member)
+    given(:created, %{status: :todo, due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day})
+    command(:edit_task, %{due_at: "2026-12-18T13:30:00Z", due_kind: :instant})
+    expect(:edited, %{due_at: "2026-12-18T13:30:00Z", due_kind: :instant})
+  end
+
+  scenario "a member cannot edit a task to use noon UTC as a calendar day" do
+    actor(:member)
+    given(:created, %{status: :todo, due_at: "2026-12-18T00:00:00Z", due_kind: :calendar_day})
+    command(:edit_task, %{due_at: "2026-12-18T12:00:00Z", due_kind: :calendar_day})
+    rejected(:valid_task_deadline)
+  end
+
   scenario "a task in the trash is not changed" do
     given(:created, %{title: "Send the proposal", status: :todo})
     given(:deleted)
@@ -291,6 +434,29 @@ defmodule Crm.Contracts.Tasks do
     given(:created, %{title: "Send the proposal", status: :todo})
     command(:change_task_status, %{status: :todo})
     rejected(:another_status)
+  end
+
+  scenario "a completed task returns to In Progress when that was its last open status" do
+    given(:created, %{status: :in_progress})
+    given(:status_changed, %{status: :done})
+    command(:change_task_status, %{status: :in_progress})
+    expect(:status_changed, %{status: :in_progress})
+  end
+
+  scenario "a task completed from In Progress cannot reopen to To Do" do
+    given(:created, %{status: :in_progress})
+    given(:status_changed, %{status: :done})
+    command(:change_task_status, %{status: :todo})
+    rejected(:reopen_to_prior_status)
+  end
+
+  scenario "an earlier completion cannot reopen a task after another reopen and completion" do
+    given(:created, %{status: :in_progress})
+    given(:status_changed, %{status: :done})
+    given(:status_changed, %{status: :in_progress})
+    given(:status_changed, %{status: :done})
+    command(:change_task_status, %{status: :in_progress, expected_status_event_id: "old"})
+    rejected(:current_task_status)
   end
 
   scenario "a member gives a task to another member" do

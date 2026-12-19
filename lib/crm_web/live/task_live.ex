@@ -7,7 +7,7 @@ defmodule CrmWeb.TaskLive do
 
   use CrmWeb, :live_view
 
-  alias CrmWeb.ContractCall
+  alias CrmWeb.{ContractCall, TaskAssignment, TaskForm}
   alias CrmWeb.Live.{Labels, LinkTargets, Records, RecordTabs}
 
   @impl true
@@ -21,6 +21,8 @@ defmodule CrmWeb.TaskLive do
       task ->
         {:ok,
          socket
+         |> assign(:assignment_id, Ecto.UUID.generate())
+         |> reset_assignment()
          |> assign(:page_title, Records.name(task.title, "Task"))
          |> LinkTargets.assign_targets()
          |> CrmWeb.Live.Files.mount(:task_id, id)}
@@ -30,16 +32,28 @@ defmodule CrmWeb.TaskLive do
   defp load(socket) do
     id = socket.assigns.task_id
 
+    task =
+      with {:ok, actor} <- ContractCall.actor(socket),
+           {:ok, row} <- CrmWeb.RecordQuery.current().read(actor, "crm.find_task", %{task_id: id}) do
+        row
+      else
+        _ -> nil
+      end
+
     socket
-    |> assign(:task, ContractCall.row(socket, "crm.find_task", %{task_id: id}))
+    |> assign(:task, task)
     |> assign(:timeline, ContractCall.rows(socket, "crm.timeline", %{record_id: id}))
   end
 
   @impl true
   def handle_event("edit", _params, socket),
-    do: {:noreply, assign(socket, editing: true, form: edit_form(socket.assigns.task))}
+    do: {:noreply, assign(socket, editing: true, form: edit_form(socket, socket.assigns.task))}
 
   def handle_event("cancel", _params, socket), do: {:noreply, assign(socket, :editing, false)}
+
+  def handle_event("draft", %{"task" => params}, socket) do
+    {:noreply, assign(socket, editing: true, form: to_form(params, as: :task))}
+  end
 
   def handle_event("save", %{"task" => params}, socket) do
     body = Records.to_map(socket.assigns.task.body) || %{}
@@ -47,14 +61,34 @@ defmodule CrmWeb.TaskLive do
     input = %{
       task_id: socket.assigns.task_id,
       title: Records.blank(params["title"]),
-      body: body |> Map.put(:markdown, Records.blank(params["body"])) |> Map.delete(:tiptap),
-      due_at: Records.date(params["due"])
+      body: body |> Map.put(:markdown, Records.blank(params["body"])) |> Map.delete(:tiptap)
     }
 
-    case ContractCall.command(socket, "crm.edit_task", input) do
-      {:ok, _receipt} ->
+    case TaskForm.submit(socket, params, input, socket.assigns.task) do
+      {:changed, nil} ->
         {:noreply,
-         socket |> put_flash(:info, "Task changed") |> assign(:editing, false) |> load()}
+         socket
+         |> put_flash(
+           :error,
+           "The earlier edit succeeded. Later changes were not saved. The task is unavailable."
+         )
+         |> push_navigate(to: ~p"/tasks")}
+
+      {:changed, id} ->
+        draft = Map.put(params, "submission", TaskForm.token(socket, id))
+
+        {:noreply,
+         socket
+         |> put_flash(
+           :error,
+           "The earlier edit succeeded. Later changes were not saved. Review your draft before saving again."
+         )
+         |> assign(editing: true, form: to_form(draft, as: :task))}
+
+      {:ok, receipt} ->
+        message = if receipt.duplicate, do: "Earlier edit confirmed", else: "Task changed"
+
+        socket |> put_flash(:info, message) |> assign(:editing, false) |> reload()
 
       {:error, message} ->
         {:noreply,
@@ -62,24 +96,34 @@ defmodule CrmWeb.TaskLive do
     end
   end
 
-  def handle_event("status", %{"status" => status}, socket),
-    do:
-      command(
-        socket,
-        "crm.change_task_status",
-        %{task_id: socket.assigns.task_id, status: Labels.parse(:task_status, status)},
-        "Status changed"
-      )
+  def handle_event("move_task", params, socket),
+    do: socket |> CrmWeb.TaskMove.perform(params) |> reload()
 
-  def handle_event("assign", %{"to" => to}, socket) do
-    assignee = if to == "me", do: socket.assigns.actor.subject
+  def handle_event("recover_assignment", params, socket) do
+    token = params["submission"]
 
-    command(
-      socket,
-      "crm.assign_task",
-      %{task_id: socket.assigns.task_id, assignee_id: assignee},
-      "Assignee changed"
-    )
+    case TaskAssignment.recover(socket.assigns.actor, socket.assigns.task_id, token) do
+      nil ->
+        {:noreply, assign(socket, :pending_assignment, %{choice: nil})}
+
+      %{choice: choice} ->
+        {:noreply, assign(socket, :pending_assignment, %{choice: choice, token: token})}
+    end
+  end
+
+  def handle_event("dismiss_assignment", _, socket), do: {:noreply, reset_assignment(socket)}
+
+  def handle_event("assign", params, socket) do
+    socket =
+      socket
+      |> clear_flash()
+      |> reset_assignment()
+      |> push_event("assignment-result", %{submission: params["submission"]})
+
+    case TaskAssignment.submit(socket, socket.assigns.task_id, params) do
+      {:ok, message} -> socket |> put_flash(:info, message) |> reload()
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
   end
 
   def handle_event("link", %{"record" => record}, socket),
@@ -122,18 +166,37 @@ defmodule CrmWeb.TaskLive do
 
   defp command(socket, name, input, done) do
     case ContractCall.command(socket, name, input) do
-      {:ok, _receipt} -> {:noreply, socket |> put_flash(:info, done) |> load()}
-      {:error, message} -> {:noreply, socket |> put_flash(:error, message) |> load()}
+      {:ok, _receipt} -> socket |> put_flash(:info, done) |> reload()
+      {:error, message} -> socket |> put_flash(:error, message) |> reload()
     end
   end
 
-  defp edit_form(task),
+  defp reload(socket) do
+    updated = load(socket)
+
+    if updated.assigns.task,
+      do: {:noreply, updated},
+      else: {:noreply, push_navigate(updated, to: ~p"/tasks")}
+  end
+
+  defp reset_assignment(socket) do
+    %{actor: actor, task_id: id} = socket.assigns
+
+    assign(socket,
+      pending_assignment: nil,
+      assign_me: TaskAssignment.token(actor, id, "me"),
+      assign_none: TaskAssignment.token(actor, id, "nobody")
+    )
+  end
+
+  defp edit_form(socket, task),
     do:
       to_form(
         %{
           "title" => task.title,
           "body" => Records.get(task.body, :markdown),
-          "due" => Records.day(task.due_at)
+          "due" => TaskForm.value(task),
+          "submission" => TaskForm.token(socket, task.task_id)
         },
         as: :task
       )
@@ -197,55 +260,127 @@ defmodule CrmWeb.TaskLive do
           <.fields>
             <:field label="Status" icon="hero-check-circle">
               <.chip id="task-status">{Labels.status(@task.status)}</.chip>
-              <.form
-                :if={!@deleted && ContractCall.can?(@actor, "crm.change_task_status")}
-                for={%{}}
-                id="task-status-form"
-                phx-change="status"
-                class="mt-1.5 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
-              >
-                <.input
-                  type="select"
-                  name="status"
-                  value={Atom.to_string(@task.status)}
-                  options={Labels.options(:task_status)}
-                  aria-label="Change the status"
-                  class="select select-sm w-full"
-                />
-              </.form>
+              <CrmWeb.TaskMove.actions task={@task} actor={@actor} scope={:detail} />
+              <CrmWeb.TaskMove.recovery />
             </:field>
             <:field label="Due" icon="hero-calendar">
-              <span class="text-[12px] tabular-nums">{Records.day(@task.due_at)}</span>
+              <span class="text-[12px] tabular-nums">{TaskForm.label(@task)}</span>
+              <span :if={@task.due_group == :overdue} class="text-xs text-error">Overdue</span>
             </:field>
             <:field label="Assignee" icon="hero-user-circle">
               <span id="task-assignee" class="eh-record text-fg-secondary">
                 {@task.assignee_id || "Nobody"}
               </span>
-              <span
+              <div
                 :if={!@deleted && ContractCall.can?(@actor, "crm.assign_task")}
+                id={"task-assignment-#{@assignment_id}"}
+                data-task={@task_id}
+                data-member={@actor.subject}
+                phx-hook=".Assignment"
                 class="mt-1 flex flex-wrap gap-1"
               >
-                <button
-                  :if={@task.assignee_id != @actor.subject}
-                  id="assign-me"
-                  type="button"
-                  phx-click="assign"
-                  phx-value-to="me"
-                  class="btn btn-ghost btn-xs"
-                >
-                  Give it to me
-                </button>
-                <button
-                  :if={@task.assignee_id}
-                  id="assign-none"
-                  type="button"
-                  phx-click="assign"
-                  phx-value-to="nobody"
-                  class="btn btn-ghost btn-xs"
-                >
-                  Take it back
-                </button>
-              </span>
+                <%= if @pending_assignment do %>
+                  <span role="status">
+                    {if @pending_assignment.choice,
+                      do: "No reply received. Retry may change the current assignee.",
+                      else: "This assignment can no longer be retried. Check the current assignee."}
+                  </span>
+                  <button
+                    :if={@pending_assignment.choice}
+                    type="button"
+                    id="retry-assignment"
+                    class="btn btn-ghost btn-xs"
+                    phx-click="assign"
+                    phx-value-to={@pending_assignment.choice}
+                    phx-value-submission={@pending_assignment.token}
+                  >
+                    {if @pending_assignment.choice == "me",
+                      do: "Retry assigning to me",
+                      else: "Retry clearing assignee"}
+                  </button>
+                  <button
+                    type="button"
+                    id="dismiss-assignment"
+                    class="btn btn-ghost btn-xs"
+                    phx-click="dismiss_assignment"
+                  >Dismiss</button>
+                <% else %>
+                  <button
+                    :if={@task.assignee_id != @actor.subject}
+                    id="assign-me"
+                    type="button"
+                    phx-click="assign"
+                    phx-value-to="me"
+                    phx-value-submission={@assign_me}
+                    class="btn btn-ghost btn-xs"
+                  >
+                    Give it to me
+                  </button>
+                  <button
+                    :if={@task.assignee_id}
+                    id="assign-none"
+                    type="button"
+                    phx-click="assign"
+                    phx-value-to="nobody"
+                    phx-value-submission={@assign_none}
+                    class="btn btn-ghost btn-xs"
+                  >
+                    Take it back
+                  </button>
+                <% end %>
+              </div>
+              <script :type={Phoenix.LiveView.ColocatedHook} name=".Assignment">
+                export default {
+                  mounted() {
+                    // A new hook mounts on every join, even if the previous recovery never replied.
+                    const {task, member} = this.el.dataset
+                    const key = "crm:assignment:" + JSON.stringify([task, member])
+                    let storage
+                    try {
+                      storage = sessionStorage
+                    } catch {
+                      this.el.textContent = "Enable tab storage to change the assignee."
+                      return
+                    }
+                    const pending = () => storage.getItem(key)
+                    this.handleEvent("assignment-result", ({submission}) => {
+                      if (submission !== pending()) return
+                      storage.removeItem(key)
+                      this.el.inert = false
+                    })
+                    this.el.addEventListener("click", event => {
+                      const button = event.target.closest("button")
+                      if (!button) return
+                      const token = button.getAttribute("phx-value-submission")
+                      const unresolved = pending()
+                      if (this.el.inert || event.detail > 1 || (unresolved && token && token !== unresolved)) {
+                        event.stopPropagation()
+                        return
+                      }
+                      if (token) {
+                        try {
+                          storage.setItem(key, token)
+                          this.el.inert = true
+                        } catch {
+                          event.stopPropagation()
+                          this.el.textContent = "Enable tab storage to change the assignee."
+                        }
+                      } else if (button.id === "dismiss-assignment") {
+                        storage.removeItem(key)
+                      }
+                    })
+                    const submission = pending()
+                    if (submission) {
+                      this.el.inert = true
+                      this.el.style.visibility = "hidden"
+                      this.pushEvent("recover_assignment", {submission}, () => {
+                        this.el.style.visibility = ""
+                        this.el.inert = false
+                      })
+                    }
+                  }
+                }
+              </script>
             </:field>
           </.fields>
           <LinkTargets.linked
@@ -258,10 +393,16 @@ defmodule CrmWeb.TaskLive do
         </:aside>
 
         <div class="flex flex-col gap-6 p-4 md:p-6">
+          <form :if={!@editing && !@deleted} id="task-form" phx-change="draft" hidden></form>
           <.panel :if={@editing} class="p-4">
-            <.form for={@form} id="task-form" phx-submit="save">
+            <.form for={@form} id="task-form" phx-change="draft" phx-submit="save">
+              <input type="hidden" name="task[submission]" value={@form[:submission].value} />
               <.input field={@form[:title]} label="Task" />
-              <.input field={@form[:due]} type="date" label="Due" />
+              <.input
+                field={@form[:due]}
+                label="Due (YYYY-MM-DD or timestamp with offset)"
+                placeholder="2026-12-18T14:30:00+01:00"
+              />
               <.input field={@form[:body]} type="textarea" label="Details" rows="6" />
               <div class="flex gap-2 pt-2">
                 <.button id="task-form-submit" variant="primary">Save</.button>

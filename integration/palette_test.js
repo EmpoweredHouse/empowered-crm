@@ -242,6 +242,7 @@ async function run(browser) {
   await open("/tasks")
   await page.locator("#search-open").click()
   await page.locator("#palette-create-companies").waitFor()
+  await page.locator("#palette-go-tasks").waitFor()
   assert.equal(await page.locator("#search-options [role=option]").count(), 2)
   for (const [width, height] of [[1440, 900], [820, 1024], [320, 640]]) {
     await page.setViewportSize({width, height})

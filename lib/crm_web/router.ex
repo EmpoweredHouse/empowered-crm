@@ -71,6 +71,7 @@ defmodule CrmWeb.Router do
 
     forward "/", EhosContract.Plug,
       contracts: [
+        Crm.Contracts.OpportunityViews,
         Crm.Contracts.Bookings,
         Crm.Contracts.Industries,
         Crm.Contracts.ReportingCurrency,

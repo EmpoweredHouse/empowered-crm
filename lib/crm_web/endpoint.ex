@@ -98,7 +98,7 @@ defmodule CrmWeb.Endpoint do
       {"api", "queries", name}
       when name in ~w(crm.list_company_qualifications crm.find_booking crm.find_booking_day_benchmark crm.find_company_abv crm.company_abv_totals crm.company_directory_totals) or
              name in @explanations or name in @values or
-             name in ~w(crm.list_workspace_views crm.find_workspace_view crm.list_metrics crm.find_metric crm.find_metric_formula crm.metric_dependencies crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
+             name in ~w(crm.list_opportunity_views crm.resolve_opportunity_view crm.list_workspace_views crm.find_workspace_view crm.list_metrics crm.find_metric crm.find_metric_formula crm.metric_dependencies crm.list_custom_fields crm.find_custom_field crm.custom_field_dependencies) ->
         parsed = Plug.Conn.fetch_query_params(conn)
 
         ambiguous =
@@ -111,10 +111,20 @@ defmodule CrmWeb.Endpoint do
         )
 
       {"api", "commands", action}
-      when action in ~w(crm.confirm_booking crm.correct_booking crm.withdraw_booking crm.set_booking_day_benchmark) or
+      when action in ~w(crm.save_opportunity_view crm.revise_opportunity_view crm.confirm_booking crm.correct_booking crm.withdraw_booking crm.set_booking_day_benchmark) or
              action in @values or action in @qualifications or
              action in ~w(crm.save_metric_formula crm.activate_metric_formula crm.define_metric crm.revise_metric crm.activate_manual_metric crm.set_metric_enabled crm.restore_metric_version crm.define_custom_field crm.revise_custom_field crm.archive_custom_field crm.set_account_brief crm.set_account_rating crm.clear_account_rating crm.set_account_tags) ->
         %{conn | query_string: ""}
+
+      {"api", "queries", "crm.page_tasks"} ->
+        parsed = Plug.Conn.fetch_query_params(conn)
+
+        params =
+          if Enum.count(URI.query_decoder(conn.query_string)) == map_size(parsed.query_params),
+            do: parsed.query_params,
+            else: %{"page" => "invalid"}
+
+        %{parsed | query_string: "", query_params: params}
 
       {"api", "queries", "crm.last_contacts"} ->
         protect_contacts(Plug.Conn.fetch_query_params(conn))

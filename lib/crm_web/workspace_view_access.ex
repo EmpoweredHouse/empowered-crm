@@ -17,6 +17,13 @@ defmodule CrmWeb.WorkspaceViewAccess do
   @impl true
   def call(%{method: "GET", path_info: [api, queries, action]} = conn, _) do
     case Enum.map([api, queries, action], &URI.decode/1) do
+      ["api", "queries", name]
+      when name in ~w(crm.list_opportunity_views crm.resolve_opportunity_view) ->
+        conn
+        |> put_resp_header("cache-control", "private, no-store")
+        |> EhosContract.Auth.Plug.call([])
+        |> opportunity_access(name)
+
       ["api", "queries", name] when name in @explanations ->
         conn
         |> put_resp_header("cache-control", "private, no-store")
@@ -48,6 +55,10 @@ defmodule CrmWeb.WorkspaceViewAccess do
 
   def call(%{method: "POST", path_info: [api, commands, action]} = conn, _) do
     case Enum.map([api, commands, action], &URI.decode/1) do
+      ["api", "commands", name]
+      when name in ~w(crm.save_opportunity_view crm.revise_opportunity_view) ->
+        conn |> EhosContract.Auth.Plug.call([]) |> opportunity_access(name)
+
       ["api", "commands", name] when name in @qualifications ->
         register_before_send(conn, &check_duplicate(&1, name))
 
@@ -71,6 +82,68 @@ defmodule CrmWeb.WorkspaceViewAccess do
   end
 
   def call(conn, _), do: conn
+
+  defp opportunity_access(%{halted: true} = conn, _), do: conn
+
+  defp opportunity_access(conn, name) do
+    actor = conn.assigns.ehos_contract_actor
+    params = if conn.method == "GET", do: conn.query_params, else: conn.body_params
+
+    cond do
+      not Crm.OpportunityViews.allowed?(actor, name) ->
+        conn
+
+      not is_map(params) or conn.private[:ambiguous_workspace_params] == true ->
+        respond(conn, 422, %{error: "invalid_parameters"})
+
+      not Crm.OpportunityViews.access?(actor, name, params) ->
+        deny(conn)
+
+      conn.method == "POST" ->
+        register_before_send(conn, &opportunity_receipt(&1, actor, name, params))
+
+      name == "crm.list_opportunity_views" and not valid_page?(params) ->
+        respond(conn, 422, %{error: "invalid_page"})
+
+      name == "crm.list_opportunity_views" ->
+        list_views(conn, actor)
+
+      true ->
+        conn
+    end
+  end
+
+  # A :many query cannot signal an outage with its rows. Run the normal
+  # authenticated route in the readiness snapshot, then stop endpoint dispatch.
+  defp list_views(conn, actor) do
+    Crm.ReadModels.consistent(fn ->
+      if Crm.OpportunityViews.list_ready?(actor) do
+        conn |> CrmWeb.Router.call(CrmWeb.Router.init([])) |> halt()
+      else
+        respond(conn, 503, %{error: "views_unavailable"})
+      end
+    end)
+  end
+
+  defp valid_page?(%{"page" => p, "page_size" => s}) when is_binary(p) and is_binary(s) do
+    with {page, ""} when page > 0 <- Integer.parse(p),
+         {size, ""} when size in 1..100 <- Integer.parse(s),
+         do: true,
+         else: (_ -> false)
+  end
+
+  defp valid_page?(_), do: true
+
+  defp opportunity_receipt(%{status: 200} = conn, actor, name, p) do
+    with {:ok, %{"duplicate" => true, "command_id" => id}} <- Jason.decode(conn.resp_body),
+         false <- Crm.OpportunityViews.matches?(actor, id, name, p) do
+      %{conn | status: 409, resp_body: Jason.encode!(%{error: "submission_unavailable"})}
+    else
+      _ -> conn
+    end
+  end
+
+  defp opportunity_receipt(conn, _, _, _), do: conn
 
   defp explanation_access(%{halted: true} = conn, _), do: conn
 

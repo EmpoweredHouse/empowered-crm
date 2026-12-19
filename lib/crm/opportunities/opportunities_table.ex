@@ -18,6 +18,18 @@ defmodule Crm.Opportunities.OpportunitiesTable do
       columns: &columns/1
     }
 
+  @spec matching_ids(map()) :: [String.t()]
+  def matching_ids(%{"stages" => stages} = filters) do
+    q =
+      from r in "opportunities",
+        where: r.deleted == false and r.stage in ^stages,
+        order_by: r.opportunity_id,
+        select: r.opportunity_id
+
+    q = if id = filters["company_id"], do: where(q, [r], r.company_id == ^id), else: q
+    ReadModels.repo().all(q, log: false)
+  end
+
   defp columns(row),
     do: %{
       name: row.name,

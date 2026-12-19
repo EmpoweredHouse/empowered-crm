@@ -566,6 +566,26 @@ defmodule Crm.Domain do
     label: "Status"
   )
 
+  value :task_page_item, label: "Readable task in the list or board" do
+    field(:task_id, :id)
+    field(:title, :string, optional: true)
+    field(:status, :task_status)
+    field(:assignee_id, {:id, :workspace_member}, optional: true)
+    field(:due_at, :timestamp, optional: true)
+    field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
+    field(:due_group, {:enum, [:overdue, :today, :next_seven_days, :later, :undated, :done]})
+  end
+
+  value :restricted_task_page_item, label: "Restricted task" do
+    field(:due_at, :timestamp, optional: true)
+    field(:due_kind, {:enum, [:calendar_day, :instant]}, optional: true)
+
+    field(:owner_name, :string,
+      optional: true,
+      label: "Contact owner display name only when independently authorized, never inferred"
+    )
+  end
+
   value(
     :provider,
     {:enum, [google: "Google", microsoft: "Microsoft", imap_smtp_caldav: "IMAP, SMTP, CalDAV"]},
