@@ -7,7 +7,7 @@ defmodule CrmWeb.TaskLive do
 
   use CrmWeb, :live_view
 
-  alias CrmWeb.{ContractCall, TaskForm}
+  alias CrmWeb.{ContractCall, TaskAssignment, TaskForm}
   alias CrmWeb.Live.{Labels, LinkTargets, Records, RecordTabs}
 
   @impl true
@@ -102,15 +102,13 @@ defmodule CrmWeb.TaskLive do
       else: {:noreply, push_navigate(updated, to: ~p"/tasks")}
   end
 
-  def handle_event("assign", %{"to" => to}, socket) do
-    assignee = if to == "me", do: socket.assigns.actor.subject
+  def handle_event("assign", params, socket) do
+    socket = clear_flash(socket)
 
-    command(
-      socket,
-      "crm.assign_task",
-      %{task_id: socket.assigns.task_id, assignee_id: assignee},
-      "Assignee changed"
-    )
+    case TaskAssignment.submit(socket, socket.assigns.task_id, params) do
+      {:ok, message} -> {:noreply, socket |> put_flash(:info, message) |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
   end
 
   def handle_event("link", %{"record" => record}, socket),
@@ -250,6 +248,7 @@ defmodule CrmWeb.TaskLive do
                   type="button"
                   phx-click="assign"
                   phx-value-to="me"
+                  phx-value-submission={TaskAssignment.token(@actor, @task_id, "me")}
                   class="btn btn-ghost btn-xs"
                 >
                   Give it to me
@@ -260,6 +259,7 @@ defmodule CrmWeb.TaskLive do
                   type="button"
                   phx-click="assign"
                   phx-value-to="nobody"
+                  phx-value-submission={TaskAssignment.token(@actor, @task_id, "nobody")}
                   class="btn btn-ghost btn-xs"
                 >
                   Take it back
