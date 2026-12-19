@@ -377,8 +377,8 @@ and stays unknown if any cost is missing or no trial passed. Compare like batche
 proposing a routing change. Two UI examples alone cannot establish a general winner.
 
 ## Delivery timing
+Freeze the [Graphify pilot](../.agents/skills/dispatch-milestone/commands.md#graphify-pilot) before issue work.
 Record [delivery observations](../.agents/skills/dispatch-milestone/commands.md#delivery-observations) per run for `$milestone-review CODE`.
-
 At handoff run `python3 -B scripts/milestone.py metrics` with JSON on stdin. Set `start`
 and `end` to timezone-qualified dispatch and handoff timestamps. Supply `runs` from all
 lead and child histories, each with `runId`, `startedAt`, `completedAt` and `status`.
