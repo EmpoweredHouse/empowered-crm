@@ -102,15 +102,27 @@ defmodule CrmWeb.WorkspaceViewAccess do
       conn.method == "POST" ->
         register_before_send(conn, &opportunity_receipt(&1, actor, name, params))
 
-      name == "crm.list_opportunity_views" and not Crm.OpportunityViews.list_ready?(actor) ->
-        respond(conn, 503, %{error: "views_unavailable"})
-
       name == "crm.list_opportunity_views" and not valid_page?(params) ->
         respond(conn, 422, %{error: "invalid_page"})
+
+      name == "crm.list_opportunity_views" ->
+        list_views(conn, actor)
 
       true ->
         conn
     end
+  end
+
+  # A :many query cannot signal an outage with its rows. Run the normal
+  # authenticated route in the readiness snapshot, then stop endpoint dispatch.
+  defp list_views(conn, actor) do
+    Crm.ReadModels.consistent(fn ->
+      if Crm.OpportunityViews.list_ready?(actor) do
+        conn |> CrmWeb.Router.call(CrmWeb.Router.init([])) |> halt()
+      else
+        respond(conn, 503, %{error: "views_unavailable"})
+      end
+    end)
   end
 
   defp valid_page?(%{"page" => p, "page_size" => s}) when is_binary(p) and is_binary(s) do

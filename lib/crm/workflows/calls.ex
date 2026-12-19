@@ -33,7 +33,8 @@ defmodule Crm.Workflows.Calls do
               not is_map_key(input, "due_kind") do
     locked(fn ->
       with true <- tasks_current?() || {:error, "unavailable"},
-           row = Crm.ReadModels.get(Crm.Tasks.TasksTable.table(), id) || %{},
+           %{} = row <-
+             Crm.ReadModels.get(Crm.Tasks.TasksTable.table(), id) || {:error, "unavailable"},
            deadline = plain(Map.take(row, [:due_at, :due_kind])),
            {:ok, decoded} <- decode(model, declaration.fields, Map.merge(input, deadline)) do
         dispatch(contract, model, declaration, decoded, key)

@@ -140,6 +140,18 @@ defmodule CrmWeb.TaskDeadlineTest do
     end
   end
 
+  test "a running subscription cannot supply a deadline for a missing task row" do
+    token = member("member-tim")
+    id = create(token, "crm.create_task", %{due_at: "2026-12-18T00:00:00Z"}, "task_id")
+    consumer = EhosContract.Implementations.consumer("crm.tasks:read_model:tasks")
+    EhosContract.Subscription.register!(Crm.Repo, [consumer])
+    assert :ok = Crm.Tasks.TasksTable.reset()
+    before = count()
+    edit = %{"task_id" => id, "title" => "Updated"}
+    assert {:error, "unavailable"} = Calls.command("crm.edit_task", edit, Ecto.UUID.generate())
+    assert count() == before
+  end
+
   test "a workflow refuses a partial edit until the task deadline is current" do
     token = member("member-tim")
     day = %{due_kind: "calendar_day", due_at: "2026-12-18T00:00:00Z"}

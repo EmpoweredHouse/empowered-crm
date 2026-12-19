@@ -624,7 +624,7 @@ The raw `edit_task` command replaces the editable fields. Omission decodes as
 null. Resend both `due_at` and `due_kind` unchanged on a title edit, including
 fractional seconds and any absent kind. Send both null to clear. Workflow edits
 that omit both fields carry forward the stored pair under the append lock.
-If the task projection is rebuilding or unavailable, the step fails before
+If the task row is missing or the projection is rebuilding, the step fails before
 writing. Retry after the projection catches up.
 
 The task form sends title and body through the EHOS form decoder. The page supplies
@@ -937,6 +937,8 @@ The page supplies the canonical definition, view identity and expected revision.
 The picker requires both list and resolve access. Without them, the ordinary
 deal table remains usable. If an authorized company filter requires an unavailable
 company projection, the API returns 503 and the picker offers a retry.
+The availability check and the list query share one snapshot. A rebuild
+that starts during the request affects the next read.
 
 Every operation requires its unrestricted grant, both opportunity reads and, for
 a company filter, both company reads. Replacement checks the existing and proposed
