@@ -68,7 +68,10 @@ defmodule Crm.Workflows.Calls do
 
       case EhosContract.dispatch(contract, struct, actor: @actor, idempotency_key: key) do
         {:ok, receipt} ->
-          {:ok, Map.new(receipt.identity, fn {k, v} -> {Atom.to_string(k), v} end)}
+          if declaration.name != :change_task_status or
+               Crm.Tasks.StatusHistory.matches?(receipt, plain(decoded)),
+             do: {:ok, Map.new(receipt.identity, fn {k, v} -> {Atom.to_string(k), v} end)},
+             else: {:error, "changed_submission"}
 
         {:error, %EhosContract.Rejection{invariant: rule}} ->
           {:error, Atom.to_string(rule)}

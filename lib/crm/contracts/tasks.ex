@@ -29,6 +29,8 @@ defmodule Crm.Contracts.Tasks do
       field(:deletion_event_id, :id, optional: true)
       field(:deleted_at, :timestamp, optional: true)
       field(:progress, :task_status, optional: true)
+      field(:status_event_id, :id, optional: true)
+      field(:last_open_status, :task_status, optional: true)
       field(:links, {:list, :string}, default: [])
     end
 
@@ -45,6 +47,16 @@ defmodule Crm.Contracts.Tasks do
     invariant(
       :valid_task_deadline,
       "A deadline kind requires a timestamp and a calendar day uses exactly midnight UTC"
+    )
+
+    invariant(
+      :reopen_to_prior_status,
+      "Reopen to the last open status, or To Do if the task was created Done and has never been open"
+    )
+
+    invariant(
+      :current_task_status,
+      "The task status has changed. Review the current status and try again."
     )
 
     command :create_task, "Create a task",
@@ -75,10 +87,16 @@ defmodule Crm.Contracts.Tasks do
     command :change_task_status, "Move a task to to do, in progress or done",
       by: [:member, :workflow],
       emits: :status_changed,
-      rejects: [:only_an_active_task, :another_status],
+      rejects: [
+        :only_an_active_task,
+        :another_status,
+        :reopen_to_prior_status,
+        :current_task_status
+      ],
       from: :active,
       or_rejects: :only_an_active_task do
       field(:status, :task_status)
+      field(:expected_status_event_id, :id, optional: true)
       constraint(:another_status, "A task moves to a status it is not in")
     end
 
@@ -416,6 +434,29 @@ defmodule Crm.Contracts.Tasks do
     given(:created, %{title: "Send the proposal", status: :todo})
     command(:change_task_status, %{status: :todo})
     rejected(:another_status)
+  end
+
+  scenario "a completed task returns to In Progress when that was its last open status" do
+    given(:created, %{status: :in_progress})
+    given(:status_changed, %{status: :done})
+    command(:change_task_status, %{status: :in_progress})
+    expect(:status_changed, %{status: :in_progress})
+  end
+
+  scenario "a task completed from In Progress cannot reopen to To Do" do
+    given(:created, %{status: :in_progress})
+    given(:status_changed, %{status: :done})
+    command(:change_task_status, %{status: :todo})
+    rejected(:reopen_to_prior_status)
+  end
+
+  scenario "an earlier completion cannot reopen a task after another reopen and completion" do
+    given(:created, %{status: :in_progress})
+    given(:status_changed, %{status: :done})
+    given(:status_changed, %{status: :in_progress})
+    given(:status_changed, %{status: :done})
+    command(:change_task_status, %{status: :in_progress, expected_status_event_id: "old"})
+    rejected(:current_task_status)
   end
 
   scenario "a member gives a task to another member" do

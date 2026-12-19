@@ -34,7 +34,7 @@ defmodule CrmWeb.TasksLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    raw = Map.take(params, ~w(q sort dir trash status mine view page page_size))
+    raw = Map.take(params, ~w(q sort dir trash status mine view page page_size layout))
     safe = Map.filter(raw, fn {_, value} -> is_binary(value) end)
     view = safe["view"] || if(safe["mine"] == "true", do: "mine", else: "all")
     status = Labels.parse(:task_status, safe["status"])
@@ -46,7 +46,8 @@ defmodule CrmWeb.TasksLive do
     q = safe["q"] || ""
 
     valid =
-      raw == safe and page in 1..1000 and size in 1..100 and
+      raw == safe and safe["layout"] in [nil, "board", "list"] and page in 1..1000 and
+        size in 1..100 and
         view in ~w(all mine unassigned overdue done) and sort in ~w(title status due assignee) and
         dir in ~w(asc desc) and safe["trash"] in [nil, "true", "false"] and
         safe["mine"] in [nil, "true", "false"] and (safe["status"] in [nil, ""] or status != nil) and
@@ -68,6 +69,8 @@ defmodule CrmWeb.TasksLive do
     {:noreply,
      socket
      |> assign(
+       board: safe["layout"] == "board" and not trash,
+       current: safe,
        trash: trash,
        view: view,
        q: q,
@@ -159,12 +162,8 @@ defmodule CrmWeb.TasksLive do
     end
   end
 
-  def handle_event("complete", %{"id" => id, "status" => status}, socket) do
-    case ContractCall.command(socket, "crm.change_task_status", %{task_id: id, status: status}) do
-      {:ok, _} -> {:noreply, load(socket)}
-      {:error, message} -> {:noreply, socket |> put_flash(:error, message) |> load()}
-    end
-  end
+  def handle_event("move_task", params, socket),
+    do: {:noreply, socket |> CrmWeb.TaskMove.perform(params) |> load()}
 
   def handle_event("restore", %{"id" => id}, socket) do
     case ContractCall.command(socket, "crm.restore_task", %{task_id: id}) do
@@ -235,6 +234,29 @@ defmodule CrmWeb.TasksLive do
               </select>
             </label>
           </.form>
+          <:trailing>
+            <div
+              :if={!@trash}
+              role="group"
+              aria-label="Task layout"
+              class="flex rounded-md border border-line-soft"
+            >
+              <.link
+                :for={
+                  {key, label, icon} <- [
+                    {"list", "List", "hero-list-bullet"},
+                    {"board", "Board", "hero-view-columns"}
+                  ]
+                }
+                id={"tasks-layout-#{key}"}
+                patch={path(Map.put(@current, "layout", key))}
+                aria-current={if @board == (key == "board"), do: "page"}
+                class="btn btn-ghost btn-sm aria-[current=page]:bg-fg aria-[current=page]:text-canvas"
+              >
+                <.icon name={icon} class="size-4" /> {label}
+              </.link>
+            </div>
+          </:trailing>
         </.toolbar>
       </:toolbar>
 
@@ -300,8 +322,10 @@ defmodule CrmWeb.TasksLive do
         {if(@trash, do: "The trash is empty.", else: "No tasks match.")}
       </.empty>
 
+      <CrmWeb.TaskMove.recovery :if={!@trash && @result} />
+      <.board :if={@result && @board} page={@result} actor={@actor} groups={@groups} />
       <.table
-        :if={@result && @result.items != []}
+        :if={@result && !@board && @result.items != []}
         id="tasks"
         container_class="-mx-4 first:-mt-4 border-b border-line-faint md:-mx-6 md:first:-mt-6 [&_td]:h-11"
         rows={@streams.tasks}
@@ -331,18 +355,7 @@ defmodule CrmWeb.TasksLive do
           <.member id={task.assignee_id} />
         </:col>
         <:action :let={{_id, task}}>
-          <.button
-            :if={
-              !@trash && task.status != :done && ContractCall.can?(@actor, "crm.change_task_status")
-            }
-            id={"complete-#{task.task_id}"}
-            phx-click="complete"
-            phx-value-id={task.task_id}
-            phx-value-status="done"
-            class="btn btn-sm"
-          >
-            Done
-          </.button>
+          <CrmWeb.TaskMove.actions :if={!@trash} task={task} actor={@actor} scope={:page} />
           <.button
             :if={@trash && ContractCall.can?(@actor, "crm.restore_task")}
             id={"restore-#{task.task_id}"}
@@ -395,6 +408,89 @@ defmodule CrmWeb.TasksLive do
         </nav>
       </div>
     </Layouts.crm>
+    """
+  end
+
+  defp board(assigns) do
+    assigns = assign(assigns, :columns, Enum.group_by(assigns.page.items, & &1.status))
+
+    ~H"""
+    <div id="task-board" phx-hook="TaskBoard" class="grid min-w-0 gap-4 lg:grid-cols-3">
+      <section
+        :for={
+          {status, name, icon} <- [
+            {:todo, "To Do", "hero-minus-circle"},
+            {:in_progress, "In Progress", "hero-clock"},
+            {:done, "Done", "hero-check-circle"}
+          ]
+        }
+        id={"column-#{status}"}
+        data-column={status}
+        aria-labelledby={"heading-#{status}"}
+        class="min-w-0 rounded-xl border border-line-faint bg-surface-2 p-2 transition-colors data-[over]:border-accent-ink data-[over]:bg-surface-3"
+      >
+        <h2 id={"heading-#{status}"} class="flex items-center gap-2 px-2 py-3 text-sm font-medium">
+          <.icon
+            name={icon}
+            class={[
+              "size-4",
+              status == :todo && "text-fg-tertiary",
+              status == :in_progress && "text-accent-ink",
+              status == :done && "text-success"
+            ]}
+          />
+          {name}
+          <span
+            class="ml-auto rounded-md bg-surface-1 px-2 py-0.5 text-xs tabular-nums text-fg-secondary"
+            title="All matching tasks"
+          >
+            {Map.fetch!(@page, :"status_#{status}_count")}
+          </span>
+        </h2>
+        <p
+          :if={!Map.has_key?(@columns, status)}
+          class="rounded-lg border border-dashed border-line-soft px-3 py-6 text-center text-sm text-fg-secondary"
+        >
+          No cards on this page
+        </p>
+        <article
+          :for={task <- Map.get(@columns, status, [])}
+          id={"card-#{task.task_id}"}
+          draggable={if Map.get(task, :move), do: "true"}
+          class="mb-2 rounded-lg border border-line-soft bg-surface-1 p-3 shadow-sm last:mb-0 hover:border-line-strong aria-grabbed:opacity-50"
+        >
+          <div class="flex items-start gap-2">
+            <.link
+              navigate={~p"/tasks/#{task.task_id}"}
+              draggable="false"
+              class={[
+                "min-w-0 flex-1 text-sm font-medium wrap-anywhere hover:underline",
+                status == :done && "text-fg-secondary line-through"
+              ]}
+            >
+              {Records.name(task.title, "Untitled task")}
+            </.link>
+            <.icon
+              :if={Map.get(task, :move)}
+              name="hero-bars-2"
+              class="size-4 cursor-grab text-fg-tertiary"
+            />
+          </div>
+          <div
+            data-deadline={task.due_group}
+            class="my-3 flex flex-wrap items-center gap-1 text-xs tabular-nums text-fg-secondary data-[deadline=overdue]:text-error"
+          >
+            <.icon name="hero-calendar-days" class="size-4" />
+            {Keyword.fetch!(@groups, task.due_group)} {TaskForm.label(task)}
+          </div>
+          <div class="flex flex-wrap items-start justify-between gap-2 border-t border-line-faint pt-2 text-xs">
+            <.member id={task.assignee_id} />
+            <span :if={!task.assignee_id} class="py-2 text-fg-tertiary">Unassigned</span>
+            <CrmWeb.TaskMove.actions task={task} actor={@actor} scope={:page} />
+          </div>
+        </article>
+      </section>
+    </div>
     """
   end
 end

@@ -29,7 +29,7 @@ defmodule CrmWeb.TasksLiveTest do
     task = given("crm.create_task", %{title: "Call Brian"}, :task_id)
     {:ok, view, _html} = live(signed_in(conn), ~p"/tasks/#{task}")
 
-    view |> form("#task-status-form", %{status: "in_progress"}) |> render_change()
+    view |> element("#move-#{task}-in_progress") |> render_click()
     assert view |> element("#task-status") |> render() =~ "In progress"
 
     view |> form("#link-form", %{record: "person:#{person}"}) |> render_submit()

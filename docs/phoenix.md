@@ -527,6 +527,43 @@ follows readable rows within the same page limit, ordered by deadline with
 undated entries last. It discloses no task identity, text, status or actions.
 Owner identity and delegation remain gated by GRO-69.
 
+## Moving a task
+
+The list and board share filters, order and pagination. A column's number covers all
+matching pages. Its cards are the matching subset of this page. Use **Move** on a
+card, row, detail page or record tab. Dragging a card invokes the same destination
+button. A refusal reloads the current view, including changes by another member.
+
+[TaskMove](../lib/crm_web/task_move.ex) binds the signed-in member, surface, task,
+destination, original status event and retry key in an encrypted submission.
+[StatusHistory](../lib/crm/tasks/status_history.ex) verifies readable streams in a
+batch on the read snapshot. Missing or inconsistent evidence hides moves. Creation
+and each status change advance the marker. Editing a deadline or changing links
+leaves it alone. A stale move fails even after a return to the displayed status.
+
+The tab retains an unconfirmed submission for an explicit retry. Reconnecting
+recovers a draft without sending a status command. Retry checks the original
+event, even if a colleague has since moved the task. Dismissing an uncertain
+submission cannot undo it. Check the current task before making another move.
+After a day the submission expires.
+
+### Decisions
+
+Reopening uses the last recorded open status. Only a task created Done with no
+open history falls back to To Do. Earlier transitions replay as recorded.
+The current assignee, links and deadline survive, including changes made while
+Done. An expired deadline immediately counts as overdue again. EHOS records the
+member acting independently of assignment.
+
+API and workflow callers may omit `expected_status_event_id` and retain their
+previous concurrency behavior. Public reads and HTTP receipts expose no marker.
+Every caller must use the correct reopening destination. Before release, inventory
+active saved workflow versions with fixed open destinations and notify their owners.
+A fixed To Do step after completion from In Progress fails with
+`reopen_to_prior_status` without appending an event. Ship the controls and decider
+together and drain old nodes before relying on enforcement. Older handlers can
+accept a stale request.
+
 ## Task deadlines
 
 A calendar day stores its date as midnight UTC with `due_kind: calendar_day`.

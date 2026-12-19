@@ -30,8 +30,16 @@ defmodule CrmWeb.TaskLive do
   defp load(socket) do
     id = socket.assigns.task_id
 
+    task =
+      with {:ok, actor} <- ContractCall.actor(socket),
+           {:ok, row} <- CrmWeb.RecordQuery.current().read(actor, "crm.find_task", %{task_id: id}) do
+        row
+      else
+        _ -> nil
+      end
+
     socket
-    |> assign(:task, ContractCall.row(socket, "crm.find_task", %{task_id: id}))
+    |> assign(:task, task)
     |> assign(:timeline, ContractCall.rows(socket, "crm.timeline", %{record_id: id}))
   end
 
@@ -86,14 +94,13 @@ defmodule CrmWeb.TaskLive do
     end
   end
 
-  def handle_event("status", %{"status" => status}, socket),
-    do:
-      command(
-        socket,
-        "crm.change_task_status",
-        %{task_id: socket.assigns.task_id, status: Labels.parse(:task_status, status)},
-        "Status changed"
-      )
+  def handle_event("move_task", params, socket) do
+    updated = socket |> CrmWeb.TaskMove.perform(params) |> load()
+
+    if updated.assigns.task,
+      do: {:noreply, updated},
+      else: {:noreply, push_navigate(updated, to: ~p"/tasks")}
+  end
 
   def handle_event("assign", %{"to" => to}, socket) do
     assignee = if to == "me", do: socket.assigns.actor.subject
@@ -222,25 +229,12 @@ defmodule CrmWeb.TaskLive do
           <.fields>
             <:field label="Status" icon="hero-check-circle">
               <.chip id="task-status">{Labels.status(@task.status)}</.chip>
-              <.form
-                :if={!@deleted && ContractCall.can?(@actor, "crm.change_task_status")}
-                for={%{}}
-                id="task-status-form"
-                phx-change="status"
-                class="mt-1.5 [&_.fieldset]:mb-0 [&_.fieldset]:py-0"
-              >
-                <.input
-                  type="select"
-                  name="status"
-                  value={Atom.to_string(@task.status)}
-                  options={Labels.options(:task_status)}
-                  aria-label="Change the status"
-                  class="select select-sm w-full"
-                />
-              </.form>
+              <CrmWeb.TaskMove.actions task={@task} actor={@actor} scope={:detail} />
+              <CrmWeb.TaskMove.recovery />
             </:field>
             <:field label="Due" icon="hero-calendar">
               <span class="text-[12px] tabular-nums">{TaskForm.label(@task)}</span>
+              <span :if={@task.due_group == :overdue} class="text-xs text-error">Overdue</span>
             </:field>
             <:field label="Assignee" icon="hero-user-circle">
               <span id="task-assignee" class="eh-record text-fg-secondary">

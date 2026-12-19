@@ -49,6 +49,9 @@ defmodule CrmWeb.ContractCall do
        "Enter an amount with up to six decimal places and a three-letter currency, or leave both blank."}
 
   # EHOS checks the actor and command but returns the first receipt regardless of new fields.
+  defp same_target?(receipt, "crm.change_task_status", params),
+    do: Crm.Tasks.StatusHistory.matches?(receipt, params)
+
   defp same_target?(%{duplicate: false}, _name, _params), do: true
 
   @qualifications Crm.Companies.Qualifications.writes()
