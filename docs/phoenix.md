@@ -527,6 +527,30 @@ follows readable rows within the same page limit, ordered by deadline with
 undated entries last. It discloses no task identity, text, status or actions.
 Owner identity and delegation remain gated by GRO-69.
 
+## Task preview and quick entry
+
+A task title opens `?preview=<id>` on the current list or board. Close keeps the
+filters, order and page, returning focus to the title, a surviving row or search.
+Changing the search, filters, sort, page, view or layout clears the preview.
+Focus stays on the control that triggered navigation when it remains available.
+[TaskPreview](../lib/crm_web/task_preview.ex) reads the page and the selected
+active task on one snapshot with refreshed credentials. The selection can fall
+outside the filter. A failed page check withholds the preview even when the task
+lookup would succeed. Anonymous restricted entries cannot authorize a preview.
+Only rows and cards on the current page supply move controls.
+
+Each distinct typed link gets one lookup. Missing or deleted targets have no
+link or identifier in the panel. Unavailable history is distinct from an empty
+timeline. The full page opens from the panel header.
+
+Quick entry defaults to **Me**. Choose **Unassigned** to clear the assignee.
+A title alone is enough. An open draft retains its choice and encrypted
+submission key through refusal and reconnect. A non-text field blocks creation.
+The form keeps the previous value for that field and the other valid edits.
+An explicit retry checks the
+original creation, including the assignee. The [Chromium regression](../integration/task_preview_browser_test.exs)
+drops accepted replies and checks both identical and changed retries.
+
 ## Moving a task
 
 The list and board share filters, order and pagination. A column's number covers all
