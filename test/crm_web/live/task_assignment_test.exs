@@ -66,18 +66,20 @@ defmodule CrmWeb.TaskAssignmentTest do
     {:ok, different, _} = live(context.member, ~p"/tasks/#{other}")
     before = event_count()
 
+    token = submission(view, "#assign-none")
+
     for invalid <- [
           "",
           "invalid",
           submission(colleague, "#assign-me"),
           submission(different, "#assign-me")
         ] do
-      render_change(view, "recover_assignment", %{submission: invalid})
-      refute has_element?(view, "#retry-assignment")
+      render_hook(view, "recover_assignment", %{submission: invalid})
+      refute has_element?(view, "#retry-assignment, #assign-me, #assign-none")
+      view |> element("#dismiss-assignment") |> render_click()
     end
 
-    token = submission(view, "#assign-none")
-    render_change(view, "recover_assignment", %{submission: token})
+    render_hook(view, "recover_assignment", %{submission: token})
     assert has_element?(view, "#retry-assignment", "Retry clearing assignee")
     refute has_element?(view, "#assign-me, #assign-none")
     assert event_count() == before

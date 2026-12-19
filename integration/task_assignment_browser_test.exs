@@ -38,6 +38,16 @@ defmodule CrmWeb.TaskAssignmentBrowserTest do
     check(context, "clear", 2)
   end
 
+  for choice <- ["self", "clear"] do
+    test "lost recovery reply preserves the original #{choice} assignment", context do
+      check(context, "interrupt-" <> unquote(choice), 2)
+    end
+  end
+
+  test "an unsent assignment waits for explicit retry after navigation", context do
+    check(context, "unsent", 1)
+  end
+
   test "dismissal permits a fresh action and double clicks append once", context do
     check(context, "dismiss", 4)
   end
