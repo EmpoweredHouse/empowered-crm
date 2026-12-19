@@ -31,3 +31,23 @@ benchmark jobs, modify Linear, launch workers or change routing.
    Report the three largest evidenced contributors, a concrete example for each, and
    up to three improvements with success and rollback criteria. Preserve human approval
    and independent checks. Do not claim a quota saving from token volume alone.
+
+## Graphify effectiveness
+
+Use the graphify section for the [live pilot](../dispatch-milestone/commands.md#graphify-pilot).
+Compare on and off as assigned, including non-users, failures, retries and limits.
+Show missingIssues, unassignedRuns and unknownUse separately. Reconcile graph revisions
+with handoffs. Queries, fallbacks and build milliseconds cover measured runs only.
+Show stage and task type/complexity breakdowns, model and effort differences, and
+the number of comparable issues. Flag unmatched strata and small samples as preliminary.
+Compare fresh, cached and output tokens per issue and median observed issue spans.
+observedSavingsPct compares task type and complexity where recorded counters are complete.
+Check coverage, models and effort before citing these descriptive differences.
+For comparable groups with a positive control mean, report percentage saved
+as 100 × (1 − on/off) for each counter. Never treat missing data as zero.
+For tokens per accepted issue divide all arm tokens, including failed attempts, by
+verified accepted issues in that arm. Withhold this metric without complete acceptance
+and usage evidence. Compare first-pass acceptance, regressions and time including
+preparation outside recorded runs. Avoid attributing changes across models to Graphify.
+Recommend retaining, limiting or dropping the tool based on time and quality as well
+as usage. With no assignments, skip the comparison.

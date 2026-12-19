@@ -213,3 +213,58 @@ retrospective. The script reports the observed interval, which can be shorter th
 dispatch to handoff. Missing runs cannot be detected from the ledger alone. Compare
 against the approved list and handoffs. Token volume and quota stops are distinct.
 The goal is lower limit consumption while protecting delivery time and quality.
+
+## Graphify pilot
+
+For the next approved live milestone, freeze the full eligible issue list in the integration
+checkout before the first issue run. Classify from the approved brief before seeing outcomes.
+Use ui, contract, backend, integration or infra and low, medium or high complexity. Replace
+both example IDs and the code. Keep the input with the coordination evidence.
+
+```sh
+scripts/milestone-review B3 assign <<'JSON'
+{"GRO-123":{"taskType":"backend","complexity":"medium"},
+ "GRO-124":{"taskType":"backend","complexity":"medium"}}
+JSON
+```
+
+The same input returns the same assignment. A different list fails. Resume with the
+original input, including before replaying exported rows in a new checkout. The export's
+assignment contains the input plus graphifyAssigned. Strip that flag for assign.
+Late additions remain unassigned. Shared work stays separate. Each issue keeps its arm
+across stages and retries. Deliver once with the approved routing, permissions, factory
+authorization and independent checks. Never start a duplicate trial.
+
+- **Off** uses ordinary search only. Keep graph results out of control briefs.
+- **On** gives the worker the optional query below. Before launching a code-reading
+  worker the lead prepares the graph in that worker checkout at the verified candidate.
+  Keep playtests on ordinary user flows. Never ask a read-only reviewer to build.
+  Use uvx with graphifyy pinned by the wrapper. The first run downloads the tool.
+  Only committed regular Elixir sources from lib and test enter the temporary AST build.
+  Artifacts stay in ignored .plans/graphify by version and HEAD. Never upload the graph.
+  Each new HEAD needs a build. A cache hit reuses the previous file.
+  Review pending edits directly. Always verify EHOS macros, rules and permissions against
+  source and the compiled contracts. The graph can miss consumers.
+
+```sh
+python3 -B scripts/graphify.py build
+python3 -B scripts/graphify.py query Crm.Contracts.Companies
+```
+
+The lead combines build output with the worker's counts in the existing handoff.
+Count query invocations and occasions when the index was unavailable or insufficient
+and ordinary search was needed. Count verification reads separately from fallbacks.
+Do not log query strings. Include this optional object in the record input for on runs.
+
+```json
+{"experiment":{"graphifyRevision":"0123456789abcdef0123456789abcdef01234567",
+ "graphifyBuildMs":1250,"graphifyQueries":2,"graphifyUsed":true,"graphifyFallbacks":1}}
+```
+
+Use the actual candidate SHA. Charge each preparation once to the first consuming run.
+Use zero build time for subsequent consumers or skipped preparation. For a known skipped
+query use false and zero queries. If preparation fails, record the attempted revision,
+elapsed milliseconds and fallback when known. Continue with ordinary search. Omit the
+object if measurements are missing and flag the gap. The ledger attaches assignments
+automatically even when usage is unknown. Off runs omit the object. Preserve the same
+counters on replay. A tool failure never changes assignment or blocks normal delivery.

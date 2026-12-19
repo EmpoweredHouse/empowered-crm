@@ -12,6 +12,7 @@ import tempfile
 
 from contract_gate import require
 import milestone
+import graphify_pilot as pilot
 
 STAGES = {"lead", "plan", "impact", "specify", "validate", "contract_review", "build",
           "review", "red_team", "playtest", "integrate", "pr", "ci"}
@@ -81,7 +82,9 @@ def observe(row, path=T3):
 
 
 def validate(row):
-    require(set(row) == FIELDS, "unexpected or missing observation fields")
+    if "experiment" in row:
+        pilot.validate(row["issue"], row["experiment"])
+    require(set(row) - {"experiment"} == FIELDS, "unexpected or missing observation fields")
     require(re.fullmatch(r"[a-zA-Z0-9_.:%-]{1,1024}", row["runId"]), "invalid run ID")
     require(row["stage"] in STAGES, "unknown stage")
     if row["issue"] is None:
@@ -106,8 +109,13 @@ def validate(row):
 
 def save(directory, row):
     validate(row)
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = directory / (hashlib.sha256(row["runId"].encode()).hexdigest() + ".json")
+    publish(target, row)
+
+
+def publish(target, row):
+    directory = target.parent
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Publish a complete file once, including when two resume attempts overlap.
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         pending = Path(tmp) / "record"
@@ -115,7 +123,7 @@ def save(directory, row):
         try:
             target.hardlink_to(pending)
         except FileExistsError:
-            require(json.loads(target.read_text()) == row, "conflicting run, reconcile with recorded evidence")
+            require(json.loads(target.read_text()) == row, "conflicting run or assignment, reconcile with recorded evidence")
 
 
 def load(directory):
@@ -136,7 +144,7 @@ def summarize(rows):
                 outcomes=dict(Counter(r["outcome"] for r in rows)))
 
 
-def report(rows):
+def report(rows, plan=None):
     require(rows, "no observations, check the milestone code and recover the ledger from evidence")
     for row in rows:
         validate(row)
@@ -152,7 +160,15 @@ def report(rows):
             groups.setdefault(key(row), []).append(row)
         return {k: summarize(v) for k, v in groups.items() if k is not None}
 
-    return dict(start=start, end=end, time=timing, total=summarize(rows),
+    comparison = pilot.compare(rows, summarize)
+    if plan:
+        for issue, config in plan.items():
+            require(set(config) == pilot.CONFIG, "invalid pilot config")
+            pilot.validate(issue, config)
+        for row in rows:
+            require(pilot.attach(dict(row), plan) == row, "missing pilot assignment")
+        comparison["missingIssues"] = sorted(set(plan) - {r["issue"] for r in rows})
+    return dict(graphify=comparison, start=start, end=end, time=timing, total=summarize(rows),
                 issues=group(lambda r: r["issue"]), stages=group(lambda r: r["stage"]),
                 models=group(lambda r: r["model"] + "/" + r["effort"]))
 
@@ -160,25 +176,35 @@ def report(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("code")
-    parser.add_argument("action", nargs="?", choices=["record", "report", "export", "analyze"], default="report")
+    parser.add_argument("action", nargs="?", choices=["assign", "record", "report", "export", "analyze"], default="report")
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Z]+[0-9]+", args.code), "invalid milestone code")
     if args.action == "analyze":
         data = json.load(sys.stdin)
         require(data["milestone"] == args.code, "wrong milestone export")
-        print(json.dumps(report(data["runs"]), sort_keys=True))
+        print(json.dumps(report(data["runs"], data.get("assignment")), sort_keys=True))
         return
     root = Path(milestone.git("rev-parse", "--show-toplevel"))
     directory = root / ".plans" / "milestone-review" / args.code
-    if args.action == "record":
-        row = observe(json.load(sys.stdin))
+    manifest = directory / "pilot" / "assignment.json"
+    plan = json.loads(manifest.read_text()) if manifest.exists() else {}
+    if args.action == "assign":
+        tasks = json.load(sys.stdin)
+        result = pilot.assign(args.code, tasks)
+        if not manifest.exists():
+            require(not any(r["issue"] in tasks for r in load(directory)), "assign before recording")
+        publish(manifest, result)
+    elif args.action == "record":
+        row = observe(pilot.attach(json.load(sys.stdin), plan))
         save(directory, row)
         result = row
     else:
         rows = load(directory)
-        result = report(rows)
+        result = report(rows, plan)
         if args.action == "export":
             result = dict(milestone=args.code, runs=rows)
+            if plan:
+                result["assignment"] = plan
     print(json.dumps(result, sort_keys=True))
 
 

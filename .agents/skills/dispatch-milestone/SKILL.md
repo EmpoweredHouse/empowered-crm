@@ -56,6 +56,10 @@ Use Astra High for architecture and contract design, Medium for implementation a
 fresh independent check. Pause affected work on exhaustion. Opus needs separate explicit
 approval from Karol for that assignment. No automatic fallback.
 
+For the next live milestone freeze the [Graphify pilot](commands.md#graphify-pilot)
+before issue work. Carry the assigned search method into each brief and collect usage
+in the existing handoff. Keep the same arm on resume and retry.
+
 After every finished T3 run, including failed launches with run IDs, retries, interrupted
 checks and quota stops, the lead records [delivery observations](../dispatch-milestone/commands.md#delivery-observations)
 in the integration checkout. Reconcile missed lead turns on resume and before handoff.

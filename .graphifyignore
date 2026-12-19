@@ -1,0 +1,10 @@
+.git/
+.plans/
+_build/
+deps/
+node_modules/
+priv/
+config/
+.env*
+*.pem
+*.key
