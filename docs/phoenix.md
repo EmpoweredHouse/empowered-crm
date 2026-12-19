@@ -579,7 +579,9 @@ button. A refusal reloads the current view, including changes by another member.
 [TaskMove](../lib/crm_web/task_move.ex) binds the signed-in member, surface, task,
 destination, original status event and retry key in an encrypted submission.
 [StatusHistory](../lib/crm/tasks/status_history.ex) verifies readable streams in a
-batch on the read snapshot. Missing or inconsistent evidence hides moves. Creation
+batch on the read snapshot. PostgreSQL checks stream order and returns at most
+two events per task, the current status marker and the last open status.
+Missing or inconsistent evidence hides moves. Creation
 and each status change advance the marker. Editing a deadline or changing links
 leaves it alone. A stale move fails even after a return to the displayed status.
 
@@ -622,11 +624,21 @@ The raw `edit_task` command replaces the editable fields. Omission decodes as
 null. Resend both `due_at` and `due_kind` unchanged on a title edit, including
 fractional seconds and any absent kind. Send both null to clear. Workflow edits
 that omit both fields carry forward the stored pair under the append lock.
+If the task projection is rebuilding or unavailable, the step fails before
+writing. Retry after the projection catches up.
+
+The task form sends title and body through the EHOS form decoder. The page supplies
+the task identity, assignment and deadline as command data. A single deadline input
+sets both the timestamp and its kind. Only the form knows whether the member
+entered a date or midnight as an exact instant.
 Forms accept dates, and the task editor also accepts ISO timestamps with a
 required offset, for example `2026-12-18T14:30:00+01:00`. Exact times display
 in UTC. A blank deadline clears both fields. Retry an unconfirmed submission
 with its original key and fields. Task form tokens expire after one day.
 After expiry, check Tasks for the original before opening a fresh form.
+
+If the task cannot be read after an edit or assignment, the detail page
+returns to the list with the command result. It does not repeat the write.
 
 When a reply is lost, [TaskForm](../lib/crm_web/task_form.ex) compares the retry
 with the original creation or edit event. Another member may have changed the
@@ -919,7 +931,12 @@ optional lowercase UUID in `company_id` before `stages`, for example
 `{"stages":["meeting","proposal"]}`. Stage names are unique and sorted alphabetically.
 Local search and sorting never affect review membership. Only the author replaces
 the filters and sharing together at the expected revision. To stop sharing, save
-the next revision as private.
+the next revision as private. EHOS decodes the sharing checkbox as a boolean.
+The page supplies the canonical definition, view identity and expected revision.
+
+The picker requires both list and resolve access. Without them, the ordinary
+deal table remains usable. If an authorized company filter requires an unavailable
+company projection, the API returns 503 and the picker offers a retry.
 
 Every operation requires its unrestricted grant, both opportunity reads and, for
 a company filter, both company reads. Replacement checks the existing and proposed

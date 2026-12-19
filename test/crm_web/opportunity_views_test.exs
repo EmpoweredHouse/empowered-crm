@@ -66,7 +66,7 @@ defmodule CrmWeb.OpportunityViewsTest do
     key = Ecto.UUID.generate()
 
     input = %{
-      definition: Jason.encode!(%{company_id: company, stages: ["proposal"]}),
+      definition: Crm.OpportunityViews.Definition.encode(["proposal"], company),
       shared: true
     }
 
@@ -121,7 +121,7 @@ defmodule CrmWeb.OpportunityViewsTest do
   test "a company-specific view does not consume a page for a colleague without company reads" do
     a = member("anna")
     company = create(a, "crm.add_company", %{}, "company_id")
-    json = Jason.encode!(%{company_id: company, stages: ["proposal"]})
+    json = Crm.OpportunityViews.Definition.encode(["proposal"], company)
     create(a, @save, %{definition: json, shared: true}, "opportunity_view_id")
 
     ids =
@@ -139,6 +139,36 @@ defmodule CrmWeb.OpportunityViewsTest do
     assert pages == Enum.sort(ids)
     assert rows(query(b, @list, %{page: 3, page_size: 1})) == []
     assert query(b, @list, %{page: 1, page_size: 101}).status == 422
+  end
+
+  test "a company projection outage withholds the list only when company reads are needed" do
+    anna = member("anna")
+    company = create(anna, "crm.add_company", %{}, "company_id")
+    json = Crm.OpportunityViews.Definition.encode(["proposal"], company)
+    id = create(anna, @save, %{definition: json, shared: true}, "opportunity_view_id")
+    key = "crm.companies:read_model:companies"
+
+    Repo.insert!(
+      %EhosContract.SubscriptionRecord{
+        name: key,
+        kind: "read_model",
+        mode: "inline",
+        version: "1",
+        status: "rebuilding"
+      },
+      on_conflict: [set: [status: "rebuilding"]],
+      conflict_target: :name
+    )
+
+    assert json_response(query(anna, @list, @page), 503) == %{"error" => "views_unavailable"}
+    limited = Testing.credential("ben", CrmWeb.LiveCase.without(["crm.find_company"]))
+    assert rows(query(limited, @list, @page)) == []
+
+    Repo.get!(EhosContract.SubscriptionRecord, key)
+    |> Ecto.Changeset.change(status: "running")
+    |> Repo.update!()
+
+    assert [%{"opportunity_view_id" => ^id}] = rows(query(anna, @list, @page))
   end
 
   test "replay never restores erased filters" do

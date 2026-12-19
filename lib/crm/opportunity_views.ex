@@ -75,6 +75,23 @@ defmodule Crm.OpportunityViews do
         ~w(crm.opportunity_views:read_model:opportunity_views crm.opportunities:read_model:opportunities)
       )
 
+  # List queries can only return rows. Check dependencies before dispatch so
+  # callers can distinguish a projection outage from a legitimate empty page.
+  @spec list_ready?(struct()) :: boolean()
+  def list_ready?(actor) do
+    ReadModels.consistent(fn ->
+      ready?() and
+        (not companies?(actor) or ready?(~w(crm.companies:read_model:companies)) or
+           not visible_company_filter?(actor))
+    end)
+  end
+
+  defp visible_company_filter?(actor) do
+    Enum.any?(batches(actor), fn batch ->
+      Enum.any?(batch, fn {_, company} -> is_binary(company) end)
+    end)
+  end
+
   defp active?(actor, %{"company_id" => id}) do
     companies?(actor) and ready?(~w(crm.companies:read_model:companies)) and
       match?(%{deleted_at: nil}, ReadModels.get(Crm.Companies.CompaniesTable.table(), id))
@@ -167,8 +184,9 @@ defmodule Crm.OpportunityViews do
   @spec list(struct(), map()) :: [Row.t()]
   def list(actor, %{page: page, page_size: size}) when page > 0 and size in 1..100 do
     ReadModels.consistent(fn ->
-      if allowed?(actor, "crm.list_opportunity_views") and ready?() do
-        Stream.resource(fn -> "" end, &batch(actor, &1), fn _ -> :ok end)
+      if allowed?(actor, "crm.list_opportunity_views") and list_ready?(actor) do
+        batches(actor)
+        |> Stream.flat_map(&active_views(actor, &1))
         |> Stream.drop((page - 1) * size)
         |> Enum.take(size)
       else
@@ -179,29 +197,32 @@ defmodule Crm.OpportunityViews do
 
   def list(_, _), do: []
 
-  defp batch(actor, last) do
-    case Repo.all(from v in visible(actor), where: v.opportunity_view_id > ^last, limit: 100) do
-      [] ->
-        {:halt, nil}
+  defp batches(actor) do
+    Stream.unfold("", fn last ->
+      case Repo.all(from v in visible(actor), where: v.opportunity_view_id > ^last, limit: 100) do
+        [] -> nil
+        rows -> {decode_batch(rows), List.last(rows).opportunity_view_id}
+      end
+    end)
+  end
 
-      rows ->
-        decrypt = opener(rows)
+  defp active_views(actor, decoded) do
+    ids = for {_, id} <- decoded, is_binary(id), do: id
 
-        decoded =
-          for row <- rows,
-              %{} = v <- [open(row, decrypt)],
-              do: {v, Jason.decode!(v.definition)["company_id"]}
+    active =
+      if ids != [] and companies?(actor),
+        do: Crm.Companies.CompaniesTable.active_ids(ids),
+        else: MapSet.new()
 
-        ids = for {_, id} <- decoded, is_binary(id), do: id
+    for {v, id} <- decoded, is_nil(id) or MapSet.member?(active, id), do: v
+  end
 
-        active =
-          if ids != [] and companies?(actor) and ready?(~w(crm.companies:read_model:companies)),
-            do: Crm.Companies.CompaniesTable.active_ids(ids),
-            else: MapSet.new()
+  defp decode_batch(rows) do
+    decrypt = opener(rows)
 
-        views = for {v, id} <- decoded, is_nil(id) or MapSet.member?(active, id), do: v
-        {views, List.last(rows).opportunity_view_id}
-    end
+    for row <- rows,
+        %{} = view <- [open(row, decrypt)],
+        do: {view, Jason.decode!(view.definition)["company_id"]}
   end
 
   @spec matches?(struct(), String.t(), String.t(), map()) :: boolean()

@@ -30,12 +30,23 @@ defmodule CrmWeb.ContractCall do
   def command(_, _, %{annual_revenue: :invalid_money}, _), do: invalid_money()
 
   def command(as, name, input, key) do
+    send_command(as, name, encode(input), key, [])
+  end
+
+  @doc "Decode form fields through EHOS with server-selected data and the original submission key."
+  @spec form_command(as(), String.t(), map(), map(), String.t()) ::
+          {:ok, EhosContract.Receipt.t()} | {:error, String.t()}
+  def form_command(as, name, params, data, key) do
+    send_command(as, name, params, key, form: true, data: data)
+  end
+
+  defp send_command(as, name, params, key, opts) do
     with {:ok, actor} <- actor(as),
          true <- is_binary(key),
-         params = encode(input),
-         {:ok, receipt} <-
-           EhosContract.call({:command, name}, params, actor: actor, idempotency_key: key),
-         true <- same_target?(receipt, name, params) do
+         options = [actor: actor, idempotency_key: key] ++ opts,
+         {:ok, receipt} <- EhosContract.call({:command, name}, params, options),
+         true <-
+           same_target?(receipt, name, Map.merge(params, encode(Keyword.get(opts, :data, %{})))) do
       {:ok, receipt}
     else
       false -> {:error, "This submission is no longer valid."}

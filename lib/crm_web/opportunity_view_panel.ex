@@ -35,7 +35,8 @@ defmodule CrmWeb.OpportunityViewPanel do
         company_id: a.company
       })
 
-    if a.trash or not OpportunityViews.allowed?(actor, @list) do
+    if a.trash or not OpportunityViews.allowed?(actor, @list) or
+         not OpportunityViews.allowed?(actor, @resolve) do
       {%{status: :hidden}, rows}
     else
       {panel(actor, a, nil, nil), rows}
@@ -59,7 +60,7 @@ defmodule CrmWeb.OpportunityViewPanel do
   defp panel(actor, a, view, snapshot) do
     page = page(a.params["views"])
 
-    with true <- OpportunityViews.ready?(),
+    with true <- OpportunityViews.list_ready?(actor),
          {:ok, views} <- ContractCall.query(actor, @list, %{page: page, page_size: 8}) do
       filters =
         if view,
@@ -92,7 +93,7 @@ defmodule CrmWeb.OpportunityViewPanel do
         shared: view && view.shared,
         page: page,
         editing: false,
-        editable: editable and OpportunityViews.allowed?(actor, @resolve),
+        editable: editable,
         companies: Map.new(companies, &{&1.company_id, &1.name}),
         token: Phoenix.Token.encrypt(CrmWeb.Endpoint, @salt, {actor.subject, target, key})
       }
@@ -228,10 +229,11 @@ defmodule CrmWeb.OpportunityViewPanel do
          true <- editable?(panel, actor, target),
          true <- company_available?(panel, actor, p["company"]),
          json = Definition.encode(stages, p["company"]),
-         {name, input} =
-           command(target, %{"definition" => json, "shared" => p["shared"] == "true"}),
+         {name, data} = command(target, json),
+         params = %{"shared" => p["shared"] || "false"},
+         input = Map.put(ContractCall.encode(data), "shared", params["shared"] == "true"),
          true <- OpportunityViews.access?(actor, name, input),
-         {:ok, receipt} <- ContractCall.command(actor, name, input, key),
+         {:ok, receipt} <- ContractCall.form_command(actor, name, params, data, key),
          true <-
            not receipt.duplicate or
              OpportunityViews.matches?(actor, receipt.command_id, name, input),
@@ -247,10 +249,10 @@ defmodule CrmWeb.OpportunityViewPanel do
     end
   end
 
-  defp command(nil, input), do: {@save, input}
+  defp command(nil, json), do: {@save, %{definition: json}}
 
-  defp command({id, n}, input),
-    do: {@revise, Map.merge(input, %{"opportunity_view_id" => id, "expected_revision" => n})}
+  defp command({id, n}, json),
+    do: {@revise, %{definition: json, opportunity_view_id: id, expected_revision: n}}
 
   defp description(view, companies) do
     f = Jason.decode!(view.definition)
@@ -264,6 +266,7 @@ defmodule CrmWeb.OpportunityViewPanel do
   attr :panel, :map, required: true
   attr :pending, :map, required: true
 
+  @spec saved(map()) :: Phoenix.LiveView.Rendered.t()
   def saved(assigns) do
     ~H"""
     <section

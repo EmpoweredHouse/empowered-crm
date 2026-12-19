@@ -25,7 +25,9 @@ defmodule CrmWeb.TaskForm do
          token when is_binary(token) <- params["submission"],
          {:ok, {^subject, ^id, key}} <- Phoenix.Token.decrypt(socket, @salt, token),
          input = Map.merge(fields, deadline),
-         {:ok, receipt} <- ContractCall.command(actor, name, input, key) do
+         {text, data} = Map.split(input, [:title, :body]),
+         {:ok, receipt} <-
+           ContractCall.form_command(actor, name, ContractCall.encode(text), data, key) do
       if changed?(receipt, input) do
         {:changed, available_id(actor, receipt.identity.task_id)}
       else

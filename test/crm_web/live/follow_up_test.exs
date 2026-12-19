@@ -1,17 +1,16 @@
-Hammox.defmock(CrmWeb.FollowUpEvidenceMock, for: Crm.Tasks.Eligibility.Evidence)
-
 defmodule CrmWeb.FollowUpTest do
   use CrmWeb.LiveCase
 
+  alias Crm.Tasks.Eligibility.EvidenceMock
+
   alias CrmWeb.{
     ContractCall,
-    FollowUpEvidenceMock,
     FollowUpPanel,
     RecordCommandMock,
     RecordSubmission
   }
 
-  @source {"pilot", FollowUpEvidenceMock}
+  @source {"pilot", EvidenceMock}
   @fields %{"title" => "Confirm terms", "assignee" => "me", "due" => "2026-12-25"}
   @named %{@fields | "assignee" => "member-ben"}
 
@@ -274,7 +273,7 @@ defmodule CrmWeb.FollowUpTest do
   end
 
   defp evidence(links, reads) do
-    Hammox.expect(FollowUpEvidenceMock, :fetch, fn "pilot", "member-ben", ^links ->
+    Hammox.expect(EvidenceMock, :fetch, fn "pilot", "member-ben", ^links ->
       %{environment: "pilot", subject: "member-ben", crm: true, reads: reads}
     end)
   end

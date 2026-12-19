@@ -185,6 +185,46 @@ defmodule CrmWeb.TaskStatusTest do
     end
   end
 
+  test "a page reads at most two status events per task despite intervening edits and moves" do
+    token = member("ben")
+    actor = EhosContract.Actor.credential("ben", CrmWeb.LiveCase.member_capabilities())
+
+    expected =
+      for initial <- ["done", "todo", "in_progress"], into: %{} do
+        id = create(token, "crm.create_task", %{status: initial}, "task_id")
+
+        if initial != "done" do
+          for status <- ["done", initial, "done"] do
+            accepted(command(token, @move, %{task_id: id, status: status}))
+          end
+        end
+
+        for n <- 1..12 do
+          accepted(command(token, "crm.edit_task", %{task_id: id, title: "Revised #{n}"}))
+        end
+
+        {id, StatusHistory.verify(%{task_id: id, status: :done}, stream(id))}
+      end
+
+    ref = make_ref()
+    :ok = :telemetry.attach(ref, [:crm, :repo, :query], &__MODULE__.observe/4, {self(), ref})
+    on_exit(fn -> :telemetry.detach(ref) end)
+    assert {:ok, page} = CrmWeb.RecordQueryImpl.read(actor, "crm.page_tasks", %{view: :done})
+    assert Map.new(page.items, &{&1.task_id, &1.move}) == expected
+    assert_received {^ref, count}
+    assert count <= 2 * map_size(expected)
+    refute_received {^ref, _}
+  end
+
+  @spec observe(list(), map(), map(), {pid(), reference()}) :: :ok
+  def observe(_, _, %{query: query, result: {:ok, %{num_rows: n}}}, {pid, ref})
+      when pid == self() do
+    if query =~ ~s("ehos_contract_events"), do: send(pid, {ref, n})
+    :ok
+  end
+
+  def observe(_, _, _, _), do: :ok
+
   defp refuse(token, input, reason) do
     before = stream(input.task_id)
     assert %{"rejected" => ^reason} = json_response(command(token, @move, input), 422)

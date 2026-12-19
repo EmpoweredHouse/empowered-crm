@@ -102,7 +102,7 @@ defmodule CrmWeb.WorkspaceViewAccess do
       conn.method == "POST" ->
         register_before_send(conn, &opportunity_receipt(&1, actor, name, params))
 
-      name == "crm.list_opportunity_views" and not Crm.OpportunityViews.ready?() ->
+      name == "crm.list_opportunity_views" and not Crm.OpportunityViews.list_ready?(actor) ->
         respond(conn, 503, %{error: "views_unavailable"})
 
       name == "crm.list_opportunity_views" and not valid_page?(params) ->

@@ -32,10 +32,10 @@ defmodule Crm.Workflows.Calls do
        when is_binary(id) and not is_map_key(input, "due_at") and
               not is_map_key(input, "due_kind") do
     locked(fn ->
-      row = Crm.ReadModels.get(Crm.Tasks.TasksTable.table(), id) || %{}
-      deadline = plain(Map.take(row, [:due_at, :due_kind]))
-
-      with {:ok, decoded} <- decode(model, declaration.fields, Map.merge(input, deadline)) do
+      with true <- tasks_current?() || {:error, "unavailable"},
+           row = Crm.ReadModels.get(Crm.Tasks.TasksTable.table(), id) || %{},
+           deadline = plain(Map.take(row, [:due_at, :due_kind])),
+           {:ok, decoded} <- decode(model, declaration.fields, Map.merge(input, deadline)) do
         dispatch(contract, model, declaration, decoded, key)
       end
     end)
@@ -44,6 +44,15 @@ defmodule Crm.Workflows.Calls do
   defp execute(contract, model, declaration, input, key) do
     with {:ok, decoded} <- decode(model, declaration.fields, input) do
       locked(fn -> dispatch(contract, model, declaration, decoded, key) end)
+    end
+  end
+
+  # Reset takes the same append lock. During replay even a present row can be stale.
+  defp tasks_current? do
+    case Crm.ReadModels.repo().get(EhosContract.SubscriptionRecord, "crm.tasks:read_model:tasks") do
+      %{mode: "inline", status: "running"} -> true
+      nil -> EhosContract.Config.fetch!(:subscriptions) == :manual
+      _ -> false
     end
   end
 

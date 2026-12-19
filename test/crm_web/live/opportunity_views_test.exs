@@ -286,6 +286,41 @@ defmodule CrmWeb.Live.OpportunityViewsTest do
     assert Crm.Repo.aggregate("opportunity_views", :count) == 1
   end
 
+  test "listing without resolution never offers a link that clears the table", %{conn: conn} do
+    deal = given("crm.create_opportunity", %{stage: "proposal"}, :opportunity_id)
+
+    id =
+      given(
+        "crm.save_opportunity_view",
+        %{definition: ~s|{"stages":["proposal"]}|, shared: true},
+        :opportunity_view_id
+      )
+
+    limited = signed_in(conn, "ben", without(["crm.resolve_opportunity_view"]))
+    {:ok, view, _} = live(limited, "/opportunities")
+    assert has_element?(view, "#opportunity-#{deal}")
+    refute has_element?(view, "#view-picker a[href*='view='], #view-editor, #view-unavailable")
+    {:ok, restored, _} = live(signed_in(conn, "ben"), "/opportunities")
+    assert has_element?(restored, "#view-picker a[href='/opportunities?view=#{id}']")
+  end
+
+  test "company-specific views show retry during a company outage", %{conn: conn} do
+    company = given("crm.add_company", %{name: "Orchid Studio"}, :company_id)
+    json = Crm.OpportunityViews.Definition.encode(["proposal"], company)
+
+    id =
+      given("crm.save_opportunity_view", %{definition: json, shared: true}, :opportunity_view_id)
+
+    key = "crm.companies:read_model:companies"
+    projection("rebuilding", key)
+    {:ok, view, _} = live(signed_in(conn, "ben"), "/opportunities")
+    assert has_element?(view, "#view-unavailable")
+    refute has_element?(view, "#view-picker, #opportunities-empty")
+    projection("running", key)
+    view |> element("#view-unavailable button") |> render_click()
+    assert has_element?(view, "#view-picker a[href='/opportunities?view=#{id}']")
+  end
+
   test "an inaccessible shared filter never renders a misleading empty list", %{conn: conn} do
     id =
       given(
@@ -343,10 +378,10 @@ defmodule CrmWeb.Live.OpportunityViewsTest do
     view
   end
 
-  defp projection(status) do
+  defp projection(status, name \\ "crm.opportunity_views:read_model:opportunity_views") do
     Crm.Repo.insert!(
       %EhosContract.SubscriptionRecord{
-        name: "crm.opportunity_views:read_model:opportunity_views",
+        name: name,
         kind: "read_model",
         mode: "inline",
         version: "1",

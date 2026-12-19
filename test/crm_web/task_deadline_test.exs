@@ -140,6 +140,33 @@ defmodule CrmWeb.TaskDeadlineTest do
     end
   end
 
+  test "a workflow refuses a partial edit until the task deadline is current" do
+    token = member("member-tim")
+    day = %{due_kind: "calendar_day", due_at: "2026-12-18T00:00:00Z"}
+    id = create(token, "crm.create_task", day, "task_id")
+    key = "crm.tasks:read_model:tasks"
+    consumer = EhosContract.Implementations.consumer(key)
+    EhosContract.Subscription.register!(Crm.Repo, [consumer])
+    before = count()
+    edit = %{"task_id" => id, "title" => "Updated"}
+    submission = Ecto.UUID.generate()
+
+    assert [%{status: "stale"}] =
+             EhosContract.Subscription.register!(Crm.Repo, [%{consumer | version: "changed"}])
+
+    assert {:error, "unavailable"} = Calls.command("crm.edit_task", edit, submission)
+    assert :ok = EhosContract.Subscription.rebuild(Crm.Repo, key)
+    assert {:error, "unavailable"} = Calls.command("crm.edit_task", edit, submission)
+    assert count() == before
+    assert %{failing: []} = EhosContract.Testing.drain(only: [key])
+    assert {:ok, %{"task_id" => ^id}} = Calls.command("crm.edit_task", edit, submission)
+    assert count() == before + 1
+    task = row(query(token, "crm.find_task", %{task_id: id}))
+
+    assert {task["title"], task["due_at"], task["due_kind"]} ==
+             {edit["title"], day.due_at, day.due_kind}
+  end
+
   test "all task lists order mixed deadlines by boundary, breaking ties by id" do
     token = member("member-tim")
     company = create(token, "crm.add_company", %{name: "Studio"}, "company_id")

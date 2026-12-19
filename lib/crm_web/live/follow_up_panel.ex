@@ -134,6 +134,7 @@ defmodule CrmWeb.FollowUpPanel do
   attr :name, :string, required: true
   attr :actor, :any, required: true
 
+  @spec panel(map()) :: Phoenix.LiveView.Rendered.t()
   def panel(assigns) do
     ~H"""
     <section id="follow-up" class="mt-4 space-y-3 break-words">

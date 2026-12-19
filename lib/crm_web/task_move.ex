@@ -68,6 +68,7 @@ defmodule CrmWeb.TaskMove do
   attr :actor, :any, required: true
   attr :scope, :any, required: true
 
+  @spec actions(map()) :: Phoenix.LiveView.Rendered.t()
   def actions(assigns) do
     assigns = assign(assigns, move: Map.get(assigns.task, :move), labels: @labels)
 
@@ -116,6 +117,7 @@ defmodule CrmWeb.TaskMove do
     Phoenix.Token.encrypt(Endpoint, @salt, {actor.subject, scope, input, Ecto.UUID.generate()})
   end
 
+  @spec recovery(map()) :: Phoenix.LiveView.Rendered.t()
   def recovery(assigns) do
     ~H"""
     <div

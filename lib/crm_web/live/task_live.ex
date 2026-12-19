@@ -88,7 +88,7 @@ defmodule CrmWeb.TaskLive do
       {:ok, receipt} ->
         message = if receipt.duplicate, do: "Earlier edit confirmed", else: "Task changed"
 
-        {:noreply, socket |> put_flash(:info, message) |> assign(:editing, false) |> load()}
+        socket |> put_flash(:info, message) |> assign(:editing, false) |> reload()
 
       {:error, message} ->
         {:noreply,
@@ -96,13 +96,8 @@ defmodule CrmWeb.TaskLive do
     end
   end
 
-  def handle_event("move_task", params, socket) do
-    updated = socket |> CrmWeb.TaskMove.perform(params) |> load()
-
-    if updated.assigns.task,
-      do: {:noreply, updated},
-      else: {:noreply, push_navigate(updated, to: ~p"/tasks")}
-  end
+  def handle_event("move_task", params, socket),
+    do: socket |> CrmWeb.TaskMove.perform(params) |> reload()
 
   def handle_event("recover_assignment", params, socket) do
     token = params["submission"]
@@ -126,7 +121,7 @@ defmodule CrmWeb.TaskLive do
       |> push_event("assignment-result", %{submission: params["submission"]})
 
     case TaskAssignment.submit(socket, socket.assigns.task_id, params) do
-      {:ok, message} -> {:noreply, socket |> put_flash(:info, message) |> load()}
+      {:ok, message} -> socket |> put_flash(:info, message) |> reload()
       {:error, message} -> {:noreply, put_flash(socket, :error, message)}
     end
   end
@@ -171,9 +166,17 @@ defmodule CrmWeb.TaskLive do
 
   defp command(socket, name, input, done) do
     case ContractCall.command(socket, name, input) do
-      {:ok, _receipt} -> {:noreply, socket |> put_flash(:info, done) |> load()}
-      {:error, message} -> {:noreply, socket |> put_flash(:error, message) |> load()}
+      {:ok, _receipt} -> socket |> put_flash(:info, done) |> reload()
+      {:error, message} -> socket |> put_flash(:error, message) |> reload()
     end
+  end
+
+  defp reload(socket) do
+    updated = load(socket)
+
+    if updated.assigns.task,
+      do: {:noreply, updated},
+      else: {:noreply, push_navigate(updated, to: ~p"/tasks")}
   end
 
   defp reset_assignment(socket) do

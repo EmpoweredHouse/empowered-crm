@@ -36,6 +36,35 @@ defmodule CrmWeb.TasksLiveTest do
     assert has_element?(view, "#linked-person-#{person}")
   end
 
+  test "a failed read after assignment returns to the list without repeating the command", %{
+    conn: conn
+  } do
+    id = given("crm.create_task", %{title: "Call"}, :task_id)
+    {:ok, view, _} = live(signed_in(conn), ~p"/tasks/#{id}")
+    before = event_count()
+    mock_task_refresh(id, {:error, :unavailable})
+
+    view |> element("#assign-me") |> render_click()
+    assert %{"info" => "Assignee changed"} = assert_redirect(view, ~p"/tasks")
+    assert event_count() == before + 1
+    assert find_task(id).assignee_id == "member-tim"
+  end
+
+  test "a missing task after an edit returns to the list without repeating the command", %{
+    conn: conn
+  } do
+    id = given("crm.create_task", %{title: "Call"}, :task_id)
+    {:ok, view, _} = live(signed_in(conn), ~p"/tasks/#{id}")
+    view |> element("#edit-task") |> render_click()
+    before = event_count()
+    mock_task_refresh(id, {:ok, nil})
+
+    view |> form("#task-form", task: %{title: "Updated"}) |> render_submit()
+    assert %{"info" => "Task changed"} = assert_redirect(view, ~p"/tasks")
+    assert event_count() == before + 1
+    assert find_task(id).title == "Updated"
+  end
+
   test "a task added on a person's page is linked to them", %{conn: conn} do
     person = given("crm.add_person", %{name: %{first_name: "Brian"}}, :person_id)
     {:ok, view, _html} = live(signed_in(conn), ~p"/people/#{person}")
@@ -276,6 +305,12 @@ defmodule CrmWeb.TasksLiveTest do
     assert has_element?(retry, "#flash-error", "Your roles")
     refute has_element?(retry, "#task-form-submit")
     assert event_count() == before
+  end
+
+  defp mock_task_refresh(id, result) do
+    Hammox.expect(CrmWeb.RecordQueryMock, :read, fn _, "crm.find_task", %{task_id: ^id} ->
+      result
+    end)
   end
 
   defp event_count, do: Crm.Repo.aggregate("ehos_contract_events", :count)

@@ -1,12 +1,11 @@
-Hammox.defmock(CrmWeb.TaskAssignmentEvidenceMock, for: Crm.Tasks.Eligibility.Evidence)
-
 defmodule CrmWeb.TaskAssignmentTest do
   use CrmWeb.LiveCase
 
-  alias CrmWeb.{ContractCall, TaskAssignment, TaskAssignmentEvidenceMock}
+  alias Crm.Tasks.Eligibility.EvidenceMock
+  alias CrmWeb.{ContractCall, TaskAssignment}
   alias EhosContract.Auth.Session
 
-  @source {"pilot", TaskAssignmentEvidenceMock}
+  @source {"pilot", EvidenceMock}
   @ben "member-ben"
 
   setup %{conn: conn} do
@@ -202,7 +201,7 @@ defmodule CrmWeb.TaskAssignmentTest do
       assert candidates(unreadable, [@ben], []) == :unverifiable
       assert delegate(unreadable, []) == :unverifiable
 
-      Hammox.expect(TaskAssignmentEvidenceMock, :fetch, fn "pilot", @ben, [_] -> :unverifiable end)
+      Hammox.expect(EvidenceMock, :fetch, fn "pilot", @ben, [_] -> :unverifiable end)
 
       assert delegate(context, []) == :unverifiable
       assert event_count() == before
@@ -232,7 +231,7 @@ defmodule CrmWeb.TaskAssignmentTest do
   end
 
   defp evidence(subject, links, reads) do
-    Hammox.expect(TaskAssignmentEvidenceMock, :fetch, fn "pilot", ^subject, ^links ->
+    Hammox.expect(EvidenceMock, :fetch, fn "pilot", ^subject, ^links ->
       %{environment: "pilot", subject: subject, crm: true, reads: reads}
     end)
   end

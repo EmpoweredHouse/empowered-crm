@@ -1,5 +1,3 @@
-Hammox.defmock(Crm.Tasks.Eligibility.EvidenceMock, for: Crm.Tasks.Eligibility.Evidence)
-
 defmodule Crm.Tasks.EligibilityTest do
   use ExUnit.Case, async: true
 

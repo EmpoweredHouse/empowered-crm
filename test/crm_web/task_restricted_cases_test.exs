@@ -1,11 +1,10 @@
-Hammox.defmock(CrmWeb.RestrictedTaskEvidenceMock, for: Crm.Tasks.Eligibility.Evidence)
-
 defmodule CrmWeb.TaskRestrictedCasesTest do
   use CrmWeb.LiveCase
   import Ecto.Query, only: [dynamic: 2]
 
+  alias Crm.Tasks.Eligibility.EvidenceMock
   alias Crm.Tasks.{Deadline, Eligibility, StatusHistory, TaskPage}
-  alias CrmWeb.{ApiCase, ContractCall, RecordQueryMock, RestrictedTaskEvidenceMock}
+  alias CrmWeb.{ApiCase, ContractCall, RecordQueryMock}
   alias EhosContract.{Key, Store}
 
   @friday ~U[2026-12-18 00:00:00Z]
@@ -182,7 +181,7 @@ defmodule CrmWeb.TaskRestrictedCasesTest do
   defp evidence(c, reads, subject \\ "ben") do
     targets = c.targets
 
-    Hammox.stub(RestrictedTaskEvidenceMock, :fetch, fn "pilot", ^subject, ^targets ->
+    Hammox.stub(EvidenceMock, :fetch, fn "pilot", ^subject, ^targets ->
       snapshot(reads, subject, targets)
     end)
   end
@@ -199,7 +198,7 @@ defmodule CrmWeb.TaskRestrictedCasesTest do
 
   defp decision(c, subject, denied) do
     outcome =
-      case Eligibility.check({"pilot", RestrictedTaskEvidenceMock}, subject, c.targets) do
+      case Eligibility.check({"pilot", EvidenceMock}, subject, c.targets) do
         :eligible -> "readable"
         :ineligible -> denied
         :unverifiable -> "unavailable"
@@ -287,7 +286,7 @@ defmodule CrmWeb.TaskRestrictedCasesTest do
   defp restore(view, c, action) do
     targets = c.targets
 
-    Hammox.expect(RestrictedTaskEvidenceMock, :fetch, fn "pilot", "ben", ^targets ->
+    Hammox.expect(EvidenceMock, :fetch, fn "pilot", "ben", ^targets ->
       snapshot([true, true, true], "ben", targets)
     end)
 
