@@ -15,14 +15,26 @@ defmodule CrmWeb.TaskAssignment do
     Phoenix.Token.encrypt(Endpoint, @salt, {actor.subject, id, choice, Ecto.UUID.generate()})
   end
 
+  @doc "Recover the original choice without issuing an assignment."
+  @spec recover(EhosContract.Actor.t(), String.t(), term()) :: map() | nil
+  def recover(%{subject: subject}, id, token) when is_binary(token) and token != "" do
+    case Phoenix.Token.decrypt(Endpoint, @salt, token, max_age: 86_400) do
+      {:ok, {^subject, ^id, choice, key}} when choice in ["me", "nobody"] ->
+        %{choice: choice, key: key}
+
+      _ ->
+        nil
+    end
+  end
+
+  def recover(_, _, _), do: nil
+
   @spec submit(ContractCall.as(), String.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def submit(as, id, %{"to" => choice, "submission" => token})
       when choice in ["me", "nobody"] and is_binary(token) do
     with {:ok, actor} <- ContractCall.actor(as),
-         subject = actor.subject,
-         {:ok, {^subject, ^id, ^choice, key}} <-
-           Phoenix.Token.decrypt(Endpoint, @salt, token, max_age: 86_400) do
-      input = %{task_id: id, assignee_id: assignee(choice, subject)}
+         %{choice: ^choice, key: key} <- recover(actor, id, token) do
+      input = %{task_id: id, assignee_id: assignee(choice, actor.subject)}
       assign_task(actor, input, key)
     else
       {:error, reason} when reason in [:signed_out, :ehos_unavailable, :renewal_busy] ->

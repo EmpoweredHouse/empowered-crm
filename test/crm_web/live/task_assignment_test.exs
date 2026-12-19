@@ -59,6 +59,34 @@ defmodule CrmWeb.TaskAssignmentTest do
     assert event_count() == before + 2
   end
 
+  test "recovery is read-only and accepts only this member's choice on this task", context do
+    {:ok, view, _} = live(context.member, context.path)
+    {:ok, colleague, _} = live(signed_in(context.conn, @ben), context.path)
+    other = given("crm.create_task", %{title: "Other", assignee_id: @ben}, :task_id)
+    {:ok, different, _} = live(context.member, ~p"/tasks/#{other}")
+    before = event_count()
+
+    for invalid <- [
+          "",
+          "invalid",
+          submission(colleague, "#assign-me"),
+          submission(different, "#assign-me")
+        ] do
+      render_change(view, "recover_assignment", %{submission: invalid})
+      refute has_element?(view, "#retry-assignment")
+    end
+
+    token = submission(view, "#assign-none")
+    render_change(view, "recover_assignment", %{submission: token})
+    assert has_element?(view, "#retry-assignment", "Retry clearing assignee")
+    refute has_element?(view, "#assign-me, #assign-none")
+    assert event_count() == before
+
+    view |> element("#retry-assignment") |> render_click()
+    assert has_element?(view, "#task-assignee", "Nobody")
+    assert event_count() == before + 1
+  end
+
   test "a missing grant, another member, another task or an ended session cannot reuse a button",
        context do
     {:ok, view, _} = live(context.member, context.path)

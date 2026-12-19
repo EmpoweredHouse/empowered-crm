@@ -21,6 +21,7 @@ defmodule CrmWeb.TaskLive do
       task ->
         {:ok,
          socket
+         |> reset_assignment()
          |> assign(:page_title, Records.name(task.title, "Task"))
          |> LinkTargets.assign_targets()
          |> CrmWeb.Live.Files.mount(:task_id, id)}
@@ -102,8 +103,22 @@ defmodule CrmWeb.TaskLive do
       else: {:noreply, push_navigate(updated, to: ~p"/tasks")}
   end
 
+  def handle_event("recover_assignment", params, socket) do
+    token = params["submission"]
+
+    case TaskAssignment.recover(socket.assigns.actor, socket.assigns.task_id, token) do
+      nil ->
+        {:noreply, socket}
+
+      %{choice: choice} ->
+        {:noreply, assign(socket, :pending_assignment, %{choice: choice, token: token})}
+    end
+  end
+
+  def handle_event("dismiss_assignment", _, socket), do: {:noreply, reset_assignment(socket)}
+
   def handle_event("assign", params, socket) do
-    socket = clear_flash(socket)
+    socket = socket |> clear_flash() |> reset_assignment()
 
     case TaskAssignment.submit(socket, socket.assigns.task_id, params) do
       {:ok, message} -> {:noreply, socket |> put_flash(:info, message) |> load()}
@@ -154,6 +169,18 @@ defmodule CrmWeb.TaskLive do
       {:ok, _receipt} -> {:noreply, socket |> put_flash(:info, done) |> load()}
       {:error, message} -> {:noreply, socket |> put_flash(:error, message) |> load()}
     end
+  end
+
+  # Replace the recovery input and both action keys together on acknowledgement.
+  defp reset_assignment(socket) do
+    %{actor: actor, task_id: id} = socket.assigns
+
+    assign(socket,
+      pending_assignment: nil,
+      assignment_id: Ecto.UUID.generate(),
+      assign_me: TaskAssignment.token(actor, id, "me"),
+      assign_none: TaskAssignment.token(actor, id, "nobody")
+    )
   end
 
   defp edit_form(socket, task),
@@ -238,33 +265,82 @@ defmodule CrmWeb.TaskLive do
               <span id="task-assignee" class="eh-record text-fg-secondary">
                 {@task.assignee_id || "Nobody"}
               </span>
-              <span
+              <form
                 :if={!@deleted && ContractCall.can?(@actor, "crm.assign_task")}
+                id="task-assignment"
+                phx-hook=".Assignment"
+                phx-change="recover_assignment"
                 class="mt-1 flex flex-wrap gap-1"
               >
-                <button
-                  :if={@task.assignee_id != @actor.subject}
-                  id="assign-me"
-                  type="button"
-                  phx-click="assign"
-                  phx-value-to="me"
-                  phx-value-submission={TaskAssignment.token(@actor, @task_id, "me")}
-                  class="btn btn-ghost btn-xs"
-                >
-                  Give it to me
-                </button>
-                <button
-                  :if={@task.assignee_id}
-                  id="assign-none"
-                  type="button"
-                  phx-click="assign"
-                  phx-value-to="nobody"
-                  phx-value-submission={TaskAssignment.token(@actor, @task_id, "nobody")}
-                  class="btn btn-ghost btn-xs"
-                >
-                  Take it back
-                </button>
-              </span>
+                <input
+                  type="hidden"
+                  name="submission"
+                  id={"assignment-#{@assignment_id}"}
+                  value={@pending_assignment && @pending_assignment.token}
+                />
+                <%= if @pending_assignment do %>
+                  <span role="status">No reply received. Retry may change the current assignee.</span>
+                  <button
+                    type="button"
+                    id="retry-assignment"
+                    class="btn btn-ghost btn-xs"
+                    phx-click="assign"
+                    phx-value-to={@pending_assignment.choice}
+                    phx-value-submission={@pending_assignment.token}
+                  >
+                    {if @pending_assignment.choice == "me",
+                      do: "Retry assigning to me",
+                      else: "Retry clearing assignee"}
+                  </button>
+                  <button
+                    type="button"
+                    id="dismiss-assignment"
+                    class="btn btn-ghost btn-xs"
+                    phx-click="dismiss_assignment"
+                  >Dismiss</button>
+                <% else %>
+                  <button
+                    :if={@task.assignee_id != @actor.subject}
+                    id="assign-me"
+                    type="button"
+                    phx-click="assign"
+                    phx-value-to="me"
+                    phx-value-submission={@assign_me}
+                    class="btn btn-ghost btn-xs"
+                  >
+                    Give it to me
+                  </button>
+                  <button
+                    :if={@task.assignee_id}
+                    id="assign-none"
+                    type="button"
+                    phx-click="assign"
+                    phx-value-to="nobody"
+                    phx-value-submission={@assign_none}
+                    class="btn btn-ghost btn-xs"
+                  >
+                    Take it back
+                  </button>
+                <% end %>
+              </form>
+              <script :type={Phoenix.LiveView.ColocatedHook} name=".Assignment">
+                export default {
+                  mounted() {
+                    this.el.addEventListener("click", event => {
+                      const button = event.target.closest("button")
+                      if (!button) return
+                      const input = this.el.elements.submission
+                      if (input.dataset.busy || event.detail > 1) {
+                        event.stopPropagation()
+                        return
+                      }
+                      const token = button.getAttribute("phx-value-submission")
+                      if (token) input.value = token
+                      input.dataset.busy = "true"
+                    })
+                  }
+                }
+              </script>
             </:field>
           </.fields>
           <LinkTargets.linked
