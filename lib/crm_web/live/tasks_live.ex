@@ -69,6 +69,10 @@ defmodule CrmWeb.TasksLive do
     {:noreply,
      socket
      |> assign(
+       preview_id:
+         if(!trash && is_binary(params["preview"]) && params["preview"] != "",
+           do: params["preview"]
+         ),
        board: safe["layout"] == "board" and not trash,
        current: safe,
        trash: trash,
@@ -99,18 +103,21 @@ defmodule CrmWeb.TasksLive do
   defp load(%{assigns: %{query: nil}} = socket), do: display(socket, nil)
 
   defp load(socket) do
-    with {:ok, actor} <- ContractCall.actor(socket),
-         {:ok, page} <-
-           CrmWeb.RecordQuery.current().read(actor, "crm.page_tasks", socket.assigns.query) do
-      display(socket, page)
-    else
-      _ -> display(socket, nil)
+    case ContractCall.actor(socket) do
+      {:ok, actor} ->
+        {page, preview} =
+          CrmWeb.TaskPreview.load(actor, socket.assigns.query, socket.assigns.preview_id)
+
+        display(socket, page, preview)
+
+      _ ->
+        display(socket, nil)
     end
   end
 
-  defp display(socket, page) do
+  defp display(socket, page, preview \\ nil) do
     socket
-    |> assign(result: page, count: page && page.total)
+    |> assign(result: page, count: page && page.total, preview: preview)
     |> stream(:tasks, if(page, do: page.items, else: []), reset: true)
   end
 
@@ -138,12 +145,7 @@ defmodule CrmWeb.TasksLive do
   end
 
   def handle_event("add", %{"task" => params}, socket) do
-    input = %{
-      title: Records.blank(params["title"]),
-      assignee_id: socket.assigns.actor.subject
-    }
-
-    case TaskForm.submit(socket, params, input, nil) do
+    case submit(socket, params, Map.get(params, "assignee", "me")) do
       {:changed, id} ->
         {:noreply, socket |> assign(adding: false, recovery: id || :unavailable) |> load()}
 
@@ -179,9 +181,29 @@ defmodule CrmWeb.TasksLive do
     end
   end
 
+  defp submit(socket, params, choice) when choice in ["me", "unassigned"] do
+    TaskForm.submit(
+      socket,
+      params,
+      %{
+        title: Records.blank(params["title"]),
+        assignee_id: if(choice == "me", do: socket.assigns.actor.subject)
+      },
+      nil
+    )
+  end
+
+  defp submit(_, _, _), do: {:error, "Choose Me or Unassigned."}
+
   defp blank_form(socket),
     do:
-      to_form(%{"title" => "", "due" => "", "submission" => TaskForm.token(socket, nil)},
+      to_form(
+        %{
+          "title" => "",
+          "assignee" => "me",
+          "due" => "",
+          "submission" => TaskForm.token(socket, nil)
+        },
         as: :task
       )
 
@@ -284,6 +306,12 @@ defmodule CrmWeb.TasksLive do
             <input type="hidden" name="task[submission]" value={@form[:submission].value} />
             <.input field={@form[:title]} label="Task" />
           </div>
+          <.input
+            field={@form[:assignee]}
+            type="select"
+            label="Assignee"
+            options={[{"Me", "me"}, {"Unassigned", "unassigned"}]}
+          />
           <.input field={@form[:due]} type="date" label="Due" />
           <div class="flex gap-2 pb-3">
             <.button id="task-form-submit" variant="primary">Create</.button>
@@ -292,121 +320,225 @@ defmodule CrmWeb.TasksLive do
         </.form>
       </.form_panel>
 
-      <nav aria-label="Task views" class="mb-3 flex flex-wrap gap-1">
-        <.link
-          :for={{key, label, count} <- @tabs}
-          id={"tasks-#{key}"}
-          patch={tab(@params, key)}
-          aria-current={if !@trash and key == @view, do: "page"}
-          class="btn btn-sm btn-ghost aria-[current=page]:bg-surface-3"
-        >
-          {label} {if @result, do: Map.fetch!(@result, count)}
-        </.link>
-      </nav>
-      <div :if={!@result} id="tasks-error" role="alert" class="flex flex-wrap items-center gap-3">
-        {if @query,
-          do: "Tasks and counts are unavailable. Check your access and try again.",
-          else: "Check the filters, search (up to 128 bytes), page (1–1000) and page size (1–100)."}
-        <.button phx-click="retry" id="tasks-retry">Retry</.button>
-        <.link patch={~p"/tasks"} class="underline">Reset filters</.link>
-      </div>
       <div
-        :if={@result}
-        id="tasks-summary"
-        class="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-fg-secondary"
+        id="task-workspace"
+        phx-hook=".PreviewFocus"
+        data-selected={if @preview, do: @preview.task.task_id, else: @preview_id && "unavailable"}
+        class="flex flex-col-reverse items-stretch gap-3 max-md:[&>aside]:flex-none md:flex-row md:items-start"
       >
-        <span :for={{group, label} <- @groups}>{label} {Map.fetch!(@result, :"due_#{group}_count")}</span>
-        <span :if={@result.restricted_count > 0}>Restricted {@result.restricted_count}</span>
-      </div>
-      <.empty :if={@count == 0} id="tasks-empty">
-        {if(@trash, do: "The trash is empty.", else: "No tasks match.")}
-      </.empty>
+        <div class="min-w-0 flex-1">
+          <nav aria-label="Task views" class="mb-3 flex flex-wrap gap-1">
+            <.link
+              :for={{key, label, count} <- @tabs}
+              id={"tasks-#{key}"}
+              patch={tab(@params, key)}
+              aria-current={if !@trash and key == @view, do: "page"}
+              class="btn btn-sm btn-ghost aria-[current=page]:bg-surface-3"
+            >
+              {label} {if @result, do: Map.fetch!(@result, count)}
+            </.link>
+          </nav>
+          <div :if={!@result} id="tasks-error" role="alert" class="flex flex-wrap items-center gap-3">
+            {if @query,
+              do: "Tasks and counts are unavailable. Check your access and try again.",
+              else:
+                "Check the filters, search (up to 128 bytes), page (1–1000) and page size (1–100)."}
+            <.button phx-click="retry" id="tasks-retry">Retry</.button>
+            <.link patch={~p"/tasks"} class="underline">Reset filters</.link>
+          </div>
+          <div
+            :if={@result}
+            id="tasks-summary"
+            class="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-fg-secondary"
+          >
+            <span :for={{group, label} <- @groups}>{label} {Map.fetch!(@result, :"due_#{group}_count")}</span>
+            <span :if={@result.restricted_count > 0}>Restricted {@result.restricted_count}</span>
+          </div>
+          <.empty :if={@count == 0} id="tasks-empty">
+            {if(@trash, do: "The trash is empty.", else: "No tasks match.")}
+          </.empty>
 
-      <CrmWeb.TaskMove.recovery :if={!@trash && @result} />
-      <.board :if={@result && @board} page={@result} actor={@actor} groups={@groups} />
-      <.table
-        :if={@result && !@board && @result.items != []}
-        id="tasks"
-        container_class="-mx-4 first:-mt-4 border-b border-line-faint md:-mx-6 md:first:-mt-6 [&_td]:h-11"
-        rows={@streams.tasks}
-        sorting={%{sort: @sort, dir: @dir, path: ~p"/tasks", params: @params}}
-        row_click={fn {_id, t} -> JS.navigate(~p"/tasks/#{t.task_id}") end}
-      >
-        <:col :let={{_id, task}} label="Task" sort="title">
-          <span class={[
-            "font-medium",
-            task.status == :done && "text-fg-tertiary line-through"
-          ]}>
-            <.link navigate={~p"/tasks/#{task.task_id}"}>{Records.name(task.title, "Untitled task")}</.link>
-          </span>
-        </:col>
-        <:col :let={{_id, task}} label="Status" sort="status">
-          <.chip>{Labels.status(task.status)}</.chip>
-        </:col>
-        <:col :let={{_id, task}} label="Due" sort="due">
-          <span
-            class="block w-36 whitespace-normal break-words py-2 text-xs tabular-nums md:w-auto"
-            data-deadline={task.due_group}
+          <CrmWeb.TaskMove.recovery :if={!@trash && @result} />
+          <.board
+            :if={@result && @board}
+            page={@result}
+            current={@current}
+            actor={@actor}
+            groups={@groups}
+          />
+          <.table
+            :if={@result && !@board && @result.items != []}
+            id="tasks"
+            container_class="-mx-4 first:-mt-4 border-b border-line-faint md:-mx-6 md:first:-mt-6 [&_td]:h-11"
+            rows={@streams.tasks}
+            sorting={%{sort: @sort, dir: @dir, path: ~p"/tasks", params: @params}}
+            row_click={
+              fn {_id, t} ->
+                if(@trash,
+                  do: JS.navigate(~p"/tasks/#{t.task_id}"),
+                  else: JS.patch(path(Map.put(@current, "preview", t.task_id)))
+                )
+              end
+            }
           >
-            {Keyword.fetch!(@groups, task.due_group)} {TaskForm.label(task)}
-          </span>
-        </:col>
-        <:col :let={{_id, task}} label="Assignee" sort="assignee">
-          <.member id={task.assignee_id} />
-        </:col>
-        <:action :let={{_id, task}}>
-          <CrmWeb.TaskMove.actions :if={!@trash} task={task} actor={@actor} scope={:page} />
-          <.button
-            :if={@trash && ContractCall.can?(@actor, "crm.restore_task")}
-            id={"restore-#{task.task_id}"}
-            phx-click="restore"
-            phx-value-id={task.task_id}
-            class="btn btn-sm"
-          >
-            Restore
-          </.button>
-          <.button
-            :if={@trash && ContractCall.can?(@actor, "crm.destroy_task")}
-            id={"destroy-#{task.task_id}"}
-            phx-click="destroy"
-            phx-value-id={task.task_id}
-            data-confirm="Delete this for good? It cannot be restored."
-            class="btn btn-sm btn-error btn-soft"
-          >
-            Delete for good
-          </.button>
-        </:action>
-      </.table>
-      <section :if={@result && @result.restricted_items != []} id="restricted-tasks" class="my-4">
-        <h2 class="font-medium">Restricted assignments</h2>
-        <p :for={item <- @result.restricted_items} class="border-b border-line-faint py-3">
-          Restricted task · {if item.due_at, do: TaskForm.label(item), else: "No due date"}
-        </p>
-      </section>
-      <div :if={@result} class="my-4">
-        <p :if={@count > 0 && @result.items == [] && @result.restricted_items == []}>
-          No tasks on this page.
-        </p>
-        <p :if={@count > 1000 * @result.page_size} role="status">
-          Only the first 1,000 pages are available. Choose a larger page size or narrow your filters.
-        </p>
-        <nav aria-label="Task pages" class="flex flex-wrap items-center gap-3 text-sm">
-          <.link :if={@result.page > 1} id="tasks-first" class="underline" patch={path(@params)}>First</.link>
-          <.link
-            :if={@result.page > 1}
-            id="tasks-previous"
-            class="btn btn-sm"
-            patch={path(Map.put(@params, "page", @result.page - 1))}
-          >Previous</.link>
-          Page {@result.page} · {@count} total
-          <.link
-            :if={@result.page < 1000 && @count > @result.page * @result.page_size}
-            id="tasks-next"
-            class="btn btn-sm"
-            patch={path(Map.put(@params, "page", @result.page + 1))}
-          >Next</.link>
-        </nav>
+            <:col :let={{_id, task}} label="Task" sort="title">
+              <span class={[
+                "font-medium",
+                task.status == :done && "text-fg-tertiary line-through"
+              ]}>
+                <.link :if={@trash} navigate={~p"/tasks/#{task.task_id}"}>{Records.name(
+                  task.title,
+                  "Untitled task"
+                )}</.link>
+                <.link
+                  :if={!@trash}
+                  id={"open-task-#{task.task_id}"}
+                  patch={path(Map.put(@current, "preview", task.task_id))}
+                >{Records.name(task.title, "Untitled task")}</.link>
+              </span>
+            </:col>
+            <:col :let={{_id, task}} label="Status" sort="status">
+              <.chip>{Labels.status(task.status)}</.chip>
+            </:col>
+            <:col :let={{_id, task}} label="Due" sort="due">
+              <span
+                class="block w-36 whitespace-normal break-words py-2 text-xs tabular-nums md:w-auto"
+                data-deadline={task.due_group}
+              >
+                {Keyword.fetch!(@groups, task.due_group)} {TaskForm.label(task)}
+              </span>
+            </:col>
+            <:col :let={{_id, task}} label="Assignee" sort="assignee">
+              <.member id={task.assignee_id} />
+            </:col>
+            <:action :let={{_id, task}}>
+              <CrmWeb.TaskMove.actions :if={!@trash} task={task} actor={@actor} scope={:page} />
+              <.button
+                :if={@trash && ContractCall.can?(@actor, "crm.restore_task")}
+                id={"restore-#{task.task_id}"}
+                phx-click="restore"
+                phx-value-id={task.task_id}
+                class="btn btn-sm"
+              >
+                Restore
+              </.button>
+              <.button
+                :if={@trash && ContractCall.can?(@actor, "crm.destroy_task")}
+                id={"destroy-#{task.task_id}"}
+                phx-click="destroy"
+                phx-value-id={task.task_id}
+                data-confirm="Delete this for good? It cannot be restored."
+                class="btn btn-sm btn-error btn-soft"
+              >
+                Delete for good
+              </.button>
+            </:action>
+          </.table>
+          <section :if={@result && @result.restricted_items != []} id="restricted-tasks" class="my-4">
+            <h2 class="font-medium">Restricted assignments</h2>
+            <p :for={item <- @result.restricted_items} class="border-b border-line-faint py-3">
+              Restricted task · {if item.due_at, do: TaskForm.label(item), else: "No due date"}
+            </p>
+          </section>
+          <div :if={@result} class="my-4">
+            <p :if={@count > 0 && @result.items == [] && @result.restricted_items == []}>
+              No tasks on this page.
+            </p>
+            <p :if={@count > 1000 * @result.page_size} role="status">
+              Only the first 1,000 pages are available. Choose a larger page size or narrow your filters.
+            </p>
+            <nav aria-label="Task pages" class="flex flex-wrap items-center gap-3 text-sm">
+              <.link :if={@result.page > 1} id="tasks-first" class="underline" patch={path(@params)}>First</.link>
+              <.link
+                :if={@result.page > 1}
+                id="tasks-previous"
+                class="btn btn-sm"
+                patch={path(Map.put(@params, "page", @result.page - 1))}
+              >Previous</.link>
+              Page {@result.page} · {@count} total
+              <.link
+                :if={@result.page < 1000 && @count > @result.page * @result.page_size}
+                id="tasks-next"
+                class="btn btn-sm"
+                patch={path(Map.put(@params, "page", @result.page + 1))}
+              >Next</.link>
+            </nav>
+          </div>
+        </div>
+        <.preview
+          :if={@preview}
+          id="task-preview"
+          label="Task preview"
+          name={Records.name(@preview.task.title, "Untitled task")}
+          open={~p"/tasks/#{@preview.task.task_id}"}
+          close={path(@current)}
+        >
+          <:field label="Status">{Labels.status(@preview.task.status)}</:field>
+          <:field label="Assignee">
+            <.member id={@preview.task.assignee_id} />
+            {if !@preview.task.assignee_id, do: "Unassigned"}
+          </:field>
+          <:field label="Due">
+            {Keyword.fetch!(@groups, @preview.task.due_group)} {TaskForm.label(@preview.task)}
+          </:field>
+          <:section label="Related records">
+            <p :if={@preview.targets == []}>No linked records.</p>
+            <.link
+              :for={{url, name} <- @preview.targets}
+              navigate={url}
+              class="wrap-anywhere underline"
+            >{name}</.link>
+            <p :if={nil in @preview.targets}>Some linked records are unavailable.</p>
+          </:section>
+          <:section label="Note">
+            <p class="whitespace-pre-wrap wrap-anywhere">
+              {Records.get(@preview.task.body, :markdown) || "No details yet."}
+            </p>
+          </:section>
+          <:section label="Timeline">
+            <CrmWeb.Live.RecordTabs.activities
+              :if={is_list(@preview.history)}
+              rows={@preview.history}
+              links={false}
+            />
+            <p :if={!@preview.history}>History unavailable.</p>
+          </:section>
+        </.preview>
+        <div
+          :if={@preview_id && !@preview}
+          id="task-preview-error"
+          role="alert"
+          class="flex items-center gap-2 p-3"
+        >
+          Task preview unavailable.
+          <.link id="preview-close" patch={path(@current)} class="underline">Close</.link>
+        </div>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".PreviewFocus">
+        export default {
+          mounted() {
+            this.links = () => [...this.el.querySelectorAll("a[id^='open-task-']")]
+            this.sync = () => {
+              const selected = this.el.dataset.selected
+              if (selected && selected !== this.selected) {
+                this.el.querySelector("#preview-close")?.focus()
+                if (selected !== "unavailable") {
+                  this.position = this.links().findIndex(a => a.id === "open-task-" + selected)
+                }
+              } else if (!selected && this.selected && !document.activeElement.closest("#tasks-toolbar")) {
+                const links = this.links()
+                const opener = links.find(a => a.id === "open-task-" + this.selected)
+                const next = links[Math.min(this.position, links.length - 1)]
+                const target = opener || next || document.querySelector("#tasks-toolbar input")
+                target?.focus()
+              }
+              this.selected = selected
+            }
+            this.sync()
+          },
+          updated() { this.sync() }
+        }
+      </script>
     </Layouts.crm>
     """
   end
@@ -461,7 +593,8 @@ defmodule CrmWeb.TasksLive do
         >
           <div class="flex items-start gap-2">
             <.link
-              navigate={~p"/tasks/#{task.task_id}"}
+              id={"open-task-#{task.task_id}"}
+              patch={path(Map.put(@current, "preview", task.task_id))}
               draggable="false"
               class={[
                 "min-w-0 flex-1 text-sm font-medium wrap-anywhere hover:underline",
