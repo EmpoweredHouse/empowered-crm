@@ -50,3 +50,14 @@ Follow the guide's Review & Impact Log after every round, including failures and
 reviews. Challenge assumptions, use a separate red team for broad impact and append the
 verified `impact` entry to the milestone document before advancing. Generate and check
 the standalone HTML report with `impact --html` for every round. Link it at handoff.
+
+For the next live milestone use the [routing table](../../../docs/milestone-dispatch.md#route-work-by-task).
+Use Astra High for architecture and contract design, Medium for implementation and each
+fresh independent check. Pause affected work on exhaustion. Opus needs separate explicit
+approval from Karol for that assignment. No automatic fallback.
+
+After every finished T3 run, including failed launches with run IDs, retries, interrupted
+checks and quota stops, the lead records [delivery observations](../dispatch-milestone/commands.md#delivery-observations)
+in the integration checkout. Reconcile missed lead turns on resume and before handoff.
+Include sanitized rows in existing evidence and the export at handoff. Preserve gaps
+without blocking delivery. Offer `$milestone-review CODE` after integrated checks and PR feedback.
