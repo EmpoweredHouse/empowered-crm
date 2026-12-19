@@ -20,6 +20,7 @@ defmodule CrmWeb.TaskPreviewBrowserTest do
       )
 
     given("crm.create_task", %{title: "Review alternative"})
+    given("crm.create_task", %{title: "Additional task"})
     assert %{failing: []} = EhosContract.Testing.drain()
     cookie = get(signed_in(conn), "/tasks").resp_cookies["_crm_key"].value
 
@@ -32,7 +33,7 @@ defmodule CrmWeb.TaskPreviewBrowserTest do
     assert code == 0, output
     actor = EhosContract.Actor.credential("member-tim", member_capabilities())
     tasks = CrmWeb.ContractCall.rows(actor, "crm.list_tasks")
-    assert length(tasks) == 4
+    assert length(tasks) == 5
 
     for width <- [390, 1280] do
       title = "Quick #{width}"

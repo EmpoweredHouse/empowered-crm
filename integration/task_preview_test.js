@@ -3,6 +3,8 @@ const assert = require("node:assert/strict")
 const [port, id] = process.argv.slice(2)
 const base = "http://localhost:" + port
 
+const lostFocus = []
+
 async function check(browser, width) {
   const page = await browser.newPage({viewport: {width, height: 844}})
   page.setDefaultTimeout(8000)
@@ -47,6 +49,17 @@ async function check(browser, width) {
     await focused(opener)
     assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), Object.fromEntries(params))
   }
+  for (const control of ["#sort-title", "#tasks-next", "#tasks-unassigned", "#tasks-toolbar-search input"]) {
+    await page.goto(base + "/tasks?page_size=1&preview=" + id)
+    await focused(".phx-connected #preview-close")
+    if (control.endsWith("input")) await at(control).fill("Review")
+    else await at(control).press("Enter")
+    await at("#task-preview").waitFor({state: "detached"})
+    assert.ok(!new URL(page.url()).searchParams.has("preview"))
+    if (!await at(control).evaluate(el => el === document.activeElement)) {
+      lostFocus.push(width + " " + control)
+    }
+  }
   await page.goto(base + "/tasks?q=absent&preview=" + id)
   await focused(".phx-connected #preview-close")
   await at("#preview-close").click()
@@ -84,6 +97,7 @@ async function check(browser, width) {
 chromium.launch().then(async browser => {
   try {
     for (const width of [1280, 390]) await check(browser, width)
+    assert.deepEqual(lostFocus, [])
   } finally {
     await browser.close()
   }

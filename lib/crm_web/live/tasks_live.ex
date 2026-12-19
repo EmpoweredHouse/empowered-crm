@@ -140,11 +140,52 @@ defmodule CrmWeb.TasksLive do
       {:noreply,
        assign(socket, adding: !socket.assigns.adding, recovery: nil, form: blank_form(socket))}
 
-  def handle_event("draft", %{"task" => params}, socket) do
+  def handle_event(event, %{"task" => params}, socket)
+      when event in ["draft", "add"] and is_map(params) do
+    fields = Map.take(params, ~w(title assignee due submission))
+    text = Map.filter(fields, fn {_, value} -> is_binary(value) end)
+
+    if text == fields do
+      quick_entry(event, fields, socket)
+    else
+      invalid_entry(socket, text)
+    end
+  end
+
+  def handle_event(event, _, socket) when event in ["draft", "add"],
+    do: invalid_entry(socket, %{})
+
+  def handle_event("move_task", params, socket),
+    do: {:noreply, socket |> CrmWeb.TaskMove.perform(params) |> load()}
+
+  def handle_event("restore", %{"id" => id}, socket) do
+    case ContractCall.command(socket, "crm.restore_task", %{task_id: id}) do
+      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Task restored") |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  def handle_event("destroy", %{"id" => id}, socket) do
+    case ContractCall.command(socket, "crm.destroy_task", %{task_id: id}) do
+      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Task deleted for good") |> load()}
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  defp invalid_entry(socket, text) do
+    draft = Map.merge(socket.assigns.form.params, text)
+
+    {:noreply,
+     socket
+     |> assign(adding: true, form: to_form(draft, as: :task))
+     |> put_flash(:error, "Check the task fields and try again.")}
+  end
+
+  defp quick_entry("draft", params, socket) do
     {:noreply, assign(socket, adding: true, form: to_form(params, as: :task))}
   end
 
-  def handle_event("add", %{"task" => params}, socket) do
+  defp quick_entry("add", params, socket) do
     case submit(socket, params, Map.get(params, "assignee", "me")) do
       {:changed, id} ->
         {:noreply, socket |> assign(adding: false, recovery: id || :unavailable) |> load()}
@@ -161,23 +202,6 @@ defmodule CrmWeb.TasksLive do
       {:error, message} ->
         {:noreply,
          socket |> put_flash(:error, message) |> assign(:form, to_form(params, as: :task))}
-    end
-  end
-
-  def handle_event("move_task", params, socket),
-    do: {:noreply, socket |> CrmWeb.TaskMove.perform(params) |> load()}
-
-  def handle_event("restore", %{"id" => id}, socket) do
-    case ContractCall.command(socket, "crm.restore_task", %{task_id: id}) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Task restored") |> load()}
-      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
-    end
-  end
-
-  def handle_event("destroy", %{"id" => id}, socket) do
-    case ContractCall.command(socket, "crm.destroy_task", %{task_id: id}) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Task deleted for good") |> load()}
-      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -525,16 +549,21 @@ defmodule CrmWeb.TasksLive do
                 if (selected !== "unavailable") {
                   this.position = this.links().findIndex(a => a.id === "open-task-" + selected)
                 }
-              } else if (!selected && this.selected && !document.activeElement.closest("#tasks-toolbar")) {
+              } else if (!selected && this.selected && document.activeElement === document.body) {
                 const links = this.links()
                 const opener = links.find(a => a.id === "open-task-" + this.selected)
                 const next = links[Math.min(this.position, links.length - 1)]
-                const target = opener || next || document.querySelector("#tasks-toolbar input")
+                const control = document.getElementById(this.focusedId)
+                const target = control || opener || next || document.querySelector("#tasks-toolbar input")
                 target?.focus()
               }
               this.selected = selected
             }
             this.sync()
+          },
+          beforeUpdate() {
+            // Inserting Previous can replace the focused Next link during a patch.
+            this.focusedId = document.activeElement.id
           },
           updated() { this.sync() }
         }

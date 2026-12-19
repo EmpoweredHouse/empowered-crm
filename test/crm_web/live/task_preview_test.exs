@@ -110,6 +110,46 @@ defmodule CrmWeb.TaskPreviewTest do
              )
   end
 
+  for event <- ["draft", "add"], field <- ["assignee", "title", "due", "submission"] do
+    @event event
+    @field field
+    test "#{event} rejects a nested #{field} and retains the other edits and key", %{conn: conn} do
+      {:ok, view, _} = live(signed_in(conn), "/tasks")
+      view |> element("#add-task") |> render_click()
+
+      [key] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#task-form input[type=hidden]")
+        |> LazyHTML.attribute("value")
+
+      draft = %{
+        "title" => "Call",
+        "due" => "2027-01-02",
+        "assignee" => "unassigned",
+        "submission" => key
+      }
+
+      render_change(view, "draft", %{"task" => draft})
+      edits = %{draft | "title" => "Follow up", "due" => "2027-02-03"}
+      params = %{"task" => Map.put(edits, @field, %{"nested" => "invalid"})}
+
+      if @event == "draft",
+        do: render_change(view, "draft", params),
+        else: render_submit(view, "add", params)
+
+      expected = Map.put(edits, @field, draft[@field])
+      assert has_element?(view, "#task_title[value='#{expected["title"]}']")
+      assert has_element?(view, "#task_due[value='#{expected["due"]}']")
+      assert has_element?(view, "#task_assignee option[value=unassigned][selected]")
+      assert has_element?(view, "#task-form input[value='#{key}']")
+      assert has_element?(view, "#flash-error")
+      actor = EhosContract.Actor.credential("member-tim", member_capabilities())
+      assert CrmWeb.ContractCall.rows(actor, "crm.list_tasks") == []
+    end
+  end
+
   test "an empty history differs from a refused read and a stale move reloads the panel", %{
     conn: conn
   } do
