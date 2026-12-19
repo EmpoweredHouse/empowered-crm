@@ -43,8 +43,12 @@ function searchTrigger() {
   return available(button) ? button : null
 }
 
+function enabledControl(control) {
+  return control?.isConnected && !control.closest(":disabled, [aria-disabled=true], [inert], [hidden], [aria-hidden=true]")
+}
+
 function available(control) {
-  return control?.isConnected && !control.closest(":disabled, [aria-disabled=true], [inert], [hidden], [aria-hidden=true]") &&
+  return enabledControl(control) &&
     control.getClientRects().length && getComputedStyle(control).visibility === "visible"
 }
 
@@ -68,6 +72,76 @@ function actionHint(page, targets, focus) {
 
 function label(control) {
   return control.getAttribute("aria-label") || control.innerText.trim()
+}
+
+function taskShortcut(event, letter) {
+  const workspace = document.getElementById("task-workspace")
+  if (!workspace) return
+  const focus = document.activeElement
+  const menu = workspace.querySelector("[data-task-actions][open]")
+  if (menu) {
+    if (letter === "escape") {
+      event.preventDefault()
+      menu.open = false
+      menu.querySelector("summary").focus()
+    }
+    return
+  }
+
+  const links = [...workspace.querySelectorAll("a[id^=open-task-]")].filter(available)
+  const row = focus.closest("tr, article")
+  const current = row?.querySelector("a[id^=open-task-]")
+  const index = links.indexOf(current)
+  let target
+  switch (letter) {
+    case "j":
+    case "k": {
+      const start = index < 0 ? (letter === "j" ? 0 : links.length - 1) : index + (letter === "j" ? 1 : -1)
+      target = links[start]
+      if (!target) return
+      event.preventDefault()
+      target.focus()
+      return
+    }
+    case "x": {
+      if (index < 0) return
+      const actions = row.querySelector("[data-task-actions]")
+      if (!available(actions)) return
+      // Closed details hide the buttons. Only Done has a single destination.
+      const buttons = actions.querySelectorAll('button[phx-click="move_task"]')
+      target = current.hasAttribute("data-done")
+        ? buttons.length === 1 && buttons[0]
+        : actions.querySelector("button[id^=complete-]")
+      if (!enabledControl(target)) return
+      event.preventDefault()
+      target.click()
+      return
+    }
+    case "b":
+      target = document.querySelector("a[id^=tasks-layout-]:not([aria-current])")
+      break
+    case "n": {
+      target = document.getElementById("add-task")
+      if (!available(target) || target.classList.contains("phx-click-loading")) return
+      const title = document.querySelector("#task-form #task_title")
+      if (title) {
+        if (available(title)) {
+          event.preventDefault()
+          title.focus()
+        }
+        return
+      }
+      break
+    }
+    case "escape":
+      target = document.getElementById("task-cancel") || workspace.querySelector("#preview-close")
+      break
+    default: return
+  }
+  if (!available(target)) return
+  event.preventDefault()
+  target.focus()
+  target.click()
 }
 
 export default {
@@ -173,6 +247,10 @@ export default {
         search.click()
         return
       }
+      if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+        taskShortcut(event, "escape")
+        return
+      }
       if (!characterKey(event)) return
 
       const letter = event.key.toLowerCase()
@@ -195,7 +273,7 @@ export default {
         if (!search) return
         event.preventDefault()
         search.click()
-      }
+      } else taskShortcut(event, letter)
     }, options)
     document.addEventListener("compositionstart", event => {
       compositionTarget = event.target

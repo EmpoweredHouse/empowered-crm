@@ -539,6 +539,18 @@ outside the filter. A failed page check withholds the preview even when the task
 lookup would succeed. Anonymous restricted entries cannot authorize a preview.
 Only rows and cards on the current page supply move controls.
 
+On the [task workspace](../integration/task_shortcuts_test.js), J and K move
+between readable titles in rendered order without crossing a page boundary.
+Enter activates the focused control. X uses the focused row or card’s Complete
+or Reopen button. B switches layouts with the same filters and page. N opens
+quick entry or refocuses its draft. The browser’s character shortcut preference
+applies to these letters. Fields, composition and dialogs keep their own keys.
+
+Escape closes an open move menu first. Outside fields it cancels quick entry
+or closes the preview. If a pager link disappears, focus moves to a surviving
+page control. A removed task yields focus to the title at its position, then
+the previous title, then search or Retry. A later focus choice takes priority.
+
 Each distinct typed link gets one lookup. Missing or deleted targets have no
 link or identifier in the panel. Unavailable history is distinct from an empty
 timeline. The full page opens from the panel header.

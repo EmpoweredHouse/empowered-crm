@@ -1,0 +1,174 @@
+const {chromium} = require("playwright")
+const assert = require("node:assert/strict")
+const base = "http://localhost:" + process.argv[2]
+const path = "/tasks?sort=title&dir=asc&status=todo"
+const titles = "a[id^=open-task-]"
+
+async function check(browser, width, role) {
+  const page = await browser.newPage({viewport: {width, height: 844}, hasTouch: width === 390})
+  page.setDefaultTimeout(4000)
+  await page.context().addCookies([{name: "_crm_key", value: process.env[role], url: base}])
+  const at = sel => page.locator(sel)
+  const key = name => page.keyboard.press(name)
+  const focus = sel => at(sel + ":focus").waitFor()
+  const visit = async url => {
+    await page.goto(base + url)
+    await at(".phx-connected #task-workspace").waitFor()
+  }
+  const title = index => at(titles).nth(index)
+  const failures = []
+  await visit(path + "&page_size=2")
+  await at("#tasks-next").press("Enter")
+  await at("#tasks-previous").waitFor()
+  if (!await at("#tasks-previous:focus").count()) failures.push("end pager")
+  await key("b")
+  await at("#task-board").waitFor()
+  assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams),
+    {page: "2", page_size: "2", status: "todo", sort: "title", dir: "asc", layout: "board"})
+  await key("b")
+  await at("#tasks").waitFor()
+  await at("#tasks-previous").press("Enter")
+  await at("#tasks-next").waitFor()
+  if (!await at("#tasks-next:focus").count()) failures.push("start pager")
+  await title(0).press("Enter")
+  await focus("#preview-close")
+  await title(0).press("Enter")
+  await at(".phx-click-loading").waitFor({state: "detached"})
+  if (!await at(titles + ":focus, #preview-close:focus").count()) failures.push("repeated Enter")
+  await visit(path)
+  await key("j")
+  if (!await at(titles + ":focus").count()) failures.push("J")
+  assert.deepEqual(failures, [])
+  await focus(titles)
+  const first = "#" + await title(0).getAttribute("id")
+  const second = "#" + await title(1).getAttribute("id")
+  const third = "#" + await title(2).getAttribute("id")
+  await key("j")
+  await focus(second)
+  await key("k")
+  await focus(first)
+  await key("Enter")
+  await focus("#preview-close")
+  await key("Escape")
+  await focus(first)
+  await key("b")
+  await at("#task-board").waitFor()
+  assert.equal(new URL(page.url()).searchParams.get("status"), "todo")
+  await key("k")
+  await focus(third)
+  if (role === "READER") {
+    assert.equal(await at("#add-task, [data-task-actions]").count(), 0)
+    await key("n")
+    await key("x")
+    await focus(third)
+    assert.equal(await at("#task_title").count(), 0)
+    await page.close()
+    return
+  }
+  await at(first).press("Enter")
+  await focus("#preview-close")
+  const menu = at("[data-task-actions] summary").first()
+  await menu.click()
+  await key("Escape")
+  assert.equal(await menu.evaluate(el => !el.parentElement.open && document.activeElement === el), true)
+  await key("Escape")
+  await focus(first)
+  await key("g")
+  await key("x")
+  await focus(first)
+  await page.evaluate(() => {
+    for (const flags of [{repeat: true}, {isComposing: true}, {ctrlKey: true}, {shiftKey: true}, {altKey: true}]) {
+      const event = new KeyboardEvent("keydown", {key: "x", bubbles: true, cancelable: true, ...flags})
+      if (!document.activeElement.dispatchEvent(event)) throw Error("Guarded move intercepted")
+    }
+  })
+  await at("#help-open").click()
+  await at("#character-shortcuts").uncheck()
+  await key("Escape")
+  await at("#shortcut-help").waitFor({state: "hidden"})
+  await at(first).press("j")
+  await focus(first)
+  await key("Control+k")
+  await focus("#palette-term")
+  await key("Escape")
+  await at("#search-palette").waitFor({state: "hidden"})
+  await at("#help-open").click()
+  await at("#character-shortcuts").check()
+  await key("Escape")
+  await at("#shortcut-help").waitFor({state: "hidden"})
+  await key("n")
+  await focus("#task_title")
+  await page.keyboard.type("xjknb")
+  await at("#task-form-submit").focus()
+  await key("n")
+  await focus("#task_title")
+  assert.equal(await at("#task_title").inputValue(), "xjknb")
+  await at("#task-form-submit").press("Escape")
+  await focus("#add-task")
+  await at(second).press("x")
+  await at(second).waitFor({state: "detached"})
+  await focus(third)
+  await key("x")
+  await at(third).waitFor({state: "detached"})
+  await focus(first)
+  await key("x")
+  await at(first).waitFor({state: "detached"})
+  await focus("#tasks-toolbar-search input")
+  await visit("/tasks?status=done")
+  for (const link of [first, second, third]) {
+    await at(link).press("x")
+    await at(link).waitFor({state: "detached"})
+  }
+  // Hold a move reply while the member starts a search, then lose the next reply.
+  const held = Promise.withResolvers()
+  let delayed = false, dropped = false
+  await page.routeWebSocket("**/live/websocket**", socket => {
+    const server = socket.connectToServer()
+    let ref
+    socket.onMessage(message => {
+      const [, n, , kind, body] = JSON.parse(message)
+      if (kind === "event" && body.event === "move_task") ref = n
+      server.send(message)
+    })
+    server.onMessage(message => {
+      const [, n, , kind] = JSON.parse(message)
+      if (ref && n === ref && kind === "phx_reply" && message.includes("Status changed")) {
+        if (!delayed) {
+          delayed = true
+          held.resolve(() => socket.send(message))
+          return
+        }
+        if (!dropped) {
+          dropped = true
+          socket.close({code: 4000, reason: "Dropped accepted reply"})
+          server.close()
+          return
+        }
+      }
+      socket.send(message)
+    })
+  })
+  await visit("/tasks")
+  await at(first).press("x")
+  await at("#tasks-toolbar-search input").focus()
+  const release = await held.promise
+  release()
+  await at("#flash-info").filter({hasText: "Status changed"}).waitFor()
+  await focus("#tasks-toolbar-search input")
+  await Promise.all([page.waitForEvent("websocket"), at(first).press("x")])
+  await at(".phx-connected [data-retry]").waitFor()
+  assert.ok(dropped)
+  await at(first).press("x")
+  await focus("[data-retry]")
+  await key("Enter")
+  await at("#flash-info").filter({hasText: "Earlier status change confirmed"}).waitFor()
+  await page.close()
+}
+
+chromium.launch().then(async browser => {
+  try {
+    for (const width of [1280, 390]) {
+      for (const role of ["MEMBER", "READER"]) await check(browser, width, role)
+    }
+  } finally { await browser.close() }
+})
