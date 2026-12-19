@@ -9,6 +9,7 @@ export const TaskMove = {
     document.addEventListener("keydown", event => {
       const menu = event.target.closest("[data-task-actions][open]")
       if (event.key === "Escape" && menu) {
+        if (menu.closest("#task-workspace")) event.preventDefault()
         menu.open = false
         menu.querySelector("summary").focus()
       }
@@ -27,7 +28,11 @@ export const TaskMove = {
       }
       sessionStorage.setItem(this.key, JSON.stringify({submission, status}))
       const menu = button.closest("details")
-      this.focusAfterMove = menu.id
+      // Closing details hides the focused button. Give the workspace a stable
+      // focus target before the move, so a late reply cannot override a new one.
+      if (menu.closest("#task-workspace")) {
+        if (button === document.activeElement) menu.querySelector("summary").focus()
+      } else this.focusAfterMove = menu.id
       menu.open = false
     }, {capture: true, signal: listener.signal})
     this.el.querySelector("[data-retry]").onclick = () => {

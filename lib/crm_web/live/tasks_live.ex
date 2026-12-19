@@ -339,7 +339,7 @@ defmodule CrmWeb.TasksLive do
           <.input field={@form[:due]} type="date" label="Due" />
           <div class="flex gap-2 pb-3">
             <.button id="task-form-submit" variant="primary">Create</.button>
-            <.button type="button" phx-click="toggle_add">Cancel</.button>
+            <.button id="task-cancel" type="button" phx-click="toggle_add">Cancel</.button>
           </div>
         </.form>
       </.form_panel>
@@ -347,6 +347,7 @@ defmodule CrmWeb.TasksLive do
       <div
         id="task-workspace"
         phx-hook=".PreviewFocus"
+        data-adding={to_string(@adding)}
         data-selected={if @preview, do: @preview.task.task_id, else: @preview_id && "unavailable"}
         class="flex flex-col-reverse items-stretch gap-3 max-md:[&>aside]:flex-none md:flex-row md:items-start"
       >
@@ -417,6 +418,7 @@ defmodule CrmWeb.TasksLive do
                 <.link
                   :if={!@trash}
                   id={"open-task-#{task.task_id}"}
+                  data-done={task.status == :done}
                   patch={path(Map.put(@current, "preview", task.task_id))}
                 >{Records.name(task.title, "Untitled task")}</.link>
               </span>
@@ -542,30 +544,75 @@ defmodule CrmWeb.TasksLive do
         export default {
           mounted() {
             this.links = () => [...this.el.querySelectorAll("a[id^='open-task-']")]
-            this.sync = () => {
-              const selected = this.el.dataset.selected
-              if (selected && selected !== this.selected) {
-                this.el.querySelector("#preview-close")?.focus()
-                if (selected !== "unavailable") {
-                  this.position = this.links().findIndex(a => a.id === "open-task-" + selected)
-                }
-              } else if (!selected && this.selected && document.activeElement === document.body) {
-                const links = this.links()
-                const opener = links.find(a => a.id === "open-task-" + this.selected)
-                const next = links[Math.min(this.position, links.length - 1)]
-                const control = document.getElementById(this.focusedId)
-                const target = control || opener || next || document.querySelector("#tasks-toolbar input")
-                target?.focus()
-              }
-              this.selected = selected
+            this.selected = this.el.dataset.selected
+            this.position = this.links().findIndex(a => a.id === "open-task-" + this.selected)
+            if (this.selected && document.activeElement === document.body) this.el.querySelector("#preview-close")?.focus()
+            this.adding = this.el.dataset.adding === "true"
+            this.startPatch = ({detail}) => {
+              if (detail.kind === "patch") this.pendingPreview = new URL(detail.to, location.href).searchParams.get("preview")
             }
-            this.sync()
+            // Stream reset removes list rows before beforeUpdate runs.
+            this.track = () => {
+              // Even returning to the opener is a new choice after activation.
+              this.pendingPreview = null
+              const focus = document.activeElement
+              this.focusedId = focus.id
+              const link = focus.closest("article, tr")?.querySelector("a[id^=open-task-]")
+              this.index = this.links().indexOf(link)
+              this.title = link?.id
+              this.menuId = focus.closest("[data-task-actions]")?.id
+            }
+            this.track()
+            window.addEventListener("phx:page-loading-start", this.startPatch)
+            document.addEventListener("focusin", this.track)
           },
-          beforeUpdate() {
-            // Inserting Previous can replace the focused Next link during a patch.
-            this.focusedId = document.activeElement.id
+          destroyed() {
+            window.removeEventListener("phx:page-loading-start", this.startPatch)
+            document.removeEventListener("focusin", this.track)
           },
-          updated() { this.sync() }
+          updated() {
+            const selected = this.el.dataset.selected
+            const previous = this.selected
+            this.selected = selected
+            const focus = document.activeElement
+            const links = this.links()
+            const opening = !this.adding && this.el.dataset.adding === "true"
+            this.adding = this.el.dataset.adding === "true"
+            if (selected && selected !== previous) {
+              this.position = links.findIndex(a => a.id === "open-task-" + selected)
+              if (this.pendingPreview === selected) {
+                this.el.querySelector("#preview-close")?.focus()
+                return
+              }
+            }
+            if (focus.id === "add-task" && opening) {
+              document.getElementById("task_title")?.focus()
+              return
+            }
+            if (focus !== document.body) return
+            const fallback = this.el.querySelector("#tasks-retry") || document.querySelector("#tasks-toolbar input")
+            const control = document.getElementById(this.focusedId)
+            let target
+            if (this.focusedId === "task-cancel") {
+              target = document.getElementById("add-task")
+            } else if (["tasks-first", "tasks-next", "tasks-previous"].includes(this.focusedId)) {
+              const pager = this.el.querySelector("#tasks-previous, #tasks-next")
+              target = control || pager || fallback
+            } else if (this.index >= 0) {
+              const same = document.getElementById(this.title)
+              const menu = this.menuId && same?.closest("article, tr").querySelector("[data-task-actions]")
+              const summary = menu && menu.id === this.menuId && menu.querySelector("summary")
+              const destination = summary && menu.open && menu.contains(control) &&
+                control.matches('button[phx-click="move_task"]:enabled') && control
+              const next = links[Math.min(this.index, links.length - 1)]
+              target = destination || summary || same || next || fallback
+            } else if (!selected && previous) {
+              const opener = links.find(a => a.id === "open-task-" + previous)
+              const next = links[Math.min(this.position, links.length - 1)]
+              target = control || opener || next || fallback
+            }
+            target?.focus()
+          }
         }
       </script>
     </Layouts.crm>
@@ -623,6 +670,7 @@ defmodule CrmWeb.TasksLive do
           <div class="flex items-start gap-2">
             <.link
               id={"open-task-#{task.task_id}"}
+              data-done={task.status == :done}
               patch={path(Map.put(@current, "preview", task.task_id))}
               draggable="false"
               class={[

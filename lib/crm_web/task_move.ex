@@ -72,7 +72,13 @@ defmodule CrmWeb.TaskMove do
     assigns = assign(assigns, move: Map.get(assigns.task, :move), labels: @labels)
 
     ~H"""
-    <details :if={@move} id={"moves-#{@task.task_id}"} class="group w-fit text-sm" data-task-actions>
+    <details
+      :if={@move}
+      id={"moves-#{@task.task_id}"}
+      class="group w-fit text-sm"
+      data-task-actions
+      phx-mounted={if @scope == :page, do: JS.ignore_attributes("open")}
+    >
       <summary class="btn btn-ghost btn-sm list-none" aria-label={"Move #{@task.title || "task"}"}>
         Move <.icon name="hero-chevron-down" class="size-3.5 group-open:rotate-180" />
       </summary>
