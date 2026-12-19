@@ -2,7 +2,9 @@ defmodule CrmWeb.TaskNotificationCasesTest do
   @moduledoc """
   Inputs for future in-app notifications. Test names and :expected_notifications
   tags describe the named actions in order, excluding fixture setup.
-  Empty lists mean no recipients. Assertions cover the existing
+  Empty lists mean no expected recipients. Request keys are scoped to the actor.
+  Future notification deduplication needs the source event identity because
+  different actors can reuse a key. Assertions cover the existing
   event log, classifier and task page only. Nothing here delivers a notification.
   Clearing, workflow actors and resetting overdue eligibility await decisions.
   """
@@ -29,7 +31,7 @@ defmodule CrmWeb.TaskNotificationCasesTest do
 
   for {actor, recipients} <- [{"anna", ["ben", "eve"]}, {"ben", ["eve"]}, {"eve", ["ben"]}] do
     @tag expected_notifications: [assigned: ["ben"], reassigned: recipients]
-    test "Ben to Eve by #{actor} → #{inspect(recipients)} once despite retries" do
+    test "Ben to Eve by #{actor} → #{inspect(recipients)} once despite same-actor retries" do
       token = member(unquote(actor))
       id = create(member("anna"), "crm.create_task", %{}, "task_id")
       accepted(command(member("anna"), "crm.assign_task", %{task_id: id, assignee_id: "ben"}))
@@ -53,6 +55,48 @@ defmodule CrmWeb.TaskNotificationCasesTest do
         assert task(id).assignee_id == "eve"
       end
     end
+  end
+
+  @tag expected_notifications: [assigned: ["ben"], reassigned: []]
+  test "Ben to Ben by Anna records a second assignment with no second expected notification" do
+    anna = member("anna")
+    id = create(anna, "crm.create_task", %{}, "task_id")
+    input = %{task_id: id, assignee_id: "ben"}
+    accepted(command(anna, "crm.assign_task", input))
+    accepted(command(anna, "crm.assign_task", input))
+
+    assert [created, previous, current] = history(id)
+    assert created.payload["assignee_id"] == nil
+    assert previous.type == "crm.tasks.assigned"
+    assert current.type == "crm.tasks.assigned"
+    assert previous.actor == "actor:anna"
+    assert current.actor == "actor:anna"
+    refute previous.id == current.id
+    assert previous.payload["assignee_id"] == "ben"
+    assert current.payload["assignee_id"] == previous.payload["assignee_id"]
+    assert task(id).assignee_id == "ben"
+  end
+
+  @tag expected_notifications: [assigned: ["ben"], reassigned: ["ben", "eve"]]
+  test "different actors using the same key make fresh assignments from unassigned to Ben to Eve" do
+    anna = member("anna")
+    id = create(anna, "crm.create_task", %{}, "task_id")
+    key = Ecto.UUID.generate()
+    first = command(anna, "crm.assign_task", %{task_id: id, assignee_id: "ben"}, key)
+    second = command(member("max"), "crm.assign_task", %{task_id: id, assignee_id: "eve"}, key)
+    assert %{"duplicate" => false} = json_response(first, 200)
+    assert %{"duplicate" => false} = json_response(second, 200)
+
+    assert [created, previous, current] = history(id)
+    assert created.payload["assignee_id"] == nil
+    assert previous.type == "crm.tasks.assigned"
+    assert current.type == "crm.tasks.assigned"
+    assert previous.actor == "actor:anna"
+    assert current.actor == "actor:max"
+    refute previous.id == current.id
+    assert previous.payload["assignee_id"] == "ben"
+    assert current.payload["assignee_id"] == "eve"
+    assert task(id).assignee_id == "eve"
   end
 
   for {actor, recipients} <- [{"anna", ["ben"]}, {"ben", []}] do
