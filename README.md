@@ -23,8 +23,8 @@ is in one person’s inbox. The promise to send a revised proposal is in someone
 else’s meeting notes. Who’s sending it?
 
 In EmpoweredHouse CRM, you can open the proposal in the Opportunities list,
-assign yourself the follow-up and set a deadline. Your team can read the shared
-conversation and see who’s responsible and when the reply is due.
+assign yourself the follow-up and set a deadline. Your team can see the email
+history, who’s responsible and when the reply is due.
 
 As your sales process changes, you can add custom fields, share pipeline views and
 automate recurring work. Your company runs CRM on [EmpoweredHouse OS](#what-is-empoweredhouse-os)
