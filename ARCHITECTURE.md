@@ -275,6 +275,15 @@ it is inert when the mode is disabled. The router mounts its guarded `/dev` rout
 development. [Local development](docs/local-development.md) describes the trust boundary and
 how to sign in. Production continues to use EHOS sign-in and credentials.
 
+### HTTP request limits
+
+The [endpoint](lib/crm_web/endpoint.ex) uses Plug's default parser limits. Plug 1.21 limits
+each JSON body to 1,000,000 bytes. For multipart requests, it allows 1,000,000 bytes for
+fields and part headers together and 8,000,000 bytes for all uploaded files together.
+Clients that exceed these limits can receive HTTP 413 before a command reaches its contract.
+[LiveView attachments](lib/crm_web/live/files.ex) use a separate upload channel and keep
+the [file store's size limit](lib/crm/attachments/file_store.ex).
+
 ### Processes and contracts
 
 The model is Twenty's standard objects ([docs/data-model.md](docs/data-model.md) says how they were

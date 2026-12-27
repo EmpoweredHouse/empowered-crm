@@ -1,6 +1,93 @@
-# Crm
+<h1 align="center">EmpoweredHouse CRM</h1>
 
-<!-- One sentence: what this application does, and for whom. VISION.md holds the rest. -->
+<p align="center">
+  <strong>A CRM for sales teams that have outgrown shared spreadsheets.</strong><br>
+  Keep customer conversations, deals and follow-ups together in your own cloud.
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#see-a-deal-in-action">Product tour</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-is-empoweredhouse-os">EmpoweredHouse OS</a>
+</p>
+
+![Pipeline design preview with Kestrel Bank’s portal proposal open beside the five deal stages](docs/screenshots/pipeline-preview.png)
+
+*Design preview of the sales pipeline. The [feature list](#features) describes what’s available today.*
+
+## Why EmpoweredHouse CRM?
+
+Your spreadsheet says “Proposal sent.” The customer’s request for a phased rollout
+is in one person’s inbox. The promise to send a revised proposal is in someone
+else’s meeting notes. Who’s sending it?
+
+In EmpoweredHouse CRM, you can open the proposal in the Opportunities list,
+assign yourself the follow-up and set a deadline. Your team can see the email
+history, who’s responsible and when the reply is due.
+
+As your sales process changes, you can add custom fields, share pipeline views and
+automate recurring work. Your company runs CRM on [EmpoweredHouse OS](#what-is-empoweredhouse-os)
+and decides which people and apps can act on its records.
+
+## Features
+
+| When you need to… | What you can do in CRM |
+| --- | --- |
+| Prepare for a call | Preview a company from the directory, find its contacts and open the relevant deal. Keep notes and files with the record. |
+| Review the pipeline | See opportunities by stage, save a filtered view and share it with the team. Check linked tasks or add a dated follow-up from the list. |
+| Plan your day | Switch between the task list and board. Check overdue work, find unassigned tasks and see what’s due in the next seven days. |
+| Catch up on a conversation | Connect a Google or Microsoft account to bring email and meetings into CRM. Choose what colleagues can see for each channel. |
+| Report on sales | Add custom fields and build dashboard charts from records each viewer can access. |
+| Run outreach | Track individual campaign sends, opens, clicks and unsubscribes. |
+| Automate routine work | Trigger a workflow when a record changes or on a schedule. Review completed steps and see why a run failed. |
+
+[Email and calendar sync](docs/operations.md) requires Google or Microsoft
+credentials. Sending campaigns requires mail approval in EHOS.
+
+## See a deal in action
+
+**Which deal needs a reply?** Kestrel Bank has the contract for a data residency audit.
+It’s still waiting for a revised proposal for a banking portal. The Companies design
+preview shows both deals alongside the people involved.
+
+![Companies design preview with Kestrel Bank’s contacts and deals beside the full company table](docs/screenshots/companies-preview.png)
+
+**What did we promise?** Marta wants to split the portal rollout into two releases.
+In the Tasks design preview, Karol’s follow-up is due today and includes a reminder to attach the updated timeline.
+
+![Tasks design preview showing the revised proposal due today, its assignee and the linked portal deal](docs/screenshots/tasks-preview.png)
+
+### What can a teammate see?
+
+These screenshots from the running CRM show the same email thread on Alder Studio’s
+hosting proposal. The mailbox owner shares only who exchanged messages and when.
+Assigning a follow-up leaves the subject and message private.
+
+| Mailbox owner sees “Hosting region review” | Colleague sees “(no subject shared)” |
+| --- | --- |
+| ![The owner sees two messages titled Hosting region review](docs/screenshots/email-owner.png) | ![The colleague sees the same participants and times with no subject shared](docs/screenshots/email-colleague.png) |
+
+[Run this example locally](docs/local-development.md#compare-the-same-handoff-at-two-widths)
+with sample accounts and a separate database. Open **Emails** on **Hosting proposal**
+as each person, then check **Support renewal**. Its **Emails** and **Tasks** tabs are empty.
+
+## What is EmpoweredHouse OS?
+
+**EmpoweredHouse OS (EHOS)** is a platform for running business apps in your company’s
+cloud account. Your team can build apps with AI and decide who can do what in each one.
+EHOS handles deployment and sign-in and checks each action against the app’s rules.
+People, other apps and AI agents follow the same rules, each with their own permissions.
+
+Each app keeps its own records and can publish specific events for another app to use.
+For example, a quoting app could tell an orders app that a customer accepted a quote.
+The orders app could then reuse the agreed terms without access to the quoting database.
+
+In CRM, creating a task and linking it to a proposal are separate events. The history
+shows who did each. EHOS compares that history with the app’s [contracts](lib/crm/contracts/)
+so the team can spot a promised step that never happened.
+
+---
 
 <!-- ehos_app:readme -->
 This application runs on [EHOS](https://github.com/EmpoweredHouse/eh-os), a platform for the
